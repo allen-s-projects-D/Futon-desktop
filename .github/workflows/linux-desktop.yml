@@ -46,22 +46,19 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Set up Android SDK for root project configuration
-        uses: android-actions/setup-android@v4
-
       - name: Install Linux package tools
         run: |
           sudo apt-get update
           sudo apt-get install --yes rpm fakeroot
 
       - name: Run desktop tests and checks
-        run: ./gradlew --no-daemon --stacktrace :desktop:test :desktop:check
+        run: ./gradlew --no-daemon --stacktrace -p desktop test check
 
       - name: Build the portable Linux application image
-        run: ./gradlew --no-daemon --stacktrace :desktop:createDistributable
+        run: ./gradlew --no-daemon --stacktrace -p desktop createDistributable
 
       - name: Build Debian and RPM packages
-        run: ./gradlew --no-daemon --stacktrace :desktop:packageDeb :desktop:packageRpm
+        run: ./gradlew --no-daemon --stacktrace -p desktop packageDeb packageRpm
 
       - name: Assemble a self-contained portable archive
         shell: bash
