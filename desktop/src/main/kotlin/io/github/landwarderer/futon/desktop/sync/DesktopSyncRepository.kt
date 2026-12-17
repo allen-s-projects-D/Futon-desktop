@@ -225,7 +225,20 @@ class DesktopSyncRepository(
                 accessToken = response.token,
                 unlockedVaultKey = key.copyOf(),
             )
-            restoreLocalCache(response.userId, key, _state.value.serverUrl, normalizedEmail)
+            try {
+                restoreLocalCache(response.userId, key, _state.value.serverUrl, normalizedEmail)
+            } catch (error: Throwable) {
+                rememberedSessionStore.clear()
+                clearSyncMemory()
+                _state.update {
+                    it.copy(
+                        signedIn = false,
+                        email = null,
+                        error = error.message ?: "The encrypted local sync cache could not be unlocked. Sign in again.",
+                    )
+                }
+                throw error
+            }
             try {
                 pullAfterLogin()
             } catch (error: DesktopSyncException) {

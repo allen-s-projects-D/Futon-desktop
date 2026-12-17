@@ -2100,8 +2100,9 @@ private fun SyncScreen(
                 Text(
                     "When enabled, desktop and phone synchronize encrypted full-vault snapshots and per-record " +
                         "history, categories, favorites, and bookmarks. Phone-only settings, source preferences, " +
-                        "tracking, statistics, and saved filters are preserved. Your master password and bearer " +
-                        "token are never written to disk; the local vault cache is encrypted with your vault key.",
+                        "tracking, statistics, and saved filters are preserved. The master password is never stored. " +
+                        "When Linux Secret Service is available, the bearer token and vault key are saved in the OS " +
+                        "keyring; the separate local vault cache remains encrypted.",
                     color = Muted,
                     fontSize = 13.sp,
                 )

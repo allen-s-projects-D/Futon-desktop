@@ -175,7 +175,6 @@ class DesktopSyncApi {
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .callTimeout(120, TimeUnit.SECONDS)
-        .followSslRedirects(false)
         .build()
 
     suspend fun health(baseUrl: String): DesktopHealthResponse = withContext(Dispatchers.IO) {
