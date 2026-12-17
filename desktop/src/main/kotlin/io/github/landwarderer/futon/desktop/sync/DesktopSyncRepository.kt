@@ -254,6 +254,7 @@ class DesktopSyncRepository(
         } ?: return false
 
         val key = remembered.vaultKey
+        var sessionEstablished = false
         return try {
             val normalizedServer = api.normalizeBaseUrl(remembered.serverUrl)
             val account = api.me(normalizedServer, remembered.accessToken)
@@ -271,6 +272,7 @@ class DesktopSyncRepository(
                 accessToken = remembered.accessToken,
                 unlockedVaultKey = key.copyOf(),
             )
+            sessionEstablished = true
             restoreLocalCache(account.userId, key, normalizedServer, account.email)
             try {
                 pullAfterLogin()
@@ -304,8 +306,22 @@ class DesktopSyncRepository(
             }
             false
         } catch (error: Throwable) {
-            _state.update {
-                it.copy(error = error.message ?: "Unable to restore the saved phone-sync session.")
+            if (sessionEstablished) {
+                rememberedSessionStore.clear()
+                clearSyncMemory()
+                _state.update {
+                    it.copy(
+                        signedIn = false,
+                        email = null,
+                        isSyncing = false,
+                        conflict = null,
+                        error = error.message ?: "The saved vault key could not unlock the local sync cache. Sign in again.",
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(error = error.message ?: "Unable to restore the saved phone-sync session.")
+                }
             }
             false
         } finally {
