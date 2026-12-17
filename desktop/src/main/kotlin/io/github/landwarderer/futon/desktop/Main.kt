@@ -1240,24 +1240,114 @@ private fun DetailsScreen(
 private fun LibraryScreen(
     entries: List<DesktopLibraryItem>,
     synced: List<DesktopSyncedManga>,
+    categories: List<DesktopLibraryCategory>,
     onOpenItem: (DesktopLibraryItem) -> Unit,
     onOpenSynced: (DesktopSyncedManga) -> Unit,
     onImport: () -> Unit,
+    onCreateCategory: (String) -> Unit,
+    onRenameCategory: (String, String) -> Unit,
+    onDeleteCategory: (String) -> Unit,
+    onToggleCategory: (String, String, Boolean) -> Unit,
+    onTogglePinned: (String, Boolean) -> Unit,
+    onRemoveFavorite: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var pinnedOnly by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
+    var editingCategory by remember { mutableStateOf<DesktopLibraryCategory?>(null) }
+    var editingName by remember { mutableStateOf("") }
+    var deletingCategory by remember { mutableStateOf<DesktopLibraryCategory?>(null) }
+
+    LaunchedEffect(categories) {
+        if (selectedCategoryId != null && categories.none { it.syncId == selectedCategoryId }) {
+            selectedCategoryId = null
+        }
+    }
+
+    val visibleEntries = entries
+        .filter { item -> selectedCategoryId == null || selectedCategoryId in item.categorySyncIds }
+        .filter { item -> !pinnedOnly || item.isPinned }
+        .sortedWith(compareByDescending<DesktopLibraryItem> { it.isPinned }.thenByDescending { it.lastReadAt })
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Your library", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text("Local files and desktop favourites", color = Muted, fontSize = 12.sp)
+                Text("Local files, favorites, categories, and phone-library entries", color = Muted, fontSize = 12.sp)
             }
             Button(onClick = onImport) { Text("Import file") }
         }
-        if (entries.isEmpty() && synced.isEmpty()) {
-            EmptyState("Import a CBZ, PDF, or EPUB, or enable phone sync to view your phone library.")
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (selectedCategoryId == null && !pinnedOnly) {
+                Button(onClick = { selectedCategoryId = null; pinnedOnly = false }) { Text("All") }
+            } else {
+                OutlinedButton(onClick = { selectedCategoryId = null; pinnedOnly = false }) { Text("All") }
+            }
+            if (pinnedOnly) {
+                Button(onClick = { pinnedOnly = true; selectedCategoryId = null }) { Text("Pinned") }
+            } else {
+                OutlinedButton(onClick = { pinnedOnly = true; selectedCategoryId = null }) { Text("Pinned") }
+            }
+        }
+
+        if (categories.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categories, key = { it.syncId }) { category ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (selectedCategoryId == category.syncId && !pinnedOnly) {
+                            Button(onClick = { selectedCategoryId = category.syncId; pinnedOnly = false }) {
+                                Text(category.title)
+                            }
+                        } else {
+                            OutlinedButton(onClick = { selectedCategoryId = category.syncId; pinnedOnly = false }) {
+                                Text(category.title)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(onClick = {
+                                editingCategory = category
+                                editingName = category.title
+                            }) { Text("Rename") }
+                            TextButton(onClick = { deletingCategory = category }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = newCategoryName,
+                onValueChange = { newCategoryName = it.take(DesktopLibraryStore.MAX_CATEGORY_TITLE_CHARS) },
+                modifier = Modifier.weight(1f),
+                label = { Text("New category") },
+                singleLine = true,
+            )
+            Button(
+                onClick = {
+                    onCreateCategory(newCategoryName)
+                    newCategoryName = ""
+                },
+                enabled = newCategoryName.isNotBlank(),
+            ) { Text("Create") }
+        }
+
+        if (visibleEntries.isEmpty() && synced.isEmpty()) {
+            EmptyState("Import a CBZ, PDF, or EPUB, add a manga favorite, or enable phone sync.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(entries, key = { it.id }) { item ->
-                    LibraryRow(item = item, onClick = { onOpenItem(item) })
+                items(visibleEntries, key = { it.id }) { item ->
+                    LibraryCategoryRow(
+                        item = item,
+                        categories = categories,
+                        onOpen = { onOpenItem(item) },
+                        onToggleCategory = { categoryId, assigned ->
+                            onToggleCategory(item.id, categoryId, assigned)
+                        },
+                        onTogglePinned = { onTogglePinned(item.id, !item.isPinned) },
+                        onRemoveFavorite = { onRemoveFavorite(item.id) },
+                    )
                 }
                 items(synced, key = { "phone:" + it.sourceName + ":" + it.id }) { item ->
                     Card(Modifier.fillMaxWidth().clickable { onOpenSynced(item) }) {
@@ -1267,9 +1357,126 @@ private fun LibraryScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(item.title, fontWeight = FontWeight.Medium)
                                 Text(item.sourceName, color = Muted, fontSize = 11.sp)
-                                Text(if (item.isHistory) "Phone history" else "Phone favourite", color = Gold, fontSize = 11.sp)
+                                Text(if (item.isHistory) "Phone history" else "Phone favorite", color = Gold, fontSize = 11.sp)
                             }
                             Text("Open", color = Gold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingCategory?.let { category ->
+        AlertDialog(
+            onDismissRequest = { editingCategory = null },
+            title = { Text("Rename category") },
+            text = {
+                OutlinedTextField(
+                    value = editingName,
+                    onValueChange = { editingName = it.take(DesktopLibraryStore.MAX_CATEGORY_TITLE_CHARS) },
+                    label = { Text("Category name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRenameCategory(category.syncId, editingName)
+                        editingCategory = null
+                    },
+                    enabled = editingName.isNotBlank(),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingCategory = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    deletingCategory?.let { category ->
+        AlertDialog(
+            onDismissRequest = { deletingCategory = null },
+            title = { Text("Delete " + category.title + "?") },
+            text = { Text("Favorites assigned only to this category will be removed from the library. Other category assignments are preserved.") },
+            confirmButton = {
+                Button(onClick = {
+                    onDeleteCategory(category.syncId)
+                    deletingCategory = null
+                }) { Text("Delete category") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingCategory = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LibraryCategoryRow(
+    item: DesktopLibraryItem,
+    categories: List<DesktopLibraryCategory>,
+    onOpen: () -> Unit,
+    onToggleCategory: (String, Boolean) -> Unit,
+    onTogglePinned: () -> Unit,
+    onRemoveFavorite: () -> Unit,
+) {
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (item.coverUrl != null) {
+                RemoteCover(item.coverUrl, Modifier.size(width = 52.dp, height = 68.dp))
+            } else {
+                Box(
+                    Modifier.size(width = 52.dp, height = 68.dp).background(PanelRaised, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Text(item.format?.uppercase() ?: "F", color = Gold, fontSize = 11.sp) }
+            }
+            Column(Modifier.weight(1f).clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.sourceName ?: item.format?.uppercase().orEmpty(), color = Muted, fontSize = 11.sp)
+                val assignedNames = categories.filter { it.syncId in item.categorySyncIds }.joinToString { it.title }
+                if (assignedNames.isNotBlank()) {
+                    Text(assignedNames, color = Gold, fontSize = 10.sp, maxLines = 1)
+                }
+                if (item.lastReadAt > 0L) {
+                    Text(
+                        "Last read • page " + (item.pageIndex + 1) +
+                            (item.chapterTitle?.let { " • " + it } ?: ""),
+                        color = Muted,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (item.isFavorite) {
+                    TextButton(onClick = onTogglePinned) { Text(if (item.isPinned) "Unpin" else "Pin") }
+                    TextButton(onClick = onRemoveFavorite) { Text("Remove favorite") }
+                } else {
+                    TextButton(onClick = onOpen) { Text("Open") }
+                }
+                Box {
+                    OutlinedButton(
+                        onClick = { categoryMenuExpanded = true },
+                        enabled = categories.isNotEmpty(),
+                    ) { Text("Categories") }
+                    DropdownMenu(
+                        expanded = categoryMenuExpanded,
+                        onDismissRequest = { categoryMenuExpanded = false },
+                    ) {
+                        categories.forEach { category ->
+                            val assigned = category.syncId in item.categorySyncIds
+                            DropdownMenuItem(
+                                text = { Text((if (assigned) "✓ " else "") + category.title) },
+                                onClick = {
+                                    onToggleCategory(category.syncId, assigned)
+                                    categoryMenuExpanded = false
+                                },
+                            )
                         }
                     }
                 }
