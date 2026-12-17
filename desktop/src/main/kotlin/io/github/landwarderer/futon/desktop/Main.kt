@@ -280,7 +280,7 @@ private fun FutonDesktopApp() {
 
     fun mergeLibraryIntoPhoneVault() {
         if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
-            syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+            syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
         }
     }
 
@@ -299,7 +299,7 @@ private fun FutonDesktopApp() {
         if (!syncState.enabled || syncState.signedIn) return@LaunchedEffect
         try {
             if (syncRepository.restoreRememberedSession()) {
-                syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+                syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
                 refreshLibrary()
             }
         } catch (error: CancellationException) {
@@ -315,7 +315,7 @@ private fun FutonDesktopApp() {
             delay(AUTO_SYNC_INTERVAL_MS)
             if (syncRepository.state.value.isSyncing) continue
             try {
-                syncRepository.syncNow(libraryStore.load(), libraryStore.categories())
+                syncRepository.syncNow(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
                 refreshCategoriesFromSync()
                 refreshLibrary()
             } catch (error: CancellationException) {
@@ -695,7 +695,7 @@ private fun FutonDesktopApp() {
                                 libraryStore.deleteCategory(syncId)
                                 if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
                                     syncRepository.removeCategory(syncId)
-                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
                                 }
                             }.onFailure { errorMessage = it.message ?: "Unable to delete category." }
                             refreshLibrary()
@@ -798,7 +798,7 @@ private fun FutonDesktopApp() {
                                 val secret = password.toCharArray()
                                 try {
                                     syncRepository.signIn(url, email, secret)
-                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
                                     errorMessage = null
                                     busyMessage = "Connected to your phone vault."
                                 } catch (error: Throwable) {
@@ -814,7 +814,7 @@ private fun FutonDesktopApp() {
                                 val secret = password.toCharArray()
                                 try {
                                     syncRepository.register(url, email, secret)
-                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
                                     errorMessage = null
                                     busyMessage = "Account created. Run Sync now to initialize the vault."
                                 } catch (error: Throwable) {
@@ -828,7 +828,7 @@ private fun FutonDesktopApp() {
                         onSync = {
                             scope.launch {
                                 try {
-                                    syncRepository.syncNow(libraryStore.load(), libraryStore.categories())
+                                    syncRepository.syncNow(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
                                     refreshCategoriesFromSync()
                                     errorMessage = null
                                     refreshLibrary()
