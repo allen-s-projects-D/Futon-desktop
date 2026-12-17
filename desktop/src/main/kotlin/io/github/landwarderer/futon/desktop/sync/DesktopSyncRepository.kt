@@ -154,20 +154,21 @@ class DesktopSyncRepository(
                     response.kdfIterations,
                     response.kdfParallelism,
                 )
-                loginKeys = extraKeys
+                loginKeys = checkNotNull(extraKeys)
             }
-            unlockedKey = crypto.unwrapVaultKey(
+            val unwrappedKey = crypto.unwrapVaultKey(
                 wrappingKey = loginKeys.wrappingKey,
                 wrappedVaultKey = response.wrappedVaultKey,
                 userId = response.userId,
                 email = normalizedEmail,
             )
+            unlockedKey = unwrappedKey
             establishSession(
                 serverUrl = serverUrl,
                 email = normalizedEmail,
                 id = response.userId,
                 accessToken = response.token,
-                unlockedVaultKey = unlockedKey.copyOf(),
+                unlockedVaultKey = unwrappedKey.copyOf(),
             )
             pullAfterLogin()
         } finally {
@@ -501,9 +502,16 @@ class DesktopSyncRepository(
             val item = element as? JsonObject ?: return null
             val primary = when (key) {
                 "manga" -> item["manga"]?.jsonObject?.longValue("id")?.toString()
+                "sync_id" -> item.stringValue("sync_id") ?: item.longValue("category_id")?.toString()
                 else -> item.stringValue(key) ?: item.longValue(key)?.toString()
             } ?: return null
-            val secondary = secondaryKey?.let { item.stringValue(it) }
+            val secondary = secondaryKey?.let { field ->
+                item.stringValue(field) ?: if (field == "category_sync_id") {
+                    item.longValue("category_id")?.toString()
+                } else {
+                    item.longValue(field)?.toString()
+                }
+            }
             return if (secondary == null) primary else "$primary:$secondary"
         }
         remote.orEmpty().forEach { element -> recordKey(element)?.let { records[it] = element } }
