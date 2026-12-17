@@ -58,6 +58,50 @@ class DesktopSyncCryptoTest {
     }
 
     @Test
+    fun recoveryKitMatchesPhoneFormatAndRejectsWrongCode() {
+        val vaultKey = crypto.generateVaultKey()
+        val (code, recoveryKey) = crypto.generateRecoveryCode()
+        try {
+            assertEquals(64, code.replace("-", "").length)
+            assertEquals(code.replace("-", "").uppercase(), code)
+            assertArrayEquals(recoveryKey, crypto.parseRecoveryCode(code.lowercase()))
+
+            val kitJson = crypto.exportRecoveryKit(
+                email = "Reader@Example.com",
+                userId = "phone-user-42",
+                syncUrl = "https://sync.example.test",
+                vaultKey = vaultKey,
+                recoveryKey = recoveryKey,
+            )
+            val (document, restoredKey) = crypto.importRecoveryKit(kitJson, crypto.parseRecoveryCode(code))
+            try {
+                assertEquals(1, document.version)
+                assertEquals("reader@example.com", document.email)
+                assertEquals("phone-user-42", document.userId)
+                assertEquals("https://sync.example.test", document.syncUrl)
+                assertArrayEquals(vaultKey, restoredKey)
+            } finally {
+                restoredKey.fill(0)
+            }
+
+            val wrongKey = crypto.generateVaultKey()
+            try {
+                assertThrows(AEADBadTagException::class.java) {
+                    crypto.importRecoveryKit(kitJson, wrongKey)
+                }
+            } finally {
+                wrongKey.fill(0)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                crypto.parseRecoveryCode("not-a-recovery-code")
+            }
+        } finally {
+            vaultKey.fill(0)
+            recoveryKey.fill(0)
+        }
+    }
+
+    @Test
     fun kdfParametersRejectWeakOrOversizedSettings() {
         val salt = crypto.generateKdfSaltBase64()
         assertThrows(IllegalArgumentException::class.java) {
