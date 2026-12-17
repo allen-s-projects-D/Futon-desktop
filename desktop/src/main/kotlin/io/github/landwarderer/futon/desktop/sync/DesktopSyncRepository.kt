@@ -617,11 +617,24 @@ class DesktopSyncRepository(
     }
 
     fun removeCategory(syncId: String) {
+        require(syncId.isNotBlank()) { "A category sync ID is required." }
         val current = snapshot ?: return
         val categories = current["categories"].asArray().orEmpty()
         val category = categories.firstOrNull {
             (it as? JsonObject)?.stringValue("sync_id") == syncId
-        } as? JsonObject ?: return
+        } as? JsonObject ?: buildJsonObject {
+            // The category may already be absent from the cached snapshot while an offline
+            // deletion still needs to be replayed against the current server snapshot.
+            put("category_id", 0)
+            put("created_at", 0L)
+            put("sort_key", 0)
+            put("title", "")
+            put("order", "NEWEST")
+            put("track", true)
+            put("show_in_lib", true)
+            put("updated_at", 0L)
+            put("sync_id", syncId)
+        }
         val deletedAt = System.currentTimeMillis()
         val categoryTombstone = DesktopGranularVaultAdapter.categoryTombstone(category, deletedAt)
         localTombstones[categoryTombstone.id] = categoryTombstone
@@ -636,7 +649,9 @@ class DesktopSyncRepository(
             localTombstones[tombstone.id] = tombstone
         }
         snapshot = current.withArrays(
-            "categories" to JsonArray(categories.filterNot { it == category }),
+            "categories" to JsonArray(categories.filterNot {
+                (it as? JsonObject)?.stringValue("sync_id") == syncId
+            }),
             "favourites" to JsonArray(favourites - removedFavourites.toSet()),
         )
         localChangesPending = true
@@ -752,13 +767,8 @@ class DesktopSyncRepository(
     ) {
         var current = snapshot ?: return
         for (syncId in localDeletedCategorySyncIds.distinct()) {
-            val isPresent = current["categories"].asArray().orEmpty().any {
-                (it as? JsonObject)?.stringValue("sync_id") == syncId
-            }
-            if (isPresent) {
-                removeCategory(syncId)
-                current = snapshot ?: current
-            }
+            removeCategory(syncId)
+            current = snapshot ?: current
         }
         val pushAll = lastLocalPushTimestamp <= 0L
         val existingCategories = current["categories"].asArray().orEmpty().toMutableList()
