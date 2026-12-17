@@ -15,7 +15,7 @@ Futon Desktop is a native Kotlin/JVM and Compose Desktop client developed alongs
 | Local reader formats | CBZ, PDF, and EPUB. |
 | Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, text reader, themes, TTS, and offline EPUB downloads. |
 | Source authentication | Per-source HTTP headers and cookies. Linux Secret Service persistence when available. |
-| Extensions | Publisher-signed JVM JAR extensions with explicit signer fingerprint trust and extension-provided sources. |
+| Extensions | HTTPS repository catalogues, repository checksum verification, publisher-signed JVM JAR installation, explicit signer fingerprint trust, and extension-provided sources. |
 | Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, chapter-progress updates, and list status/score/comment editing. |
 | Phone sync | Optional encrypted Android-compatible vault snapshots, granular library records, bookmarks, tombstones, and conflict handling. |
 
@@ -150,7 +150,9 @@ Some sites still require a browser challenge, JavaScript behavior beyond the par
 
 ### Extensions
 
-Open **Extensions** to inspect a local JAR or download one from an HTTPS URL. Futon checks the manifest, desktop API version, and JAR signature before showing the publisher fingerprint. Installation requires explicit trust. Extension code runs with the user's process permissions and is not sandboxed.
+Open **Extensions** to add an HTTPS repository manifest, refresh its catalogue, and inspect an available extension. The repository entry advertises the JAR checksum and publisher fingerprint; Futon verifies both against the downloaded, signed JAR and checks the extension manifest/API before asking for explicit publisher trust. You can also install a local JAR or inspect one from a direct HTTPS URL. Extension code runs with the user's process permissions and is not sandboxed.
+
+Repository manifests use schema version 1. See [the example manifest](examples/extension-repository.json). Each extension entry must contain `id`, `name`, `version`, `apiVersion`, `downloadUrl`, `signerSha256`, and `sha256`. Both fingerprints are 64-character hexadecimal SHA-256 values. Generate the archive checksum with `sha256sum extension.jar` and inspect the signing certificate with `keytool -printcert -jarfile extension.jar`. Host the manifest and JAR over HTTPS. The repository URL is not a trust decision; users still verify and approve the publisher fingerprint at install time.
 
 Android Mihon/Tachiyomi APK or DEX packages are not compatible with the desktop plugin API.
 

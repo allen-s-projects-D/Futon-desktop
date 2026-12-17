@@ -12,7 +12,7 @@ The desktop app is a separate Kotlin/JVM + Compose Desktop client. Android remai
 | Manga reader | Partially ported | Paged, double-page, Webtoon, LTR/RTL, keyboard/tap navigation, zoom, palettes, remote manga, local CBZ/PDF/EPUB. E-Ink, full tap-grid settings, all codecs and Android-specific reader controls remain. |
 | Light novels | Core flow implemented | Thirteen source adapters, catalogue/search/details/chapters, text reader, themes, optional eSpeak TTS and offline EPUB queue. Site-specific Android parser logic and Android configuration behavior are not equivalent. |
 | Source authentication | Core flow implemented | Per-source HTTP headers/cookies are shared by manga parsers and novel adapters. Secret Service persistence is used when available. Browser challenge hand-off and all Android source configuration editors remain incomplete. |
-| Extension management | Desktop API implemented | Signed JVM JAR inspect/download/install/trust/uninstall and extension-provided sources. Android APK/DEX Mihon/Tachiyomi extensions cannot run through this API. Extensions are not sandboxed. |
+| Extension management | Desktop API implemented | HTTPS repository manifests, catalog refresh, archive checksum checks, signed JVM JAR inspect/download/install/trust/uninstall, and extension-provided sources. Android APK/DEX Mihon/Tachiyomi extensions cannot run through this API. Extensions are not sandboxed. |
 | Tracking/scrobbling | Core provider flows implemented | AniList, MyAnimeList, Kitsu and Shikimori connection, search/link, chapter progress, status changes, score updates and comment/notes editing. Some provider-specific management and metadata parity remains. |
 | Linux packaging | CI pipeline configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are configured for x86-64 and ARM64 using Ubuntu 24.04 runners. Each architecture still needs a successful workflow run and smoke test. 32-bit and musl/Alpine are not targets. |
 
@@ -30,7 +30,7 @@ The manga reader includes paged, double-page and Webtoon modes, LTR/RTL, keyboar
 
 The parser context applies per-source headers and cookies to tagged manga requests. The novel adapter uses the same source-session store. Linux Secret Service is used to persist credentials when the service is installed and unlocked. If unavailable, credentials are in-memory only. Browser-profile cookie extraction and automatic challenge resolution are not provided.
 
-The desktop extension API is a JVM ServiceLoader SPI. JARs must carry Futon desktop manifest metadata and a verifiable signature; installation requires explicit fingerprint trust. Extension code runs in the application process with the user's permissions. Android APK/DEX packages and the Android Mihon runtime are incompatible with this desktop API.
+Desktop extension repositories use an HTTPS schema-versioned catalogue. Manifest checksums and the signed JAR publisher fingerprint are checked before explicit user trust. The desktop extension API is a JVM ServiceLoader SPI. JARs must carry Futon desktop manifest metadata and a verifiable signature; installation requires explicit fingerprint trust. Extension code runs in the application process with the user's permissions. Android APK/DEX packages and the Android Mihon runtime are incompatible with this desktop API.
 
 ## Tracking/scrobbling
 
