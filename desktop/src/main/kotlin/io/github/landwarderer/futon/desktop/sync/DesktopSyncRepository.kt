@@ -1,28 +1,37 @@
 package io.github.landwarderer.futon.desktop.sync
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
+import org.koitharu.kotatsu.parsers.model.MangaPage
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.util.UUID
+
+enum class DesktopConflictResolution {
+    KEEP_DESKTOP,
+    USE_PHONE,
+    MERGE_BOTH,
+}
+
+data class DesktopSyncConflict(
+    val remoteVersion: Long,
+    val message: String,
+)
 
 data class DesktopSyncState(
     val enabled: Boolean = false,
@@ -30,8 +39,11 @@ data class DesktopSyncState(
     val email: String? = null,
     val serverUrl: String = "",
     val remoteVersion: Long = 0L,
+    val itemsSinceTimestamp: Long = 0L,
     val lastSyncedAt: Long = 0L,
     val isSyncing: Boolean = false,
+    val autoSyncEnabled: Boolean = false,
+    val conflict: DesktopSyncConflict? = null,
     val message: String? = null,
     val error: String? = null,
 )
@@ -46,28 +58,55 @@ data class DesktopSyncedManga(
     val isHistory: Boolean,
 )
 
+data class DesktopSyncedBookmark(
+    val mangaId: Long,
+    val mangaTitle: String,
+    val sourceName: String,
+    val pageId: Long,
+    val chapterId: Long,
+    val page: Int,
+    val imageUrl: String,
+    val createdAt: Long,
+    val percent: Float,
+)
+
 class DesktopSyncRepository(
     private val api: DesktopSyncApi = DesktopSyncApi(),
     private val crypto: DesktopSyncCrypto = DesktopSyncCrypto(),
+    private val cacheStore: DesktopSyncCacheStore = DesktopSyncCacheStore(),
 ) {
+    private val syncMutex = Mutex()
     private val json = Json {
         encodeDefaults = true
         ignoreUnknownKeys = true
     }
 
-    private val _state = MutableStateFlow(DesktopSyncState())
-    val state: StateFlow<DesktopSyncState> = _state.asStateFlow()
+    private val _state = kotlinx.coroutines.flow.MutableStateFlow(DesktopSyncState())
+    val state: kotlinx.coroutines.flow.StateFlow<DesktopSyncState> = _state.asStateFlow()
 
     private var token: String? = null
     private var userId: String? = null
     private var vaultKey: ByteArray? = null
     private var snapshot: JsonObject? = null
-    private var localChangesPending = false
+    private var snapshotVersion = 0L
     private var granularSinceTimestamp = 0L
+    private var lastLocalPushTimestamp = 0L
+    private var lastSyncTimestamp = 0L
+    private var localChangesPending = false
+    private var autoSyncEnabled = false
+    private var knownBookmarkIds = emptySet<String>()
+    private val localTombstones = linkedMapOf<String, DesktopSyncTombstone>()
+    private val decryptFailures = linkedMapOf<String, Int>()
 
     fun setEnabled(enabled: Boolean) {
         if (!enabled) signOut()
         _state.update { it.copy(enabled = enabled, error = null) }
+    }
+
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        autoSyncEnabled = enabled
+        _state.update { it.copy(autoSyncEnabled = enabled) }
+        persistCache()
     }
 
     suspend fun register(serverUrl: String, email: String, password: CharArray) {
@@ -82,7 +121,7 @@ class DesktopSyncRepository(
             iterations = DesktopSyncCrypto.DEFAULT_KDF_ITERATIONS,
             parallelism = DesktopSyncCrypto.DEFAULT_KDF_PARALLELISM,
         )
-        val key = crypto.generateVaultKey()
+        val newVaultKey = crypto.generateVaultKey()
         try {
             val response = api.register(
                 serverUrl,
@@ -93,22 +132,26 @@ class DesktopSyncRepository(
                     kdfMemoryKb = DesktopSyncCrypto.DEFAULT_KDF_MEMORY_KB,
                     kdfIterations = DesktopSyncCrypto.DEFAULT_KDF_ITERATIONS,
                     kdfParallelism = DesktopSyncCrypto.DEFAULT_KDF_PARALLELISM,
-                    wrappedVaultKey = crypto.wrapVaultKey(derived.wrappingKey, key, normalizedEmail),
+                    wrappedVaultKey = crypto.wrapVaultKey(derived.wrappingKey, newVaultKey, normalizedEmail),
                 ),
             )
+            clearSyncMemory()
             establishSession(
                 serverUrl = serverUrl,
                 email = response.email,
                 id = response.userId,
                 accessToken = response.token,
-                unlockedVaultKey = key.copyOf(),
+                unlockedVaultKey = newVaultKey.copyOf(),
             )
             snapshot = emptyVaultSnapshot()
             localChangesPending = true
-            _state.update { it.copy(message = "Account created. Run Sync to initialize the encrypted vault.") }
+            persistCache()
+            _state.update {
+                it.copy(message = "Account created. Run Sync now to initialize your encrypted phone vault.")
+            }
         } finally {
             derived.clear()
-            key.fill(0)
+            newVaultKey.fill(0)
         }
     }
 
@@ -116,6 +159,7 @@ class DesktopSyncRepository(
         check(_state.value.enabled) { "Enable phone synchronization before signing in." }
         val normalizedEmail = crypto.normalizeEmail(email)
         require(normalizedEmail.contains('@')) { "Enter a valid email address." }
+
         val params = api.getAuthParams(serverUrl, normalizedEmail)
         crypto.validateKdfParams(
             params.kdfSalt,
@@ -131,7 +175,7 @@ class DesktopSyncRepository(
             params.kdfParallelism,
         )
         var loginKeys = initialKeys
-        var extraKeys: DesktopSyncCrypto.DerivedKeys? = null
+        var additionalKeys: DesktopSyncCrypto.DerivedKeys? = null
         var unlockedKey: ByteArray? = null
         try {
             val response = api.login(
@@ -150,117 +194,99 @@ class DesktopSyncRepository(
                 response.kdfIterations != params.kdfIterations ||
                 response.kdfParallelism != params.kdfParallelism
             ) {
-                extraKeys = crypto.deriveKeys(
+                additionalKeys = crypto.deriveKeys(
                     password,
                     response.kdfSalt,
                     response.kdfMemoryKb,
                     response.kdfIterations,
                     response.kdfParallelism,
                 )
-                loginKeys = checkNotNull(extraKeys)
+                loginKeys = checkNotNull(additionalKeys)
             }
-            val unwrappedKey = crypto.unwrapVaultKey(
+            val key = crypto.unwrapVaultKey(
                 wrappingKey = loginKeys.wrappingKey,
                 wrappedVaultKey = response.wrappedVaultKey,
                 userId = response.userId,
                 email = normalizedEmail,
             )
-            unlockedKey = unwrappedKey
+            unlockedKey = key
+            clearSyncMemory()
             establishSession(
                 serverUrl = serverUrl,
                 email = normalizedEmail,
                 id = response.userId,
                 accessToken = response.token,
-                unlockedVaultKey = unwrappedKey.copyOf(),
+                unlockedVaultKey = key.copyOf(),
             )
+            restoreLocalCache(response.userId, key, serverUrl, normalizedEmail)
             pullAfterLogin()
         } finally {
             initialKeys.clear()
-            extraKeys?.clear()
+            additionalKeys?.clear()
             unlockedKey?.fill(0)
         }
     }
 
-    suspend fun syncNow() {
-        check(_state.value.enabled) { "Phone synchronization is disabled." }
+    /**
+     * Synchronizes both Futon wire protocols in the same order as Android:
+     * 1. Download/merge a newer full vault snapshot.
+     * 2. Pull every encrypted /api/items page and apply history, category, favorite and bookmark records.
+     * 3. Push changed records and deletion tombstones.
+     * 4. Upload the complete 11-section snapshot with optimistic version checking.
+     *
+     * All local sync metadata is cached in an AES-GCM envelope encrypted by the account vault key.
+     */
+    suspend fun syncNow() = syncMutex.withLock {
+        performSync(forceSnapshotOverwrite = false)
+    }
+
+    suspend fun resolveConflict(resolution: DesktopConflictResolution) = syncMutex.withLock {
         val activeToken = checkNotNull(token) { "Sign in to your Futon sync account first." }
-        val activeUserId = checkNotNull(userId) { "The sync account is not initialized." }
-        val activeVaultKey = checkNotNull(vaultKey) { "The sync vault is locked." }
+        val activeUser = checkNotNull(userId) { "The sync account is not initialized." }
+        val activeKey = checkNotNull(vaultKey) { "The sync vault is locked." }
         val serverUrl = _state.value.serverUrl
-        _state.update { it.copy(isSyncing = true, error = null, message = "Checking phone changes…") }
+        _state.update { it.copy(isSyncing = true, error = null, message = "Resolving phone-vault conflict…") }
         try {
-            var workingSnapshot = snapshot ?: emptyVaultSnapshot()
-            var version = _state.value.remoteVersion
-            var synced = false
-
-            for (attempt in 0 until MAX_CONFLICT_RETRIES) {
-                val meta = api.vaultMeta(serverUrl, activeToken)
-                val remoteVersion = if (meta.exists) meta.version ?: 0L else 0L
-
-                if (remoteVersion > version) {
-                    when (val download = api.downloadVault(serverUrl, activeToken)) {
-                        is DesktopVaultDownload.Snapshot -> {
-                            val remoteJson = crypto.decryptSnapshotBlob(activeVaultKey, download.encryptedBlob, activeUserId)
-                            val remoteSnapshot = try {
-                                decodeSnapshot(remoteJson)
-                            } finally {
-                                remoteJson.fill(0)
-                            }
-                            workingSnapshot = if (localChangesPending) {
-                                mergeSnapshots(workingSnapshot, remoteSnapshot)
-                            } else {
-                                remoteSnapshot
-                            }
-                            version = download.version
-                        }
-                        DesktopVaultDownload.NotFound -> {
-                            if (version > 0L) throw IllegalStateException("The sync server lost the current vault snapshot.")
-                        }
-                        DesktopVaultDownload.NotModified -> Unit
+            when (resolution) {
+                DesktopConflictResolution.KEEP_DESKTOP -> {
+                    performSync(forceSnapshotOverwrite = true)
+                }
+                DesktopConflictResolution.USE_PHONE -> {
+                    val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
+                        ?: throw IllegalStateException("The phone does not have a vault snapshot to restore.")
+                    snapshot = remote.second
+                    snapshotVersion = remote.first.version
+                    localChangesPending = false
+                    localTombstones.clear()
+                    granularSinceTimestamp = 0L
+                    lastLocalPushTimestamp = System.currentTimeMillis()
+                    knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
+                    persistCache()
+                    _state.update {
+                        it.copy(
+                            remoteVersion = snapshotVersion,
+                            itemsSinceTimestamp = granularSinceTimestamp,
+                            lastSyncedAt = System.currentTimeMillis(),
+                            conflict = null,
+                            message = "Phone vault restored to this desktop.",
+                        )
                     }
-                } else if (!meta.exists && snapshot == null) {
-                    workingSnapshot = emptyVaultSnapshot()
+                }
+                DesktopConflictResolution.MERGE_BOTH -> {
+                    val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
+                        ?: throw IllegalStateException("The phone does not have a vault snapshot to merge.")
+                    val local = snapshot ?: emptyVaultSnapshot()
+                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local)
+                    snapshotVersion = remote.first.version
                     localChangesPending = true
+                    persistCache()
+                    performSync(forceSnapshotOverwrite = false)
                 }
-
-                val granularResult = syncGranularItems(
-                    serverUrl = serverUrl,
-                    token = activeToken,
-                    activeUserId = activeUserId,
-                    vaultKey = activeVaultKey,
-                    initialSnapshot = workingSnapshot,
-                    pushLocalChanges = localChangesPending,
-                )
-                workingSnapshot = granularResult.snapshot
-                if (granularResult.remoteChangesApplied) localChangesPending = true
-                granularSinceTimestamp = maxOf(granularSinceTimestamp, granularResult.serverTimestamp)
-
-                // The desktop only posts records it understands through /api/items. It does not
-                // upload a reconstructed full snapshot, which could overwrite phone-only data.
-                snapshot = workingSnapshot
-                localChangesPending = false
-                _state.update {
-                    it.copy(
-                        remoteVersion = version,
-                        lastSyncedAt = System.currentTimeMillis(),
-                        message = if (granularResult.remoteChangesApplied || granularResult.serverTimestamp > 0L) {
-                            "Phone history, favorites, and categories synchronized."
-                        } else {
-                            "Phone library is synchronized."
-                        },
-                    )
-                }
-                synced = true
-                break
             }
-
-            if (!synced) {
-                throw IllegalStateException("Phone synchronization did not complete. Run Sync again.")
-            }
-        } catch (error: kotlinx.coroutines.CancellationException) {
+        } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            _state.update { it.copy(error = error.message ?: "Synchronization failed.", message = null) }
+            _state.update { it.copy(error = error.message ?: "Unable to resolve the sync conflict.", message = null) }
             throw error
         } finally {
             _state.update { it.copy(isSyncing = false) }
@@ -269,11 +295,12 @@ class DesktopSyncRepository(
 
     fun addFavorite(manga: Manga) {
         val current = snapshot ?: return
-        val categories = current["categories"]?.asArray().orEmpty().toMutableList()
-        if (categories.isEmpty()) {
+        val categories = current["categories"].asArray().orEmpty().toMutableList()
+        var defaultCategory = categories.firstOrNull { (it as? JsonObject)?.stringValue("sync_id") == DEFAULT_CATEGORY_SYNC_ID }
+            as? JsonObject
+        if (defaultCategory == null) {
             val now = System.currentTimeMillis()
-            val syncId = UUID.randomUUID().toString()
-            categories += buildJsonObject {
+            defaultCategory = buildJsonObject {
                 put("category_id", 1)
                 put("created_at", now)
                 put("sort_key", 0)
@@ -282,41 +309,98 @@ class DesktopSyncRepository(
                 put("track", true)
                 put("show_in_lib", true)
                 put("updated_at", now)
-                put("sync_id", syncId)
+                put("sync_id", DEFAULT_CATEGORY_SYNC_ID)
             }
+            categories += defaultCategory
         }
-        var category = categories.first().jsonObject
-        val categoryId = category.longValue("category_id")?.toInt() ?: 1
-        val categorySyncId = category.stringValue("sync_id") ?: UUID.randomUUID().toString()
-        if (category.stringValue("sync_id").isNullOrBlank()) {
-            category = JsonObject(category.toMutableMap() + ("sync_id" to JsonPrimitive(categorySyncId)))
-            categories[0] = category
-        }
-        val favourites = current["favourites"]?.asArray().orEmpty().toMutableList()
-        val alreadySaved = favourites.any { item ->
-            val favourite = item as? JsonObject ?: return@any false
+        val categoryId = defaultCategory.longValue("category_id")?.toInt() ?: 1
+        val favourites = current["favourites"].asArray().orEmpty().toMutableList()
+        val existing = favourites.any { element ->
+            val favourite = element as? JsonObject ?: return@any false
             favourite.longValue("manga_id") == manga.id &&
-                favourite.stringValue("category_sync_id") == categorySyncId
+                favourite.categorySyncId() == DEFAULT_CATEGORY_SYNC_ID
         }
-        if (!alreadySaved) {
+        if (!existing) {
+            val now = System.currentTimeMillis()
             val sortKey = (favourites.maxOfOrNull { (it as? JsonObject)?.longValue("sort_key")?.toInt() ?: -1 } ?: -1) + 1
             favourites += buildJsonObject {
                 put("manga_id", manga.id)
                 put("category_id", categoryId)
                 put("sort_key", sortKey)
                 put("pinned", false)
-                put("created_at", System.currentTimeMillis())
+                put("created_at", now)
                 put("manga", mangaBackup(manga))
-                put("category_sync_id", categorySyncId)
+                put("category_sync_id", DEFAULT_CATEGORY_SYNC_ID)
             }
         }
-        snapshot = current.withArrays("categories" to JsonArray(categories), "favourites" to JsonArray(favourites))
+        snapshot = current.withArrays(
+            "categories" to JsonArray(categories),
+            "favourites" to JsonArray(favourites),
+        )
         localChangesPending = true
+        persistCache()
+    }
+
+    fun removeFavorite(mangaId: Long, categorySyncId: String) {
+        val current = snapshot ?: return
+        val favourites = current["favourites"].asArray().orEmpty()
+        val target = favourites.firstOrNull {
+            val favourite = it as? JsonObject ?: return@firstOrNull false
+            favourite.longValue("manga_id") == mangaId && favourite.categorySyncId() == categorySyncId
+        } as? JsonObject ?: return
+        val deletedAt = System.currentTimeMillis()
+        val tombstone = DesktopGranularVaultAdapter.favouriteTombstone(target, deletedAt)
+        localTombstones[tombstone.id] = tombstone
+        snapshot = current.withArrays(
+            "favourites" to JsonArray(favourites.filterNot { it == target }),
+        )
+        localChangesPending = true
+        persistCache()
+    }
+
+    fun removeHistory(mangaId: Long) {
+        val current = snapshot ?: return
+        val history = current["history"].asArray().orEmpty()
+        val target = history.firstOrNull { (it as? JsonObject)?.longValue("manga_id") == mangaId } as? JsonObject ?: return
+        val tombstone = DesktopGranularVaultAdapter.historyTombstone(target, System.currentTimeMillis())
+        localTombstones[tombstone.id] = tombstone
+        snapshot = current.withArrays(
+            "history" to JsonArray(history.filterNot { it == target }),
+        )
+        localChangesPending = true
+        persistCache()
+    }
+
+    fun removeCategory(syncId: String) {
+        val current = snapshot ?: return
+        val categories = current["categories"].asArray().orEmpty()
+        val category = categories.firstOrNull {
+            (it as? JsonObject)?.stringValue("sync_id") == syncId
+        } as? JsonObject ?: return
+        val deletedAt = System.currentTimeMillis()
+        val categoryTombstone = DesktopGranularVaultAdapter.categoryTombstone(category, deletedAt)
+        localTombstones[categoryTombstone.id] = categoryTombstone
+
+        val favourites = current["favourites"].asArray().orEmpty()
+        val removedFavourites = favourites.filter {
+            (it as? JsonObject)?.categorySyncId() == syncId
+        }
+        removedFavourites.forEach { element ->
+            val favourite = element as? JsonObject ?: return@forEach
+            val tombstone = DesktopGranularVaultAdapter.favouriteTombstone(favourite, deletedAt)
+            localTombstones[tombstone.id] = tombstone
+        }
+        snapshot = current.withArrays(
+            "categories" to JsonArray(categories.filterNot { it == category }),
+            "favourites" to JsonArray(favourites - removedFavourites.toSet()),
+        )
+        localChangesPending = true
+        persistCache()
     }
 
     fun recordReadingProgress(manga: Manga, chapter: MangaChapter, pageIndex: Int, pageCount: Int) {
         val current = snapshot ?: return
-        val history = current["history"]?.asArray().orEmpty().toMutableList()
+        val history = current["history"].asArray().orEmpty().toMutableList()
         val existing = history.firstOrNull { (it as? JsonObject)?.longValue("manga_id") == manga.id } as? JsonObject
         val now = System.currentTimeMillis()
         val createdAt = existing?.longValue("created_at") ?: now
@@ -326,79 +410,609 @@ class DesktopSyncRepository(
             put("created_at", createdAt)
             put("updated_at", now)
             put("chapter_id", chapter.id)
-            put("page", pageIndex)
+            put("page", pageIndex.coerceAtLeast(0))
             put("scroll", 0f)
             put("percent", progress)
-            put("chapters", manga.chapters?.size ?: 0)
+            put("chapters", manga.chapters?.size ?: pageCount)
             put("manga", mangaBackup(manga))
         }
         if (existing == null) history += replacement
-        else {
-            val index = history.indexOf(existing)
-            history[index] = replacement
-        }
+        else history[history.indexOf(existing)] = replacement
         snapshot = current.withArrays("history" to JsonArray(history))
         localChangesPending = true
+        persistCache()
+    }
+
+    fun addBookmark(
+        manga: Manga,
+        chapter: MangaChapter,
+        page: MangaPage,
+        pageIndex: Int,
+        pageCount: Int,
+        imageUrl: String,
+    ) {
+        val current = snapshot ?: return
+        val mangaJson = mangaBackup(manga)
+        val tags = mangaJson["tags"].asArray().orEmpty()
+        val mangaWithoutTags = mangaJson.withoutTags()
+        val bookmarks = current["bookmarks"].asArray().orEmpty().toMutableList()
+        val groupIndex = bookmarks.indexOfFirst {
+            ((it as? JsonObject)?.get("manga") as? JsonObject)?.longValue("id") == manga.id
+        }
+        val oldGroup = bookmarks.getOrNull(groupIndex) as? JsonObject
+        val pages = oldGroup?.get("bookmarks").asArray().orEmpty().toMutableList()
+        val now = System.currentTimeMillis()
+        val bookmark = buildJsonObject {
+            put("manga_id", manga.id)
+            put("page_id", page.id)
+            put("chapter_id", chapter.id)
+            put("page", pageIndex)
+            put("scroll", 0)
+            put("image_url", imageUrl)
+            put("created_at", now)
+            put("percent", if (pageCount > 0) ((pageIndex + 1).toFloat() / pageCount).coerceIn(0f, 1f) else 0f)
+        }
+        val previous = pages.indexOfFirst { (it as? JsonObject)?.longValue("page_id") == page.id }
+        if (previous >= 0) pages[previous] = bookmark else pages += bookmark
+        val group = buildJsonObject {
+            put("manga", mangaWithoutTags)
+            put("tags", JsonArray(tags))
+            put("bookmarks", JsonArray(pages))
+        }
+        if (groupIndex >= 0) bookmarks[groupIndex] = group else bookmarks += group
+        snapshot = current.withArrays("bookmarks" to JsonArray(bookmarks))
+        localChangesPending = true
+        persistCache()
+    }
+
+    fun removeBookmark(mangaId: Long, pageId: Long) {
+        val current = snapshot ?: return
+        val groups = current["bookmarks"].asArray().orEmpty().toMutableList()
+        val groupIndex = groups.indexOfFirst {
+            ((it as? JsonObject)?.get("manga") as? JsonObject)?.longValue("id") == mangaId
+        }
+        if (groupIndex < 0) return
+        val group = groups[groupIndex] as? JsonObject ?: return
+        val pages = group["bookmarks"].asArray().orEmpty()
+        if (pages.none { (it as? JsonObject)?.longValue("page_id") == pageId }) return
+        val remaining = pages.filterNot { (it as? JsonObject)?.longValue("page_id") == pageId }
+        if (remaining.isEmpty()) groups.removeAt(groupIndex)
+        else groups[groupIndex] = JsonObject(group.toMutableMap() + ("bookmarks" to JsonArray(remaining)))
+        snapshot = current.withArrays("bookmarks" to JsonArray(groups))
+        localChangesPending = true
+        persistCache()
+    }
+
+    /**
+     * Brings locally-read or locally-favorited desktop items into the shared phone snapshot.
+     * Existing phone records win unless the desktop copy has a newer timestamp.
+     */
+    fun mergeLocalLibrary(items: List<io.github.landwarderer.futon.desktop.data.DesktopLibraryItem>) {
+        var current = snapshot ?: return
+        val now = System.currentTimeMillis()
+        val categories = current["categories"].asArray().orEmpty().toMutableList()
+        val category = categories.firstOrNull {
+            (it as? JsonObject)?.stringValue("sync_id") == DEFAULT_CATEGORY_SYNC_ID
+        } as? JsonObject ?: buildJsonObject {
+            put("category_id", 1)
+            put("created_at", now)
+            put("sort_key", 0)
+            put("title", "Desktop")
+            put("order", "NEWEST")
+            put("track", true)
+            put("show_in_lib", true)
+            put("updated_at", now)
+            put("sync_id", DEFAULT_CATEGORY_SYNC_ID)
+        }.also { categories += it }
+        val favourites = current["favourites"].asArray().orEmpty().toMutableList()
+        val history = current["history"].asArray().orEmpty().toMutableList()
+        for (item in items) {
+            val source = item.sourceName ?: continue
+            val url = item.url ?: continue
+            val publicUrl = item.publicUrl ?: url
+            val manga = localMangaBackup(item)
+            if (item.isFavorite) {
+                val favourite = buildJsonObject {
+                    put("manga_id", remoteId(item.id))
+                    put("category_id", category.longValue("category_id") ?: 1L)
+                    put("sort_key", 0)
+                    put("pinned", false)
+                    put("created_at", item.addedAt)
+                    put("manga", manga)
+                    put("category_sync_id", DEFAULT_CATEGORY_SYNC_ID)
+                }
+                val index = favourites.indexOfFirst {
+                    val old = it as? JsonObject ?: return@indexOfFirst false
+                    old.longValue("manga_id") == remoteId(item.id) && old.categorySyncId() == DEFAULT_CATEGORY_SYNC_ID
+                }
+                if (index < 0) favourites += favourite
+                else if ((favourites[index] as? JsonObject)?.longValue("created_at") ?: 0L <= item.addedAt) {
+                    favourites[index] = favourite
+                }
+            }
+            if (item.lastReadAt > 0L) {
+                val read = buildJsonObject {
+                    put("manga_id", remoteId(item.id))
+                    put("created_at", item.addedAt)
+                    put("updated_at", item.lastReadAt)
+                    put("chapter_id", item.chapterId)
+                    put("page", item.pageIndex)
+                    put("scroll", 0f)
+                    put("percent", if (item.pageCount > 0) ((item.pageIndex + 1).toFloat() / item.pageCount).coerceIn(0f, 1f) else 0f)
+                    put("chapters", item.pageCount)
+                    put("manga", manga)
+                }
+                val index = history.indexOfFirst {
+                    (it as? JsonObject)?.longValue("manga_id") == remoteId(item.id)
+                }
+                if (index < 0) history += read
+                else if ((history[index] as? JsonObject)?.longValue("updated_at") ?: 0L <= item.lastReadAt) {
+                    history[index] = read
+                }
+            }
+        }
+        current = current.withArrays(
+            "categories" to JsonArray(categories),
+            "favourites" to JsonArray(favourites),
+            "history" to JsonArray(history),
+        )
+        if (current != snapshot) {
+            snapshot = current
+            localChangesPending = true
+            persistCache()
+        }
     }
 
     fun syncedManga(): List<DesktopSyncedManga> {
         val current = snapshot ?: return emptyList()
-        val favourites = current["favourites"]?.asArray().orEmpty().mapNotNull { record ->
-            val favourite = record as? JsonObject ?: return@mapNotNull null
-            favourite["manga"]?.asMangaRecord(isHistory = false)
+        val favourites = current["favourites"].asArray().orEmpty().mapNotNull { record ->
+            (record as? JsonObject)?.get("manga")?.asMangaRecord(isHistory = false)
         }
-        val history = current["history"]?.asArray().orEmpty().mapNotNull { record ->
-            val historyItem = record as? JsonObject ?: return@mapNotNull null
-            historyItem["manga"]?.asMangaRecord(isHistory = true)
+        val history = current["history"].asArray().orEmpty().mapNotNull { record ->
+            (record as? JsonObject)?.get("manga")?.asMangaRecord(isHistory = true)
         }
         return (favourites + history).distinctBy { it.sourceName to it.id }
     }
 
+    fun syncedBookmarks(): List<DesktopSyncedBookmark> {
+        val current = snapshot ?: return emptyList()
+        return current["bookmarks"].asArray().orEmpty().flatMap { groupElement ->
+            val group = groupElement as? JsonObject ?: return@flatMap emptyList()
+            val manga = group["manga"] as? JsonObject ?: return@flatMap emptyList()
+            val mangaId = manga.longValue("id") ?: return@flatMap emptyList()
+            val title = manga.stringValue("title") ?: "Unknown manga"
+            val source = manga.stringValue("source") ?: "Unknown source"
+            group["bookmarks"].asArray().orEmpty().mapNotNull { element ->
+                val item = element as? JsonObject ?: return@mapNotNull null
+                val pageId = item.longValue("page_id") ?: return@mapNotNull null
+                DesktopSyncedBookmark(
+                    mangaId = mangaId,
+                    mangaTitle = title,
+                    sourceName = source,
+                    pageId = pageId,
+                    chapterId = item.longValue("chapter_id") ?: 0L,
+                    page = item.longValue("page")?.toInt() ?: 0,
+                    imageUrl = item.stringValue("image_url").orEmpty(),
+                    createdAt = item.longValue("created_at") ?: 0L,
+                    percent = item["percent"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull() ?: 0f,
+                )
+            }
+        }
+    }
+
     fun signOut() {
-        vaultKey?.fill(0)
-        token = null
-        userId = null
-        vaultKey = null
-        snapshot = null
-        localChangesPending = false
-        granularSinceTimestamp = 0L
+        clearSyncMemory()
         _state.update { previous ->
             DesktopSyncState(
                 enabled = previous.enabled,
                 serverUrl = previous.serverUrl,
-                message = if (previous.enabled) "Signed out. Local files and the phone account are unchanged." else null,
+                autoSyncEnabled = autoSyncEnabled,
+                message = if (previous.enabled) "Signed out. The encrypted local cache and phone vault are unchanged." else null,
+            )
+        }
+    }
+
+    private suspend fun performSync(forceSnapshotOverwrite: Boolean) {
+        val activeToken = checkNotNull(token) { "Sign in to your Futon sync account first." }
+        val activeUser = checkNotNull(userId) { "The sync account is not initialized." }
+        val activeKey = checkNotNull(vaultKey) { "The sync vault is locked." }
+        val serverUrl = _state.value.serverUrl
+        _state.update { it.copy(isSyncing = true, error = null, message = "Synchronizing encrypted phone data…") }
+
+        var workingSnapshot = snapshot ?: emptyVaultSnapshot()
+        var version = snapshotVersion
+        var conflictVersion = 0L
+        var succeeded = false
+        try {
+            for (attempt in 0 until MAX_CONFLICT_RETRIES) {
+                val meta = api.vaultMeta(serverUrl, activeToken)
+                val remoteVersion = if (meta.exists) meta.version ?: 0L else 0L
+                conflictVersion = remoteVersion
+
+                if (
+                    !(forceSnapshotOverwrite && attempt == 0) &&
+                    meta.exists &&
+                    (version == 0L || remoteVersion > version)
+                ) {
+                    val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
+                        ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
+                    workingSnapshot = if (localChangesPending) {
+                        DesktopGranularVaultAdapter.mergeSnapshots(remote.second, workingSnapshot)
+                    } else {
+                        remote.second
+                    }
+                    version = remote.first.version
+                    if (lastLocalPushTimestamp == 0L && knownBookmarkIds.isEmpty()) {
+                        knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
+                    }
+                } else if (!meta.exists && version > 0L) {
+                    throw IllegalStateException("The sync server no longer has the vault version stored by this desktop.")
+                }
+
+                val granular = syncGranularItems(
+                    serverUrl = serverUrl,
+                    accessToken = activeToken,
+                    accountId = activeUser,
+                    key = activeKey,
+                    startingSnapshot = workingSnapshot,
+                )
+                workingSnapshot = granular.snapshot
+                granularSinceTimestamp = granular.itemsSinceTimestamp
+                lastLocalPushTimestamp = granular.lastLocalPushTimestamp
+                knownBookmarkIds = granular.knownBookmarkIds
+                decryptFailures.clear()
+                decryptFailures.putAll(granular.decryptFailures)
+                localTombstones.clear()
+                localTombstones.putAll(granular.remainingTombstones)
+                localChangesPending = localChangesPending || granular.remoteChangesApplied
+
+                // The phone's syncAll flow uploads the full 11-section backup after granular deltas.
+                // Desktop does the same so settings, sources, scrobbling, bookmarks and statistics
+                // remain part of one versioned vault instead of living only on the phone.
+                val snapshotBytes = json.encodeToString(JsonObject.serializer(), workingSnapshot)
+                    .toByteArray(Charsets.UTF_8)
+                val encrypted = try {
+                    crypto.encryptSnapshotBlob(activeKey, snapshotBytes, activeUser)
+                } finally {
+                    snapshotBytes.fill(0)
+                }
+
+                val expectedVersion = if (forceSnapshotOverwrite && attempt == 0) null else version.takeIf { it > 0L }
+                val upload = try {
+                    api.uploadVault(serverUrl, activeToken, encrypted, expectedVersion)
+                } catch (error: DesktopSyncException) {
+                    if (error.statusCode != 412) throw error
+                    localChangesPending = true
+                    snapshot = workingSnapshot
+                    persistCache()
+                    if (attempt == MAX_CONFLICT_RETRIES - 1) {
+                        _state.update {
+                            it.copy(
+                                conflict = DesktopSyncConflict(
+                                    remoteVersion = conflictVersion,
+                                    message = "The phone vault changed during sync. Choose how to resolve both versions.",
+                                ),
+                                message = null,
+                                error = null,
+                            )
+                        }
+                    }
+                    continue
+                } finally {
+                    encrypted.fill(0)
+                }
+
+                snapshot = workingSnapshot
+                snapshotVersion = upload.version
+                lastSyncTimestamp = System.currentTimeMillis()
+                localChangesPending = false
+                persistCache()
+                _state.update {
+                    it.copy(
+                        remoteVersion = snapshotVersion,
+                        itemsSinceTimestamp = granularSinceTimestamp,
+                        lastSyncedAt = lastSyncTimestamp,
+                        conflict = null,
+                        error = null,
+                        message = if (granular.decryptWarningCount > 0) {
+                            "Sync completed; ${granular.decryptWarningCount} unreadable item(s) were skipped after repeated failures."
+                        } else {
+                            "Phone and desktop libraries synchronized."
+                        },
+                    )
+                }
+                succeeded = true
+                break
+            }
+            if (!succeeded && _state.value.conflict == null) {
+                _state.update {
+                    it.copy(
+                        conflict = DesktopSyncConflict(
+                            remoteVersion = conflictVersion,
+                            message = "The phone vault changed repeatedly during synchronization.",
+                        ),
+                        error = null,
+                        message = null,
+                    )
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            val message = error.message ?: "Synchronization failed."
+            _state.update { it.copy(error = message, message = null) }
+            throw error
+        } finally {
+            _state.update { it.copy(isSyncing = false) }
+        }
+    }
+
+    private data class GranularResult(
+        val snapshot: JsonObject,
+        val itemsSinceTimestamp: Long,
+        val lastLocalPushTimestamp: Long,
+        val knownBookmarkIds: Set<String>,
+        val decryptFailures: Map<String, Int>,
+        val remainingTombstones: Map<String, DesktopSyncTombstone>,
+        val remoteChangesApplied: Boolean,
+        val decryptWarningCount: Int,
+    )
+
+    private suspend fun syncGranularItems(
+        serverUrl: String,
+        accessToken: String,
+        accountId: String,
+        key: ByteArray,
+        startingSnapshot: JsonObject,
+    ): GranularResult {
+        var nextCursor: String? = null
+        var serverTimestamp = granularSinceTimestamp
+        var pages = 0
+        val pulledItems = ArrayList<DesktopVaultItem>()
+
+        do {
+            val page = api.getItems(
+                baseUrl = serverUrl,
+                token = accessToken,
+                sinceTimestampMs = granularSinceTimestamp.takeIf { it > 0L },
+                cursor = nextCursor,
+            )
+            pulledItems += page.items
+            serverTimestamp = maxOf(serverTimestamp, page.serverTimestamp)
+            pages++
+            check(pages <= MAX_GRANULAR_PULL_PAGES) {
+                "Exceeded the maximum number of phone sync pages ($MAX_GRANULAR_PULL_PAGES)."
+            }
+            nextCursor = page.nextCursor.takeIf { page.hasMore && !it.isNullOrBlank() }
+        } while (nextCursor != null)
+
+        val updatedFailures = decryptFailures.toMutableMap()
+        val decodedItems = ArrayList<Pair<DesktopVaultItem, JsonObject>>(pulledItems.size)
+        var skippedCorrupt = 0
+        for (item in pulledItems) {
+            val plaintext = try {
+                crypto.decryptEnvelope(
+                    key = key,
+                    envelope = item.encryptedPayload,
+                    aad = DesktopGranularVaultAdapter.itemAad(accountId, item.id),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: GeneralSecurityException) {
+                val attempts = (updatedFailures[item.id] ?: 0) + 1
+                if (attempts < MAX_DECRYPT_ATTEMPTS) {
+                    updatedFailures[item.id] = attempts
+                    throw IllegalStateException(
+                        "Sync paused: item ${item.id} could not be decrypted (attempt $attempts/$MAX_DECRYPT_ATTEMPTS).",
+                        error,
+                    )
+                }
+                updatedFailures.remove(item.id)
+                skippedCorrupt++
+                continue
+            } catch (error: IllegalArgumentException) {
+                val attempts = (updatedFailures[item.id] ?: 0) + 1
+                if (attempts < MAX_DECRYPT_ATTEMPTS) {
+                    updatedFailures[item.id] = attempts
+                    throw IllegalStateException(
+                        "Sync paused: item ${item.id} has an invalid encrypted envelope (attempt $attempts/$MAX_DECRYPT_ATTEMPTS).",
+                        error,
+                    )
+                }
+                updatedFailures.remove(item.id)
+                skippedCorrupt++
+                continue
+            }
+
+            val payload = try {
+                json.parseToJsonElement(plaintext.toString(Charsets.UTF_8)) as? JsonObject
+            } catch (_: SerializationException) {
+                null
+            } finally {
+                plaintext.fill(0)
+            }
+            if (payload == null || payload.stringValue("type") == null) continue
+            updatedFailures.remove(item.id)
+            decodedItems += item to payload
+        }
+
+        val ordered = decodedItems.sortedBy { (_, payload) ->
+            when (payload.stringValue("type")) {
+                "category" -> 0
+                "history" -> 1
+                "favourite" -> 2
+                "bookmark", "bookmark_tombstone" -> 3
+                else -> 4
+            }
+        }
+        var updatedSnapshot = startingSnapshot
+        var remoteChanges = false
+        for ((item, payload) in ordered) {
+            val applied = DesktopGranularVaultAdapter.apply(updatedSnapshot, item, payload)
+            updatedSnapshot = applied.snapshot
+            remoteChanges = remoteChanges || applied.changed
+        }
+
+        val pushStartTimestamp = System.currentTimeMillis()
+        val pendingTombstones = localTombstones.toMap()
+        val outgoing = DesktopGranularVaultAdapter.buildUpserts(
+            snapshot = updatedSnapshot,
+            userId = accountId,
+            vaultKey = key,
+            crypto = crypto,
+            lastLocalPushTimestamp = lastLocalPushTimestamp,
+            forceAll = lastLocalPushTimestamp == 0L,
+            tombstones = pendingTombstones.values.toList(),
+            knownBookmarkIds = knownBookmarkIds,
+        )
+        val remainingTombstones = pendingTombstones.toMutableMap()
+        for (batch in chunkGranularUpserts(outgoing)) {
+            val result = api.postItems(serverUrl, accessToken, DesktopPostItemsRequest(batch))
+            result.synced.forEach { remainingTombstones.remove(it.id) }
+        }
+
+        return GranularResult(
+            snapshot = updatedSnapshot,
+            itemsSinceTimestamp = serverTimestamp,
+            lastLocalPushTimestamp = pushStartTimestamp,
+            knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(updatedSnapshot),
+            decryptFailures = updatedFailures,
+            remainingTombstones = remainingTombstones,
+            remoteChangesApplied = remoteChanges,
+            decryptWarningCount = skippedCorrupt,
+        )
+    }
+
+    private fun chunkGranularUpserts(items: List<DesktopVaultItemUpsert>): List<List<DesktopVaultItemUpsert>> {
+        val batches = ArrayList<List<DesktopVaultItemUpsert>>()
+        var batch = ArrayList<DesktopVaultItemUpsert>()
+        for (item in items) {
+            val candidate = batch + item
+            val encodedSize = json.encodeToString(DesktopPostItemsRequest(candidate)).toByteArray(Charsets.UTF_8).size
+            if (encodedSize > MAX_GRANULAR_BATCH_BYTES && batch.isNotEmpty()) {
+                batches += batch
+                batch = arrayListOf(item)
+                val singleSize = json.encodeToString(DesktopPostItemsRequest(batch)).toByteArray(Charsets.UTF_8).size
+                require(singleSize <= MAX_GRANULAR_BATCH_BYTES) {
+                    "A single encrypted phone-library item exceeds the safe sync batch size."
+                }
+            } else {
+                require(encodedSize <= MAX_GRANULAR_BATCH_BYTES) {
+                    "A single encrypted phone-library item exceeds the safe sync batch size."
+                }
+                batch += item
+            }
+        }
+        if (batch.isNotEmpty()) batches += batch
+        return batches
+    }
+
+    private suspend fun downloadLatestSnapshot(
+        serverUrl: String,
+        accessToken: String,
+        accountId: String,
+        key: ByteArray,
+    ): Pair<DesktopVaultDownload.Snapshot, JsonObject>? {
+        return when (val result = api.downloadVault(serverUrl, accessToken)) {
+            is DesktopVaultDownload.Snapshot -> {
+                val plaintext = crypto.decryptSnapshotBlob(key, result.encryptedBlob, accountId)
+                val decoded = try {
+                    decodeSnapshot(plaintext)
+                } finally {
+                    plaintext.fill(0)
+                }
+                result to decoded
+            }
+            DesktopVaultDownload.NotFound -> null
+            DesktopVaultDownload.NotModified -> throw IllegalStateException(
+                "The sync server returned 304 without a conditional snapshot request.",
             )
         }
     }
 
     private suspend fun pullAfterLogin() {
         val activeToken = checkNotNull(token)
+        val activeKey = checkNotNull(vaultKey)
+        val activeUser = checkNotNull(userId)
         val meta = api.vaultMeta(_state.value.serverUrl, activeToken)
-        if (!meta.exists) {
-            snapshot = emptyVaultSnapshot()
-            localChangesPending = true
-            _state.update { it.copy(remoteVersion = 0L, message = "Account connected. No phone vault exists yet.") }
-            return
-        }
-        when (val download = api.downloadVault(_state.value.serverUrl, activeToken)) {
-            is DesktopVaultDownload.Snapshot -> {
-                val activeKey = checkNotNull(vaultKey)
-                val activeUser = checkNotNull(userId)
-                val plaintext = crypto.decryptSnapshotBlob(activeKey, download.encryptedBlob, activeUser)
-                snapshot = decodeSnapshot(plaintext)
-                plaintext.fill(0)
-                _state.update {
-                    it.copy(
-                        remoteVersion = download.version,
-                        message = "Connected to the phone vault. Sync is ready.",
-                    )
+        val cacheIsDirty = localChangesPending
+        if (meta.exists) {
+            val remoteVersion = meta.version ?: 0L
+            if (snapshot == null || snapshotVersion == 0L || remoteVersion > snapshotVersion) {
+                val remote = downloadLatestSnapshot(_state.value.serverUrl, activeToken, activeUser, activeKey)
+                    ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
+                val previous = snapshot
+                snapshot = if (cacheIsDirty && previous != null) {
+                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous)
+                } else {
+                    remote.second
+                }
+                snapshotVersion = remote.first.version
+                if (knownBookmarkIds.isEmpty() && lastLocalPushTimestamp == 0L) {
+                    knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
                 }
             }
-            DesktopVaultDownload.NotFound -> {
-                snapshot = emptyVaultSnapshot()
-                localChangesPending = true
-            }
-            DesktopVaultDownload.NotModified -> error("The sync server unexpectedly returned 304 without a version.")
+        } else if (snapshotVersion > 0L) {
+            throw IllegalStateException("The phone sync server no longer has the previously cached vault.")
+        } else if (snapshot == null) {
+            snapshot = emptyVaultSnapshot()
+            localChangesPending = true
+        }
+        persistCache()
+        _state.update {
+            it.copy(
+                remoteVersion = snapshotVersion,
+                itemsSinceTimestamp = granularSinceTimestamp,
+                lastSyncedAt = lastSyncTimestamp,
+                autoSyncEnabled = autoSyncEnabled,
+                message = if (meta.exists) {
+                    "Connected to the phone vault. Run Sync to exchange the latest changes."
+                } else {
+                    "Account connected. Run Sync to initialize the shared vault."
+                },
+                error = null,
+            )
+        }
+    }
+
+    private fun restoreLocalCache(accountId: String, key: ByteArray, serverUrl: String, email: String) {
+        val cache = cacheStore.load(accountId, key, crypto)
+        if (cache == null) {
+            snapshot = null
+            snapshotVersion = 0L
+            granularSinceTimestamp = 0L
+            lastLocalPushTimestamp = 0L
+            lastSyncTimestamp = 0L
+            localChangesPending = false
+            autoSyncEnabled = false
+            knownBookmarkIds = emptySet()
+            localTombstones.clear()
+            decryptFailures.clear()
+            return
+        }
+        snapshot = cache.snapshot
+        snapshotVersion = cache.snapshotVersion
+        granularSinceTimestamp = cache.itemsSinceTimestamp
+        lastLocalPushTimestamp = cache.lastLocalPushTimestamp
+        lastSyncTimestamp = cache.lastSyncTimestamp
+        localChangesPending = cache.localChangesPending
+        autoSyncEnabled = cache.autoSyncEnabled
+        knownBookmarkIds = cache.knownBookmarkIds
+        localTombstones.clear()
+        cache.tombstones.forEach { localTombstones[it.id] = it }
+        decryptFailures.clear()
+        decryptFailures.putAll(cache.decryptFailures)
+        _state.update {
+            it.copy(
+                autoSyncEnabled = autoSyncEnabled,
+                remoteVersion = snapshotVersion,
+                itemsSinceTimestamp = granularSinceTimestamp,
+                lastSyncedAt = lastSyncTimestamp,
+            )
+        }
+        // Keep the server's normalized URL from the successful login, not a possibly old cached host.
+        if (cache.serverUrl != serverUrl) {
+            localChangesPending = true
         }
     }
 
@@ -418,233 +1032,114 @@ class DesktopSyncRepository(
                 signedIn = true,
                 email = email,
                 serverUrl = serverUrl.trim().trimEnd('/'),
+                remoteVersion = snapshotVersion,
+                itemsSinceTimestamp = granularSinceTimestamp,
+                lastSyncedAt = lastSyncTimestamp,
+                autoSyncEnabled = autoSyncEnabled,
+                conflict = null,
                 error = null,
                 message = "Signed in to the Futon sync account.",
             )
         }
     }
 
-    private data class GranularSyncResult(
-        val snapshot: JsonObject,
-        val serverTimestamp: Long,
-        val remoteChangesApplied: Boolean,
-    )
-
-    /**
-     * Implements the same /api/items protocol as Android. Unknown payload types (for example
-     * bookmarks) remain server-owned and are not deleted or rewritten by this desktop client.
-     */
-    private suspend fun syncGranularItems(
-        serverUrl: String,
-        token: String,
-        activeUserId: String,
-        vaultKey: ByteArray,
-        initialSnapshot: JsonObject,
-        pushLocalChanges: Boolean,
-    ): GranularSyncResult {
-        var updatedSnapshot = initialSnapshot
-        var serverTimestamp = granularSinceTimestamp
-        var cursor: String? = null
-        var remoteChanges = false
-        var pageCount = 0
-
-        while (true) {
-            val page = api.getItems(
-                baseUrl = serverUrl,
-                token = token,
-                sinceTimestampMs = granularSinceTimestamp.takeIf { it > 0L },
-                cursor = cursor,
+    private fun persistCache() {
+        val accountId = userId ?: return
+        val key = vaultKey ?: return
+        val currentSnapshot = snapshot ?: return
+        try {
+            cacheStore.save(
+                DesktopSyncCache(
+                    userId = accountId,
+                    serverUrl = _state.value.serverUrl,
+                    email = _state.value.email.orEmpty(),
+                    snapshot = currentSnapshot,
+                    snapshotVersion = snapshotVersion,
+                    itemsSinceTimestamp = granularSinceTimestamp,
+                    lastLocalPushTimestamp = lastLocalPushTimestamp,
+                    lastSyncTimestamp = lastSyncTimestamp,
+                    localChangesPending = localChangesPending,
+                    autoSyncEnabled = autoSyncEnabled,
+                    knownBookmarkIds = knownBookmarkIds,
+                    tombstones = localTombstones.values.toList(),
+                    decryptFailures = decryptFailures.toMap(),
+                ),
+                vaultKey = key,
+                crypto = crypto,
             )
-            serverTimestamp = maxOf(serverTimestamp, page.serverTimestamp)
-            for (item in page.items) {
-                val plaintext = crypto.decryptEnvelope(
-                    key = vaultKey,
-                    envelope = item.encryptedPayload,
-                    aad = "item:$activeUserId:${item.id}",
-                )
-                val payload = try {
-                    json.parseToJsonElement(plaintext.toString(Charsets.UTF_8)).jsonObject
-                } finally {
-                    plaintext.fill(0)
-                }
-                val merged = applyGranularPayload(updatedSnapshot, item, payload)
-                updatedSnapshot = merged.first
-                remoteChanges = remoteChanges || merged.second
-            }
-            pageCount++
-            if (!page.hasMore || page.nextCursor.isNullOrBlank()) break
-            check(pageCount < MAX_GRANULAR_PULL_PAGES) {
-                "Exceeded the maximum number of phone sync pages ($MAX_GRANULAR_PULL_PAGES)."
-            }
-            cursor = page.nextCursor
-        }
-
-        if (pushLocalChanges) {
-            val outgoing = buildGranularUpserts(updatedSnapshot, activeUserId, vaultKey)
-            for (batch in chunkGranularUpserts(outgoing)) {
-                val response = api.postItems(serverUrl, token, DesktopPostItemsRequest(batch))
-                serverTimestamp = maxOf(serverTimestamp, response.serverTimestamp)
-            }
-        }
-
-        return GranularSyncResult(
-            snapshot = updatedSnapshot,
-            serverTimestamp = serverTimestamp,
-            remoteChangesApplied = remoteChanges,
-        )
-    }
-
-    private fun chunkGranularUpserts(items: List<DesktopVaultItemUpsert>): List<List<DesktopVaultItemUpsert>> {
-        val batches = ArrayList<List<DesktopVaultItemUpsert>>()
-        var batch = ArrayList<DesktopVaultItemUpsert>()
-        var bytes = 64
-        for (item in items) {
-            val estimated = item.id.length + item.encryptedPayload.length + 100
-            if (batch.isNotEmpty() && bytes + estimated > MAX_GRANULAR_BATCH_BYTES) {
-                batches += batch
-                batch = ArrayList()
-                bytes = 64
-            }
-            require(estimated + 64 <= MAX_GRANULAR_BATCH_BYTES) {
-                "A single encrypted library record exceeds the safe granular sync batch size."
-            }
-            batch += item
-            bytes += estimated
-        }
-        if (batch.isNotEmpty()) batches += batch
-        return batches
-    }
-
-    private fun applyGranularPayload(
-        current: JsonObject,
-        item: DesktopVaultItem,
-        payload: JsonObject,
-    ): Pair<JsonObject, Boolean> {
-        val kind = payload.stringValue("type") ?: return current to false
-        val deletedAt = item.deletedAt ?: payload.longValue("deleted_at") ?: 0L
-        return when (kind) {
-            "category" -> {
-                val category = payload["category"] as? JsonObject ?: return current to false
-                val syncId = category.stringValue("sync_id") ?: item.id.removePrefix("category:")
-                val record = if (category.stringValue("sync_id") == null) {
-                    JsonObject(category.toMutableMap() + ("sync_id" to JsonPrimitive(syncId)))
-                } else category
-                val existing = current["categories"].asArray().orEmpty()
-                val updated = if (deletedAt > 0L) {
-                    JsonArray(existing.filterNot { (it as? JsonObject)?.stringValue("sync_id") == syncId })
-                } else {
-                    mergeArray(existing, JsonArray(listOf(record)), "sync_id", "updated_at")
-                }
-                current.withArrays("categories" to updated) to true
-            }
-            "history" -> {
-                val history = payload["history"] as? JsonObject ?: return current to false
-                val mangaId = history.longValue("manga_id") ?: return current to false
-                val existing = current["history"].asArray().orEmpty()
-                val updated = if (deletedAt > 0L) {
-                    JsonArray(existing.filterNot { (it as? JsonObject)?.longValue("manga_id") == mangaId })
-                } else {
-                    mergeArray(existing, JsonArray(listOf(history)), "manga_id", "updated_at")
-                }
-                current.withArrays("history" to updated) to true
-            }
-            "favourite" -> {
-                val favourite = payload["favourite"] as? JsonObject ?: return current to false
-                val mangaId = favourite.longValue("manga_id") ?: return current to false
-                val categorySyncId = payload.stringValue("category_sync_id")
-                    ?: favourite.stringValue("category_sync_id")
-                    ?: item.id.substringAfterLast(':', "")
-                if (categorySyncId.isBlank()) return current to false
-                val record = if (favourite.stringValue("category_sync_id") == null) {
-                    JsonObject(favourite.toMutableMap() + ("category_sync_id" to JsonPrimitive(categorySyncId)))
-                } else favourite
-                val existing = current["favourites"].asArray().orEmpty()
-                val updated = if (deletedAt > 0L) {
-                    JsonArray(existing.filterNot {
-                        val value = it as? JsonObject ?: return@filterNot true
-                        value.longValue("manga_id") == mangaId &&
-                            (value.stringValue("category_sync_id") ?: value.longValue("category_id")?.toString()) == categorySyncId
-                    })
-                } else {
-                    mergeArray(existing, JsonArray(listOf(record)), "manga_id", "created_at", "category_sync_id")
-                }
-                current.withArrays("favourites" to updated) to true
-            }
-            // Bookmarks and future record types are retained in the server's granular store and
-            // in the phone-owned snapshot. This client does not mutate those records.
-            else -> current to false
+        } catch (error: Throwable) {
+            _state.update { it.copy(error = "Unable to save the encrypted local sync cache: ${error.message}") }
         }
     }
 
-    private fun buildGranularUpserts(
-        snapshot: JsonObject,
-        userId: String,
-        vaultKey: ByteArray,
-    ): List<DesktopVaultItemUpsert> {
-        val output = ArrayList<DesktopVaultItemUpsert>()
-        fun add(itemId: String, kind: String, key: String, value: JsonObject, updatedAt: Long) {
-            val payload = buildJsonObject {
-                put("type", kind)
-                put(key, value)
-                if (kind == "category") put("updated_at", updatedAt)
-                put("deleted_at", 0)
-                if (kind == "favourite") {
-                    value.stringValue("category_sync_id")?.let { put("category_sync_id", it) }
-                }
-            }
-            val plaintext = json.encodeToString(JsonObject.serializer(), payload).toByteArray(Charsets.UTF_8)
-            val encrypted = try {
-                crypto.encryptEnvelope(vaultKey, plaintext, "item:$userId:$itemId")
-            } finally {
-                plaintext.fill(0)
-            }
-            output += DesktopVaultItemUpsert(id = itemId, encryptedPayload = encrypted)
-        }
-
-        snapshot["categories"].asArray().orEmpty().forEach { element ->
-            val category = element as? JsonObject ?: return@forEach
-            val syncId = category.stringValue("sync_id") ?: return@forEach
-            add(
-                itemId = "category:$syncId",
-                kind = "category",
-                key = "category",
-                value = category,
-                updatedAt = category.longValue("updated_at") ?: category.longValue("created_at") ?: 0L,
-            )
-        }
-        snapshot["history"].asArray().orEmpty().forEach { element ->
-            val history = element as? JsonObject ?: return@forEach
-            val mangaId = history.longValue("manga_id") ?: return@forEach
-            add(
-                itemId = "history:$mangaId",
-                kind = "history",
-                key = "history",
-                value = history,
-                updatedAt = history.longValue("updated_at") ?: 0L,
-            )
-        }
-        snapshot["favourites"].asArray().orEmpty().forEach { element ->
-            val favourite = element as? JsonObject ?: return@forEach
-            val mangaId = favourite.longValue("manga_id") ?: return@forEach
-            val categorySyncId = favourite.stringValue("category_sync_id")
-                ?: favourite.longValue("category_id")?.toString()
-                ?: return@forEach
-            add(
-                itemId = "favourite:$mangaId:$categorySyncId",
-                kind = "favourite",
-                key = "favourite",
-                value = favourite,
-                updatedAt = favourite.longValue("created_at") ?: 0L,
-            )
-        }
-        return output
+    private fun clearSyncMemory() {
+        vaultKey?.fill(0)
+        token = null
+        userId = null
+        vaultKey = null
+        snapshot = null
+        snapshotVersion = 0L
+        granularSinceTimestamp = 0L
+        lastLocalPushTimestamp = 0L
+        lastSyncTimestamp = 0L
+        localChangesPending = false
+        knownBookmarkIds = emptySet()
+        localTombstones.clear()
+        decryptFailures.clear()
+        autoSyncEnabled = false
     }
 
-    private fun decodeSnapshot(bytes: ByteArray): JsonObject {
-        val document = json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
-        val version = document.longValue("schema_version") ?: 1L
-        require(version == 1L) { "This phone vault uses an unsupported snapshot schema ($version)." }
-        return document
+    private fun localMangaBackup(item: io.github.landwarderer.futon.desktop.data.DesktopLibraryItem): JsonObject =
+        buildJsonObject {
+            put("id", remoteId(item.id))
+            put("title", item.title)
+            put("alt_title", JsonNull)
+            put("url", item.url.orEmpty())
+            put("public_url", item.publicUrl ?: item.url.orEmpty())
+            put("rating", -1f)
+            put("nsfw", false)
+            put("content_rating", JsonNull)
+            put("cover_url", item.coverUrl.orEmpty())
+            put("large_cover_url", JsonNull)
+            put("state", JsonNull)
+            put("author", JsonNull)
+            put("source", item.sourceName.orEmpty())
+            put("tags", JsonArray(emptyList()))
+        }
+
+    private fun mangaBackup(manga: Manga): JsonObject = buildJsonObject {
+        put("id", manga.id)
+        put("title", manga.title)
+        put("alt_title", manga.altTitles.joinToString(", ").takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
+        put("url", manga.url)
+        put("public_url", manga.publicUrl)
+        put("rating", manga.rating)
+        put("nsfw", manga.isNsfw)
+        put("content_rating", manga.contentRating?.name?.let(::JsonPrimitive) ?: JsonNull)
+        put("cover_url", manga.coverUrl ?: "")
+        put("large_cover_url", manga.largeCoverUrl?.let(::JsonPrimitive) ?: JsonNull)
+        put("state", manga.state?.name?.let(::JsonPrimitive) ?: JsonNull)
+        put("author", manga.authors.joinToString(", ").takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
+        put("source", manga.source.name)
+        put("tags", JsonArray(manga.tags.map { tag ->
+            buildJsonObject {
+                put("id", stableTagId(tag.source.name, tag.key))
+                put("title", tag.title)
+                put("key", tag.key)
+                put("source", tag.source.name)
+                put("pinned", false)
+            }
+        }))
+    }
+
+    private fun stableTagId(source: String, key: String): Long {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$source:$key".toByteArray(Charsets.UTF_8))
+        var value = 0L
+        repeat(Long.SIZE_BYTES) { index ->
+            value = (value shl 8) or (digest[index].toLong() and 0xffL)
+        }
+        return (value and Long.MAX_VALUE).coerceAtLeast(1L)
     }
 
     private fun emptyVaultSnapshot(): JsonObject {
@@ -669,96 +1164,29 @@ class DesktopSyncRepository(
         }
     }
 
-    private fun mergeSnapshots(local: JsonObject, remote: JsonObject): JsonObject {
-        val merged = remote.toMutableMap()
-        // Desktop edits only history, categories, and favourites. Every other phone-owned section
-        // remains untouched so a partial desktop snapshot cannot discard Android-only data.
-        merged["history"] = mergeArray(remote["history"].asArray(), local["history"].asArray(), "manga_id", "updated_at")
-        merged["categories"] = mergeArray(remote["categories"].asArray(), local["categories"].asArray(), "sync_id", "updated_at")
-        merged["favourites"] = mergeArray(
-            remote["favourites"].asArray(),
-            local["favourites"].asArray(),
-            "manga_id",
-            "created_at",
-            secondaryKey = "category_sync_id",
-        )
-        return JsonObject(merged)
+    private fun decodeSnapshot(bytes: ByteArray): JsonObject {
+        val document = json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonObject
+            ?: throw IllegalArgumentException("Phone vault snapshot must be a JSON object.")
+        val version = document.longValue("schema_version") ?: 1L
+        require(version == 1L) { "This phone vault uses an unsupported snapshot schema ($version)." }
+        val defaults = emptyVaultSnapshot().toMutableMap()
+        defaults.putAll(document)
+        return JsonObject(defaults)
     }
 
-    private fun mergeArray(
-        remote: JsonArray?,
-        local: JsonArray?,
-        key: String,
-        timestampKey: String? = null,
-        secondaryKey: String? = null,
-    ): JsonArray {
-        val records = linkedMapOf<String, JsonElement>()
-        fun recordKey(element: JsonElement): String? {
-            val item = element as? JsonObject ?: return null
-            val primary = when (key) {
-                "manga" -> item["manga"]?.jsonObject?.longValue("id")?.toString()
-                "sync_id" -> item.stringValue("sync_id") ?: item.longValue("category_id")?.toString()
-                else -> item.stringValue(key) ?: item.longValue(key)?.toString()
-            } ?: return null
-            val secondary = secondaryKey?.let { field ->
-                item.stringValue(field) ?: if (field == "category_sync_id") {
-                    item.longValue("category_id")?.toString()
-                } else {
-                    item.longValue(field)?.toString()
-                }
-            }
-            return if (secondary == null) primary else "$primary:$secondary"
-        }
-        remote.orEmpty().forEach { element -> recordKey(element)?.let { records[it] = element } }
-        local.orEmpty().forEach { element ->
-            val keyValue = recordKey(element) ?: return@forEach
-            val old = records[keyValue]
-            if (old == null || timestampKey == null ||
-                ((element as? JsonObject)?.longValue(timestampKey) ?: 0L) >=
-                ((old as? JsonObject)?.longValue(timestampKey) ?: 0L)
-            ) {
-                records[keyValue] = element
-            }
-        }
-        return JsonArray(records.values.toList())
+    private fun remoteId(desktopId: String): Long {
+        val sourceAndId = desktopId.removePrefix("remote:")
+        val idPart = sourceAndId.substringAfterLast(':')
+        return idPart.toLongOrNull() ?: stableLongId(desktopId)
     }
 
-    private fun mangaBackup(manga: Manga): JsonObject = buildJsonObject {
-        put("id", manga.id)
-        put("title", manga.title)
-        put("alt_title", manga.altTitles.joinToString(", ").takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
-        put("url", manga.url)
-        put("public_url", manga.publicUrl)
-        put("rating", manga.rating)
-        put("nsfw", manga.isNsfw)
-        put(
-            "content_rating",
-            manga.contentRating?.name?.let(::JsonPrimitive) ?: JsonNull,
-        )
-        put("cover_url", manga.coverUrl ?: "")
-        put("large_cover_url", manga.largeCoverUrl?.let(::JsonPrimitive) ?: JsonNull)
-        put("state", manga.state?.name?.let(::JsonPrimitive) ?: JsonNull)
-        put("author", manga.authors.joinToString(", ").takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
-        put("source", manga.source.name)
-        put("tags", JsonArray(manga.tags.map { tag ->
-            buildJsonObject {
-                put("id", stableTagId(tag.source.name, tag.key))
-                put("title", tag.title)
-                put("key", tag.key)
-                put("source", tag.source.name)
-                put("pinned", false)
-            }
-        }))
-    }
-
-    private fun stableTagId(source: String, key: String): Long {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$source:$key".toByteArray(Charsets.UTF_8))
-        var value = 0L
+    private fun stableLongId(value: String): Long {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        var result = 0L
         repeat(Long.SIZE_BYTES) { index ->
-            value = (value shl 8) or (digest[index].toLong() and 0xffL)
+            result = (result shl 8) or (digest[index].toLong() and 0xffL)
         }
-        return (value and Long.MAX_VALUE).coerceAtLeast(1L)
+        return (result and Long.MAX_VALUE).coerceAtLeast(1L)
     }
 
     private fun JsonObject.withArrays(vararg arrays: Pair<String, JsonArray>): JsonObject {
@@ -767,7 +1195,21 @@ class DesktopSyncRepository(
         return JsonObject(updated)
     }
 
+    private fun JsonObject.withoutTags(): JsonObject =
+        JsonObject(toMutableMap().also { it["tags"] = JsonArray(emptyList()) })
+
+    private fun JsonObject.categorySyncId(): String =
+        stringValue("category_sync_id") ?: longValue("category_id")?.toString().orEmpty()
+
     private fun JsonElement?.asArray(): JsonArray? = this as? JsonArray
+
+    private fun JsonElement?.asObject(): JsonObject? = this as? JsonObject
+
+    private fun JsonObject.stringValue(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+
+    private fun JsonObject.longValue(key: String): Long? = this[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+
+    private fun JsonElement?.longValue(key: String): Long? = (this as? JsonObject)?.longValue(key)
 
     private fun JsonElement?.asMangaRecord(isHistory: Boolean): DesktopSyncedManga? {
         val manga = this as? JsonObject ?: return null
@@ -785,18 +1227,11 @@ class DesktopSyncRepository(
         )
     }
 
-    private fun JsonObject.stringValue(key: String): String? =
-        this[key]?.jsonPrimitive?.contentOrNull
-
-    private fun JsonObject.longValue(key: String): Long? =
-        this[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-
-    private fun JsonElement?.longValue(key: String): Long? =
-        (this as? JsonObject)?.longValue(key)
-
     private companion object {
+        const val DEFAULT_CATEGORY_SYNC_ID = "desktop-default"
         const val MAX_CONFLICT_RETRIES = 3
         const val MAX_GRANULAR_PULL_PAGES = 100
         const val MAX_GRANULAR_BATCH_BYTES = 1_500_000
+        const val MAX_DECRYPT_ATTEMPTS = 3
     }
 }
