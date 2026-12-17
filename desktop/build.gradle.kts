@@ -1,18 +1,15 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
-    kotlin("jvm")
     id("org.jetbrains.compose") version "1.13.0"
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+apply(plugin = "org.jetbrains.kotlin.jvm")
+apply(plugin = "org.jetbrains.kotlin.plugin.compose")
+apply(plugin = "org.jetbrains.kotlin.plugin.serialization")
 
 group = "io.github.landwarderer"
 version = "10.0.0"
-
-kotlin {
-    jvmToolchain(17)
-}
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -32,7 +29,7 @@ dependencies {
     implementation("org.apache.pdfbox:pdfbox:3.0.5")
     implementation("org.jsoup:jsoup:1.21.1")
 
-    testImplementation(kotlin("test"))
+    testImplementation("org.jetbrains.kotlin:kotlin-test:2.2.10")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
 }
 
