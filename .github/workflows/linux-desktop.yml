@@ -52,13 +52,16 @@ jobs:
           sudo apt-get install --yes rpm fakeroot
 
       - name: Run desktop tests and checks
-        run: ./gradlew --no-daemon --stacktrace -p desktop test check
+        working-directory: desktop
+        run: ../gradlew --no-daemon --stacktrace test check
 
       - name: Build the portable Linux application image
-        run: ./gradlew --no-daemon --stacktrace -p desktop createDistributable
+        working-directory: desktop
+        run: ../gradlew --no-daemon --stacktrace createDistributable
 
       - name: Build Debian and RPM packages
-        run: ./gradlew --no-daemon --stacktrace -p desktop packageDeb packageRpm
+        working-directory: desktop
+        run: ../gradlew --no-daemon --stacktrace packageDeb packageRpm
 
       - name: Assemble a self-contained portable archive
         shell: bash
