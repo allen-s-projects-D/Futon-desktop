@@ -146,6 +146,13 @@ private enum class ReaderDisplayMode(val label: String) {
     WEBTOON("Webtoon"),
 }
 
+private enum class ReaderPalette(val label: String) {
+    LIGHT("Light"),
+    SEPIA("Sepia"),
+    DARK("Dark"),
+    AMOLED("AMOLED"),
+}
+
 private data class ReaderPageContent(val image: ImageBitmap? = null, val text: String? = null)
 
 private enum class Destination(val label: String) {
@@ -1266,6 +1273,19 @@ private fun ReaderScreen(
     onBack: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
+    var readerPalette by remember(title, chapterTitle) { mutableStateOf(ReaderPalette.DARK) }
+    var paletteMenuExpanded by remember { mutableStateOf(false) }
+    val readerBackground = when (readerPalette) {
+        ReaderPalette.LIGHT -> Color(0xFFF5F0E6)
+        ReaderPalette.SEPIA -> Color(0xFFE8D8B5)
+        ReaderPalette.DARK -> Color(0xFF242320)
+        ReaderPalette.AMOLED -> Color(0xFF000000)
+    }
+    val readerForeground = when (readerPalette) {
+        ReaderPalette.LIGHT -> Color(0xFF26231E)
+        ReaderPalette.SEPIA -> Color(0xFF3B2D1F)
+        ReaderPalette.DARK, ReaderPalette.AMOLED -> Color(0xFFECE7DE)
+    }
     val step = if (displayMode == ReaderDisplayMode.DOUBLE_PAGE) 2 else 1
     val safeLastPage = (pageCount - 1).coerceAtLeast(0)
     val movePrevious = { onPageChange((pageIndex - step).coerceAtLeast(0)) }
@@ -1317,6 +1337,17 @@ private fun ReaderScreen(
                 OutlinedButton(onClick = { onRightToLeftChange(!rightToLeft) }, enabled = displayMode != ReaderDisplayMode.WEBTOON) {
                     Text(if (rightToLeft) "RTL" else "LTR")
                 }
+                Box {
+                    OutlinedButton(onClick = { paletteMenuExpanded = true }) { Text(readerPalette.label) }
+                    DropdownMenu(expanded = paletteMenuExpanded, onDismissRequest = { paletteMenuExpanded = false }) {
+                        ReaderPalette.entries.forEach { palette ->
+                            DropdownMenuItem(
+                                text = { Text(palette.label) },
+                                onClick = { readerPalette = palette; paletteMenuExpanded = false },
+                            )
+                        }
+                    }
+                }
                 OutlinedButton(onClick = onBack) { Text("Close") }
             }
         }
@@ -1332,8 +1363,10 @@ private fun ReaderScreen(
                 initialPage = pageIndex,
                 onLoadPage = onLoadPage,
                 onPageChange = onPageChange,
+                textColor = readerForeground,
+                backgroundColor = readerBackground,
                 modifier = Modifier.fillMaxWidth().weight(1f)
-                    .background(Color(0xFF111110), RoundedCornerShape(10.dp)),
+                    .background(readerBackground, RoundedCornerShape(10.dp)),
             )
         } else {
             var zoom by remember(title, chapterTitle) { mutableStateOf(1f) }
@@ -1342,7 +1375,7 @@ private fun ReaderScreen(
             }
             Box(
                 Modifier.fillMaxWidth().weight(1f)
-                    .background(Color(0xFF111110), RoundedCornerShape(10.dp))
+                    .background(readerBackground, RoundedCornerShape(10.dp))
                     .padding(12.dp)
                     .transformable(transformState)
                     .pointerInput(pageIndex, pageCount, rightToLeft, displayMode) {
@@ -1400,6 +1433,7 @@ private fun ReaderScreen(
                                 modifier = Modifier.padding(24.dp),
                                 fontSize = 17.sp,
                                 lineHeight = 27.sp,
+                                color = readerForeground,
                             )
                         }
                     }
@@ -1428,6 +1462,8 @@ private fun WebtoonReader(
     initialPage: Int,
     onLoadPage: suspend (Int) -> ReaderPageContent,
     onPageChange: (Int) -> Unit,
+    textColor: Color,
+    backgroundColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
@@ -1442,7 +1478,7 @@ private fun WebtoonReader(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items(pageCount, key = { it }) { index ->
-            WebtoonPage(index = index, onLoadPage = onLoadPage)
+            WebtoonPage(index = index, onLoadPage = onLoadPage, textColor = textColor, backgroundColor = backgroundColor)
         }
     }
 }
@@ -1451,6 +1487,8 @@ private fun WebtoonReader(
 private fun WebtoonPage(
     index: Int,
     onLoadPage: suspend (Int) -> ReaderPageContent,
+    textColor: Color,
+    backgroundColor: Color,
 ) {
     val latestLoader by rememberUpdatedState(onLoadPage)
     var content by remember(index) { mutableStateOf<ReaderPageContent?>(null) }
@@ -1464,7 +1502,10 @@ private fun WebtoonPage(
             failure = error.message ?: "Unable to load this page."
         }
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxWidth().background(backgroundColor).padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         when {
             content?.image != null -> Image(
                 bitmap = content!!.image!!,
@@ -1477,6 +1518,7 @@ private fun WebtoonPage(
                 modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth().padding(24.dp),
                 fontSize = 17.sp,
                 lineHeight = 27.sp,
+                color = textColor,
             )
             failure != null -> Text(failure.orEmpty(), color = Color(0xFFFFB4A9))
             else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
