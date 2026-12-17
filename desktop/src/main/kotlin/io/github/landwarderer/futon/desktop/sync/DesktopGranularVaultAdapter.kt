@@ -428,7 +428,7 @@ internal object DesktopGranularVaultAdapter {
         return JsonArray(orEmpty().filter { element ->
             val record = element as? JsonObject ?: return@filter false
             val modifiedAt = record.longValue(timestampKey)
-                ?: fallbackTimestampKey?.let(record::longValue)
+                ?: fallbackTimestampKey?.let { key -> record.longValue(key) }
                 ?: 0L
             modifiedAt >= timestamp
         })
