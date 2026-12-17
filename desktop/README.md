@@ -16,7 +16,7 @@ Futon Desktop is a native Kotlin/JVM and Compose Desktop client developed alongs
 | Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, text reader, themes, TTS, and offline EPUB downloads. |
 | Source authentication | Per-source HTTP headers and cookies. Linux Secret Service persistence when available. |
 | Extensions | Publisher-signed JVM JAR extensions with explicit signer fingerprint trust and extension-provided sources. |
-| Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, and chapter-progress updates. |
+| Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, chapter-progress updates, and list status/score/comment editing. |
 | Phone sync | Optional encrypted Android-compatible vault snapshots, granular library records, bookmarks, tombstones, and conflict handling. |
 
 The manga and novel queues run while Futon Desktop is open. They do not use Android WorkManager. Downloaded files remain on the desktop and do not transfer through phone sync.
@@ -156,7 +156,7 @@ Android Mihon/Tachiyomi APK or DEX packages are not compatible with the desktop 
 
 ### Tracking and scrobbling
 
-Open **Tracking** and choose AniList, MyAnimeList, Kitsu, or Shikimori. OAuth providers require a developer application and client credentials supplied by the user; Futon does not ship private OAuth secrets. Kitsu currently uses its supported account login flow. Connect the account, select a local manga, search the provider catalogue, and link the matching title. Reading progress is submitted when the reader reaches the end of a chapter.
+Open **Tracking** and choose AniList, MyAnimeList, Kitsu, or Shikimori. OAuth providers require a developer application and client credentials supplied by the user; Futon does not ship private OAuth secrets. Kitsu currently uses its supported account login flow. Connect the account, select a local manga, search the provider catalogue, and link the matching title. Reading progress is submitted when the reader reaches the end of a chapter. For linked entries, you can also update status, a normalized 0–10 score, and notes/comments; the desktop adapter converts those values to each provider's format.
 
 ## Optional encrypted phone sync
 

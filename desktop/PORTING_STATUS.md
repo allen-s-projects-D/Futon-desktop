@@ -13,7 +13,7 @@ The desktop app is a separate Kotlin/JVM + Compose Desktop client. Android remai
 | Light novels | Core flow implemented | Thirteen source adapters, catalogue/search/details/chapters, text reader, themes, optional eSpeak TTS and offline EPUB queue. Site-specific Android parser logic and Android configuration behavior are not equivalent. |
 | Source authentication | Core flow implemented | Per-source HTTP headers/cookies are shared by manga parsers and novel adapters. Secret Service persistence is used when available. Browser challenge hand-off and all Android source configuration editors remain incomplete. |
 | Extension management | Desktop API implemented | Signed JVM JAR inspect/download/install/trust/uninstall and extension-provided sources. Android APK/DEX Mihon/Tachiyomi extensions cannot run through this API. Extensions are not sandboxed. |
-| Tracking/scrobbling | Core provider flows implemented | AniList, MyAnimeList, Kitsu and Shikimori connection, search/link and chapter progress updates. Android's complete rating/status/comment/editor and provider UI parity is not yet implemented. |
+| Tracking/scrobbling | Core provider flows implemented | AniList, MyAnimeList, Kitsu and Shikimori connection, search/link, chapter progress, status changes, score updates and comment/notes editing. Some provider-specific management and metadata parity remains. |
 | Linux packaging | CI pipeline configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are configured for x86-64 and ARM64 using Ubuntu 24.04 runners. Each architecture still needs a successful workflow run and smoke test. 32-bit and musl/Alpine are not targets. |
 
 ## Manga and novel downloads

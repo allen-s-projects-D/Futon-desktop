@@ -2,7 +2,7 @@
 
 ## Linux desktop client
 
-Futon Desktop is a native Kotlin/JVM + Compose Desktop client alongside the Android app. It now includes persistent manga and light-novel downloads, manga and novel readers, source-session credentials, a signed JVM extension API, AniList/MyAnimeList/Kitsu/Shikimori tracking, and optional encrypted phone sync.
+Futon Desktop is a native Kotlin/JVM + Compose Desktop client alongside the Android app. It now includes persistent manga and light-novel downloads, manga and novel readers, source-session credentials, a signed JVM extension API, AniList/MyAnimeList/Kitsu/Shikimori tracking with status/score/comment editing, and optional encrypted phone sync.
 
 **The desktop port is usable but is not yet full Android feature parity.** Its Linux packaging workflow is configured to build Debian, RPM, AppImage, Flatpak and portable tar artifacts for x86-64 and ARM64. These formats broaden distribution coverage but cannot guarantee operation on every distribution, CPU architecture, graphics stack, or libc. Android/desktop sync also still needs a live device-level interoperability test.
 
