@@ -404,7 +404,7 @@ class DesktopSyncRepository(
                     val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
                         ?: throw IllegalStateException("The phone does not have a vault snapshot to merge.")
                     val local = snapshot ?: emptyVaultSnapshot()
-                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local, lastSnapshotUploadTimestamp)
+                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local, localSnapshotMergeSinceTimestamp())
                     snapshotVersion = remote.first.version
                     localChangesPending = true
                     persistCache()
@@ -801,11 +801,17 @@ class DesktopSyncRepository(
                 ) {
                     val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
                         ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
+                    val needsGranularRebase = lastSnapshotUploadTimestamp == 0L
                     workingSnapshot = if (localChangesPending) {
-                        DesktopGranularVaultAdapter.mergeSnapshots(remote.second, workingSnapshot, lastSnapshotUploadTimestamp)
+                        DesktopGranularVaultAdapter.mergeSnapshots(
+                            remote.second,
+                            workingSnapshot,
+                            localSnapshotMergeSinceTimestamp(),
+                        )
                     } else {
                         remote.second
                     }
+                    if (needsGranularRebase) granularSinceTimestamp = 0L
                     version = remote.first.version
                     if (lastLocalPushTimestamp == 0L && knownBookmarkIds.isEmpty()) {
                         knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
@@ -1170,11 +1176,12 @@ class DesktopSyncRepository(
                     ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
                 val previous = snapshot
                 snapshot = if (cacheIsDirty && previous != null) {
-                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous, lastSnapshotUploadTimestamp)
+                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous, localSnapshotMergeSinceTimestamp())
                 } else {
                     remote.second
                 }
                 snapshotVersion = remote.first.version
+                if (lastSnapshotUploadTimestamp == 0L) granularSinceTimestamp = 0L
                 if (knownBookmarkIds.isEmpty() && lastLocalPushTimestamp == 0L) {
                     knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
                 }
@@ -1201,6 +1208,16 @@ class DesktopSyncRepository(
             )
         }
     }
+
+    /**
+     * Full snapshot merges use a different baseline from granular pushes. Before the first full
+     * snapshot upload/download, previously pushed records are recoverable from /api/items, so
+     * only changes newer than the last granular push are treated as local-only. Once a full
+     * snapshot has been established, use its own timestamp as the merge baseline.
+     */
+    private fun localSnapshotMergeSinceTimestamp(): Long =
+        lastSnapshotUploadTimestamp.takeIf { it > 0L }
+            ?: lastLocalPushTimestamp
 
     private fun restoreLocalCache(accountId: String, key: ByteArray, serverUrl: String, email: String) {
         val cache = cacheStore.load(accountId, key, crypto)
