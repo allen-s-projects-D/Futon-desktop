@@ -33,6 +33,8 @@ data class DesktopSyncCache(
     @SerialName("snapshot_version") val snapshotVersion: Long = 0L,
     @SerialName("items_since_timestamp") val itemsSinceTimestamp: Long = 0L,
     @SerialName("last_local_push_timestamp") val lastLocalPushTimestamp: Long = 0L,
+    @SerialName("last_snapshot_upload_timestamp") val lastSnapshotUploadTimestamp: Long = 0L,
+    @SerialName("may_upload_initial_snapshot") val mayUploadInitialSnapshot: Boolean = false,
     @SerialName("last_sync_timestamp") val lastSyncTimestamp: Long = 0L,
     @SerialName("local_changes_pending") val localChangesPending: Boolean = false,
     @SerialName("auto_sync_enabled") val autoSyncEnabled: Boolean = false,
