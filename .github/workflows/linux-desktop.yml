@@ -33,8 +33,16 @@ concurrency:
 jobs:
   linux:
     name: Build and test Linux desktop
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -95,12 +103,12 @@ jobs:
             desktop/build/flatpak/build \
             desktop/flatpak/io.github.landwarderer.futon.yml
           flatpak build-bundle \
-            --arch=x86_64 \
+            --arch=${{ matrix.arch }} \
             desktop/build/flatpak/repo \
-            desktop/build/outputs/futon-linux-x86_64.flatpak \
+            desktop/build/outputs/futon-linux-${{ matrix.arch }}.flatpak \
             io.github.landwarderer.futon \
             stable
-          test -s desktop/build/outputs/futon-linux-x86_64.flatpak
+          test -s desktop/build/outputs/futon-linux-${{ matrix.arch }}.flatpak
 
       - name: Build a portable AppImage
         shell: bash
@@ -108,8 +116,8 @@ jobs:
           set -euo pipefail
           APP_ROOT="desktop/build/compose/binaries/main/app"
           APP_DIR="desktop/build/appimage/Futon.AppDir"
-          TOOL="desktop/build/outputs/appimagetool-x86_64.AppImage"
-          OUTPUT="desktop/build/outputs/futon-linux-x86_64.AppImage"
+          TOOL="desktop/build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
+          OUTPUT="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
           mkdir -p "$APP_DIR/usr/lib/futon" "$APP_DIR/usr/bin" desktop/build/outputs
           cp -a "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
           cat > "$APP_DIR/AppRun" <<'EOF'
@@ -135,22 +143,22 @@ jobs:
             -pointsize 180 -gravity center -annotate +0+0 F "$APP_DIR/futon.png"
           cp "$APP_DIR/futon.png" "$APP_DIR/.DirIcon"
           curl --fail --location --retry 3 \
-            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage \
             --output "$TOOL"
           chmod +x "$TOOL"
-          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$TOOL" "$APP_DIR" "$OUTPUT"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=${{ matrix.arch }} "$TOOL" "$APP_DIR" "$OUTPUT"
           file "$OUTPUT"
           test -s "$OUTPUT"
 
       - name: Upload Linux packages and portable application
         uses: actions/upload-artifact@v4
         with:
-          name: futon-linux-${{ runner.arch }}
+          name: futon-linux-${{ matrix.arch }}
           path: |
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
             desktop/build/outputs/futon-linux-portable.tar.gz
-            desktop/build/outputs/futon-linux-x86_64.flatpak
-            desktop/build/outputs/futon-linux-x86_64.AppImage
+            desktop/build/outputs/futon-linux-*.flatpak
+            desktop/build/outputs/futon-linux-*.AppImage
           if-no-files-found: error
           retention-days: 14
