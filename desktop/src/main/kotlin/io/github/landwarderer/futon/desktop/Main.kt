@@ -296,7 +296,7 @@ private fun FutonDesktopApp() {
                     pageCount = result.first.size,
                     chapterId = chapter.id,
                 )
-                if (syncState.enabled && syncState.signedIn && result.first.isNotEmpty()) {
+                if (syncState.enabled && syncState.signedIn && !syncState.isSyncing && result.first.isNotEmpty()) {
                     syncRepository.recordReadingProgress(manga, chapter, 0, result.first.size)
                 }
                 destination = Destination.Reader
@@ -374,9 +374,11 @@ private fun FutonDesktopApp() {
 
     fun saveFavorite(manga: Manga) {
         library = libraryStore.addRemote(manga)
-        if (syncState.enabled && syncState.signedIn) {
+        if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
             syncRepository.addFavorite(manga)
             busyMessage = "Saved locally. Run Phone sync to upload this favorite."
+        } else if (syncState.enabled && syncState.signedIn) {
+            busyMessage = "Saved locally. It will be added to phone sync after the current sync finishes."
         } else {
             busyMessage = "Saved to this desktop library."
         }
@@ -404,7 +406,7 @@ private fun FutonDesktopApp() {
                     pageCount = remotePages.size,
                     chapterId = chapter.id,
                 )
-                if (syncState.enabled && syncState.signedIn) {
+                if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
                     syncRepository.recordReadingProgress(manga, chapter, pageIndex, remotePages.size)
                 }
             }
@@ -510,6 +512,7 @@ private fun FutonDesktopApp() {
                     )
                     Destination.Bookmarks -> BookmarksScreen(
                         bookmarks = syncRepository.syncedBookmarks(),
+                        mutationsEnabled = !syncState.isSyncing,
                         onRemove = { mangaId, pageId ->
                             syncRepository.removeBookmark(mangaId, pageId)
                             busyMessage = "Bookmark removal queued for the next sync."
@@ -631,7 +634,8 @@ private fun FutonDesktopApp() {
                         image = readerImage,
                         text = readerText,
                         loading = readerLoading,
-                        canBookmark = syncState.enabled && syncState.signedIn && localReaderItem == null && selectedManga != null && selectedChapter != null,
+                        canBookmark = syncState.enabled && syncState.signedIn && !syncState.isSyncing &&
+                            localReaderItem == null && selectedManga != null && selectedChapter != null,
                         onBookmark = {
                             val manga = selectedManga
                             val chapter = selectedChapter
@@ -1093,7 +1097,7 @@ private fun SyncScreen(
                         Text("Sync with Futon on Android", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                         Text("Optional. It remains disabled until you turn it on.", color = Muted, fontSize = 12.sp)
                     }
-                    Switch(checked = state.enabled, onCheckedChange = onToggleEnabled)
+                    Switch(checked = state.enabled, onCheckedChange = onToggleEnabled, enabled = !state.isSyncing)
                 }
                 Text(
                     "When enabled, desktop and phone synchronize encrypted full-vault snapshots and per-record " +
@@ -1119,7 +1123,7 @@ private fun SyncScreen(
                             Text("Automatic sync", fontWeight = FontWeight.Medium)
                             Text("Sync every 15 minutes while Futon is running.", color = Muted, fontSize = 11.sp)
                         }
-                        Switch(checked = state.autoSyncEnabled, onCheckedChange = onToggleAutoSync)
+                        Switch(checked = state.autoSyncEnabled, onCheckedChange = onToggleAutoSync, enabled = !state.isSyncing)
                     }
                     if (state.lastSyncedAt > 0L) {
                         Text(
@@ -1404,6 +1408,7 @@ private fun libraryPathDescription(): String {
 @Composable
 private fun BookmarksScreen(
     bookmarks: List<DesktopSyncedBookmark>,
+    mutationsEnabled: Boolean,
     onRemove: (Long, Long) -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1429,7 +1434,10 @@ private fun BookmarksScreen(
                                     fontSize = 11.sp,
                                 )
                             }
-                            OutlinedButton(onClick = { onRemove(bookmark.mangaId, bookmark.pageId) }) {
+                            OutlinedButton(
+                                onClick = { onRemove(bookmark.mangaId, bookmark.pageId) },
+                                enabled = mutationsEnabled,
+                            ) {
                                 Text("Remove")
                             }
                         }
