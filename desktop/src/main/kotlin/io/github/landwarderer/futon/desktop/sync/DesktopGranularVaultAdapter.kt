@@ -54,24 +54,37 @@ internal object DesktopGranularVaultAdapter {
         }
     }
 
-    fun mergeSnapshots(remote: JsonObject, local: JsonObject): JsonObject {
+    fun mergeSnapshots(
+        remote: JsonObject,
+        local: JsonObject,
+        localChangesSinceTimestamp: Long = 0L,
+    ): JsonObject {
         val merged = remote.toMutableMap()
+        val localHistory = local["history"].asArray().changedSince(localChangesSinceTimestamp, "updated_at")
+        val localCategories = local["categories"].asArray().changedSince(
+            localChangesSinceTimestamp,
+            "updated_at",
+            fallbackTimestampKey = "created_at",
+        )
+        val localFavourites = local["favourites"].asArray().changedSince(localChangesSinceTimestamp, "created_at")
+        val localBookmarks = local["bookmarks"].asArray().changedBookmarksSince(localChangesSinceTimestamp)
+
         merged["history"] = mergeArray(
             remote["history"].asArray(),
-            local["history"].asArray(),
+            localHistory,
             primaryKey = "manga_id",
             timestampKey = "updated_at",
         )
         merged["categories"] = mergeArray(
             remote["categories"].asArray(),
-            local["categories"].asArray(),
+            localCategories,
             primaryKey = "sync_id",
             timestampKey = "updated_at",
             fallbackPrimaryKey = "category_id",
         )
         merged["favourites"] = mergeArray(
             remote["favourites"].asArray(),
-            local["favourites"].asArray(),
+            localFavourites,
             primaryKey = "manga_id",
             secondaryKey = "category_sync_id",
             fallbackSecondaryKey = "category_id",
@@ -79,7 +92,7 @@ internal object DesktopGranularVaultAdapter {
         )
         merged["bookmarks"] = mergeBookmarks(
             remote["bookmarks"].asArray(),
-            local["bookmarks"].asArray(),
+            localBookmarks,
         )
         return JsonObject(merged)
     }
@@ -405,6 +418,32 @@ internal object DesktopGranularVaultAdapter {
         if (remaining.isEmpty()) existingGroups.removeAt(groupIndex)
         else existingGroups[groupIndex] = JsonObject(group.toMutableMap() + ("bookmarks" to JsonArray(remaining)))
         return Applied(snapshot.withArrays("bookmarks" to JsonArray(existingGroups)), true)
+    }
+
+    private fun JsonArray?.changedSince(
+        timestamp: Long,
+        timestampKey: String,
+        fallbackTimestampKey: String? = null,
+    ): JsonArray {
+        return JsonArray(orEmpty().filter { element ->
+            val record = element as? JsonObject ?: return@filter false
+            val modifiedAt = record.longValue(timestampKey)
+                ?: fallbackTimestampKey?.let(record::longValue)
+                ?: 0L
+            modifiedAt >= timestamp
+        })
+    }
+
+    private fun JsonArray?.changedBookmarksSince(timestamp: Long): JsonArray {
+        return JsonArray(orEmpty().mapNotNull { element ->
+            val group = element as? JsonObject ?: return@mapNotNull null
+            val pages = group["bookmarks"].asArray().orEmpty().filter { pageElement ->
+                val page = pageElement as? JsonObject ?: return@filter false
+                (page.longValue("created_at") ?: 0L) >= timestamp
+            }
+            if (pages.isEmpty()) null
+            else JsonObject(group.toMutableMap() + ("bookmarks" to JsonArray(pages)))
+        })
     }
 
     private fun mergeBookmarks(remote: JsonArray?, local: JsonArray?): JsonArray {
