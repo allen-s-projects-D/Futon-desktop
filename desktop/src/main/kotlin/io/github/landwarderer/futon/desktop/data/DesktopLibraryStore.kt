@@ -83,6 +83,16 @@ class DesktopLibraryStore(
     fun deletedCategorySyncIds(): List<String> = loadDocument().deletedCategorySyncIds
 
     @Synchronized
+    fun clearDeletedCategorySyncIds(syncIds: Collection<String>) {
+        if (syncIds.isEmpty()) return
+        val document = loadDocument()
+        val cleared = document.deletedCategorySyncIds.filterNot { it in syncIds }
+        if (cleared.size != document.deletedCategorySyncIds.size) {
+            saveDocument(document.copy(deletedCategorySyncIds = cleared))
+        }
+    }
+
+    @Synchronized
     fun save(items: List<DesktopLibraryItem>) {
         val current = loadDocument()
         saveDocument(current.copy(items = items.distinctBy { it.id }))
