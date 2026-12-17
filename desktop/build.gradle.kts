@@ -33,6 +33,7 @@ dependencies {
     implementation("org.jsoup:jsoup:1.21.1")
 
     testImplementation(kotlin("test"))
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
 }
 
 compose.desktop {
@@ -49,4 +50,9 @@ compose.desktop {
             includeAllModules = true
         }
     }
+}
+
+
+tasks.test {
+    useJUnitPlatform()
 }
