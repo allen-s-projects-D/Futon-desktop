@@ -368,6 +368,21 @@ class DesktopSyncRepository(
                     granularSinceTimestamp = 0L
                     lastLocalPushTimestamp = System.currentTimeMillis()
                     knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
+                    val phoneItems = syncGranularItems(
+                        serverUrl = serverUrl,
+                        accessToken = activeToken,
+                        accountId = activeUser,
+                        key = activeKey,
+                        startingSnapshot = remote.second,
+                        pullRemoteItems = true,
+                        forceAllLocalRecords = false,
+                    )
+                    snapshot = phoneItems.snapshot
+                    granularSinceTimestamp = phoneItems.itemsSinceTimestamp
+                    lastLocalPushTimestamp = phoneItems.lastLocalPushTimestamp
+                    knownBookmarkIds = phoneItems.knownBookmarkIds
+                    decryptFailures.clear()
+                    decryptFailures.putAll(phoneItems.decryptFailures)
                     persistCache()
                     _state.update {
                         it.copy(
