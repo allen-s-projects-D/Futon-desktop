@@ -1,64 +1,78 @@
 # Linux desktop port status
 
-**Status: incomplete development port; not a release.** This document records implementation scope, not a claim of full Android parity or verified cross-distribution compatibility.
+**Status: usable development port with remaining Android parity work. Not a stable release.**
 
-Read [desktop/README.md](README.md) for end-user instructions, build steps, installation methods, first-run usage, data locations, and troubleshooting.
+The desktop app is a separate Kotlin/JVM + Compose Desktop client. Android remains the mobile client and the source of truth for unported Android-only functionality.
 
-The desktop app is a separate JVM/Compose Desktop target. Android remains unchanged as the mobile client. The desktop project has its own Gradle settings so Linux builds do not have to resolve Android Gradle plugins or install the Android SDK.
+## Feature implementation status
+
+| Android area | Desktop status | Notes |
+| --- | --- | --- |
+| Background downloads | Core flow implemented | Persistent manga/novel queues, pause/resume/retry/remove, manga CBZ and novel EPUB outputs. Android WorkManager constraints, charging/off-peak policies, priority/smart-download rules and notifications are not ported. |
+| Manga reader | Partially ported | Paged, double-page, Webtoon, LTR/RTL, keyboard/tap navigation, zoom, palettes, remote manga, local CBZ/PDF/EPUB. E-Ink, full tap-grid settings, all codecs and Android-specific reader controls remain. |
+| Light novels | Core flow implemented | Thirteen source adapters, catalogue/search/details/chapters, text reader, themes, optional eSpeak TTS and offline EPUB queue. Site-specific Android parser logic and Android configuration behavior are not equivalent. |
+| Source authentication | Core flow implemented | Per-source HTTP headers/cookies are shared by manga parsers and novel adapters. Secret Service persistence is used when available. Browser challenge hand-off and all Android source configuration editors remain incomplete. |
+| Extension management | Desktop API implemented | Signed JVM JAR inspect/download/install/trust/uninstall and extension-provided sources. Android APK/DEX Mihon/Tachiyomi extensions cannot run through this API. Extensions are not sandboxed. |
+| Tracking/scrobbling | Core provider flows implemented | AniList, MyAnimeList, Kitsu and Shikimori connection, search/link and chapter progress updates. Android's complete rating/status/comment/editor and provider UI parity is not yet implemented. |
+| Linux packaging | CI pipeline configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are built for x86-64. CI baseline is Ubuntu 24.04; ARM64, 32-bit and musl/Alpine are not targets. |
+
+## Manga and novel downloads
+
+Manga pages are fetched through the desktop parser HTTP session and packed into CBZ files. Novel chapters are stored as EPUBs and can be opened by the EPUB reader. Queue metadata is written atomically and restricted to the current user where POSIX permissions are supported. Interrupted manga tasks are re-queued after restart; the interrupted chapter restarts from its first page. Downloaded content and queues remain local and are not transferred by phone sync.
+
+Queues execute while the app is running. They do not reproduce Android WorkManager's background scheduling, metered/Wi-Fi/charging/off-peak constraints, notification actions, smart-download policy, or cross-device download state.
+
+## Reader and novel behavior
+
+The manga reader includes paged, double-page and Webtoon modes, LTR/RTL, keyboard/tap navigation, pinch/double-tap zoom and four palettes. The novel reader has themes and optional eSpeak/eSpeak-ng integration. E-Ink behavior, full tap-grid/gesture configuration, all Android codecs and all Android reader settings are not implemented.
+
+## Source credentials and extension model
+
+The parser context applies per-source headers and cookies to tagged manga requests. The novel adapter uses the same source-session store. Linux Secret Service is used to persist credentials when the service is installed and unlocked. If unavailable, credentials are in-memory only. Browser-profile cookie extraction and automatic challenge resolution are not provided.
+
+The desktop extension API is a JVM ServiceLoader SPI. JARs must carry Futon desktop manifest metadata and a verifiable signature; installation requires explicit fingerprint trust. Extension code runs in the application process with the user's permissions. Android APK/DEX packages and the Android Mihon runtime are incompatible with this desktop API.
+
+## Tracking/scrobbling
+
+The desktop has account connection and token handling for AniList, MyAnimeList, Kitsu and Shikimori. OAuth providers use user-created client credentials. Users link a local library manga to a provider catalogue; progress is submitted at chapter completion. Provider metadata editing, rating/comment/status operations and other Android workflows remain incomplete.
 
 ## Encrypted phone synchronization
 
-The desktop implements the existing Futon phone sync protocol rather than a desktop-only format.
+The desktop implements the Android account's zero-knowledge format:
 
-- Account registration, sign-in, session expiry/re-authentication, account metadata lookup, and master-password rotation.
-- Android-compatible Argon2id credential derivation, HKDF-SHA256 key separation, AES-256-GCM envelope encryption, versioned snapshot encryption, and Zstandard compression.
-- Full-vault snapshot download, decrypt, schema validation, merge, and upload. The implementation preserves all 11 Android snapshot sections, including settings, reader grid, source preferences, tracking/scrobbling, statistics, and saved filters that desktop does not currently edit.
-- Encrypted /api/items pull/push for history, categories, favorites, bookmarks, and bookmark tombstones. Payload discriminator names, IDs, and item:<userId>:<itemId> AAD match Android.
-- Per-record conflict checks based on timestamps; snapshot upload uses the existing ETag/If-Match version precondition. The UI offers Keep desktop, Use phone, and Merge both conflict resolution.
-- Bookmark creation from the remote reader, bookmark listing/removal, and deletion tombstones.
-- Desktop favorites and reading progress are merged into phone data without re-importing stale local rows after a phone-side deletion.
-- Optional automatic sync while the desktop app is running; it is disabled until the user enables it.
-- A local cache for the encrypted snapshot, sync cursors, bookmark IDs, tombstones, and retry counters. The cache is AES-GCM encrypted with the account vault key, uses atomic writes and owner-only permissions when supported, and does not persist the bearer token or master password. Users sign in again after restarting the app.
-- Recovery-code and recovery-kit export/import primitives matching the Android recovery document and AAD. The desktop UI exports the JSON recovery file and displays the separate code.
-- Master-password rotation rewraps the same vault key; it does not re-encrypt the full vault.
+- Argon2id derivation, HKDF-SHA256 key separation, AES-256-GCM envelopes and Zstandard-compressed full-vault snapshots.
+- Snapshot download/decrypt/merge/upload with ETag/If-Match preconditions and conflict choices.
+- Granular synchronization for history, categories, favorites, bookmarks and deletion tombstones.
+- Cache encryption with the vault key and atomic owner-restricted writes.
 
-### Sync safety details
+Important limitations:
 
-The desktop does not invent another encryption layer or upload readable user data. Granular item payloads are encrypted before they leave the client. Snapshot data is compressed and then encrypted using the phone's FSK1 binary envelope. The server only receives encrypted blobs and envelopes.
+- Live device-to-device interoperability with a real Android account/server still needs a dedicated end-to-end test.
+- The desktop access token is process-scoped; users sign in again after restarting. Sync tokens are not persisted in Secret Service.
+- Android-only snapshot sections are preserved in merges but not editable from desktop.
+- Downloaded chapter bytes, local documents and download queues do not sync.
+- Automatic sync runs only while the app is open.
+- Recovery-kit export is available; complete restore UI is not.
 
-A tombstone stays queued until both the granular item upload and the subsequent full snapshot upload have completed. When the snapshot version changes concurrently, the desktop retries against the latest remote version and retains pending deletions. If the retry limit is reached, the user must explicitly choose a conflict resolution.
+## Linux packaging and compatibility
 
-A pre-existing account with no full-vault snapshot is treated specially: desktop can synchronize its encrypted granular records, but it will not upload a new empty 11-section snapshot. Only an account registered from desktop can initialize its first snapshot there; otherwise the phone must publish its first full snapshot first. Snapshot merge baselines are tracked separately from granular push cursors, so pending desktop changes are retained without reintroducing old local rows that the phone deleted.
+The CI job targets Ubuntu 24.04 x86-64 with JDK 17 and builds:
 
-## Other desktop functionality already ported
+- Debian and RPM packages from the jpackage application image.
+- A portable tar.gz with the application image and bundled Java runtime.
+- An x86-64 AppImage.
+- An x86-64 Flatpak bundle using the Freedesktop 26.08 runtime.
 
-- Compose Desktop app shell with Home, Discover, Library, Downloads, History, Bookmarks, Phone Sync, and Settings views.
-- Futon's JVM-compatible manga parser bundle for source discovery, search, manga details, chapters, and remote page loading.
-- Local CBZ, PDF, and EPUB reading.
-- XDG data-directory library persistence and owner-only permissions where supported.
-- A Linux CI workflow configured to run tests/checks and generate Debian, RPM, and self-contained portable application artifacts. The workflow is not yet green on the current branch; no Linux package or portable archive should be treated as a verified release.
+These portable formats reduce package-manager and distribution-specific dependency friction; they do not remove host kernel, graphics, GPU, filesystem or architecture dependencies. The Flatpak manifest requests home-directory access for local file import/data and Secret Service D-Bus access. ARM64, 32-bit, musl/Alpine and other architectures are not currently included. Each artifact still needs real installation/smoke tests on a user's target distribution before that distribution can be called supported.
 
-## Remaining sync limitations
+## Remaining Android-only parity work
 
-- The app currently requires a fresh sign-in after each process restart. The vault cache is encrypted and persistent, but the access token is deliberately not stored in a desktop secret service yet.
-- The desktop has not ported an OS keyring integration (Secret Service/KWallet/libsecret). Session lifetime is therefore process-scoped.
-- The desktop does not edit Android-only source preferences, saved filters, reader settings, scrobbling providers, statistics, or tracking integrations. Those sections are preserved at the JSON data-model level during desktop snapshot merges and full snapshot uploads, but are not editable in the desktop UI.
-- Recovery-kit validation/import exists in the crypto layer; the desktop UI currently focuses on safely exporting the kit. Account authentication still requires a valid password-derived login credential.
-- The desktop does not currently synchronize Android background download queues or downloaded file bytes. Phone sync shares the library metadata and bookmark/progress records, not the actual content cache.
+- Advanced Android download policies, schedule/queue priority, smart next chapter, notifications and cross-device download state.
+- E-Ink, all Android image codecs, complete tap-grid/gesture settings, cropping, orientation and other reader controls.
+- Full source configuration/presets, parser update management, browser challenge automation and all Android extension ecosystems.
+- Tracking provider status/rating/comment controls and complete provider metadata UI.
+- Recommendations, updates feed/map, push notifications, backups/restore, cross-source migration, advanced filters/sorts, app lock/biometrics, widgets and Android OS integration.
+- Background sync and tasks while the desktop app is closed.
+- Full recovery-kit restore screen and persistent sync session-token storage.
 
-## Remaining desktop parity work
-
-- Android background download scheduling and queue controls; dedicated remote manga download management.
-- Scrobbling/tracking provider integrations and authorization flows.
-- Source-specific configuration editors and authentication flows.
-- Browser challenge integration. The desktop adapter can open a verification link, but it does not import browser cookies back into the parser session. Some Cloudflare or JavaScript-heavy sources will therefore not work.
-- Parser-bundle updates, extension management, and Android-only source integrations.
-- Android reader controls, gestures, themes, layouts, TTS, and the full range of archive formats. Local reading currently covers CBZ, PDF, and EPUB.
-- Full import/restore of a recovery kit into an already authenticated sync session.
-- Automatic startup/background sync when Futon is not running.
-
-## Linux compatibility and packaging
-
-The desktop build currently targets Linux x86-64 on an Ubuntu 24.04 CI baseline. The workflow is configured to build Debian, RPM, and self-contained portable application artifacts, but Linux CI has not passed on the current branch, so those packages have not yet been validated. Debian and RPM packages target their respective package-manager families. The portable archive avoids a package-manager requirement, but it still depends on a compatible CPU architecture and the system's graphics/windowing libraries. No binary can be guaranteed to run on every Linux distribution, libc version, architecture, or desktop environment.
-
-Flatpak/AppImage packaging and an ARM64 release matrix remain follow-up work. The mobile app remains the source of truth for features that have not yet been ported.
+See README.md for the user installation and usage guide.

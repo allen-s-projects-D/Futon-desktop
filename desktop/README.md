@@ -1,288 +1,212 @@
 # Futon Desktop for Linux
 
-Futon Desktop is a native Kotlin/JVM and Compose Desktop client being developed alongside Futon's Android app. It brings a subset of Futon's manga discovery, library, reading, and encrypted phone-sync features to Linux.
+Futon Desktop is a native Kotlin/JVM and Compose Desktop client developed alongside Futon's Android application. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
-> **Development build — not a full Android replacement.** The desktop client is still in development. It does not yet implement all Android features, and Linux packaging has not completed a successful CI verification on this branch. There is no stable Linux release to download yet. The instructions below build and install the current source yourself.
+> **Development build — not complete Android feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 on Ubuntu 24.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
-## Contents
+## Current desktop features
 
-- [Current capabilities](#current-capabilities)
-- [Requirements and compatibility](#requirements-and-compatibility)
-- [Build from source](#build-from-source)
-- [Install on Linux](#install-on-linux)
-- [First launch and basic use](#first-launch-and-basic-use)
-- [Optional encrypted phone sync](#optional-encrypted-phone-sync)
-- [Files and privacy](#files-and-privacy)
-- [Tests and CI](#tests-and-ci)
-- [Current limitations](#current-limitations)
-- [Troubleshooting](#troubleshooting)
-
-## Current capabilities
-
-| Area | Current desktop implementation |
+| Area | Linux desktop implementation |
 | --- | --- |
-| Home | Desktop application landing screen |
-| Discover | Browse available JVM-compatible manga parsers, search, view manga details, and load chapters/pages |
-| Library | Desktop-local favorites and reading progress |
-| Reader | Remote manga page reading and local CBZ, PDF, and EPUB reading |
-| History | Locally tracked reading history/progress |
-| Bookmarks | Phone-synced bookmarks for remote manga reading |
-| Offline files | Import and read local CBZ, PDF, and EPUB files |
-| Phone sync | Optional account sign-in/registration, encrypted vault snapshots and granular library records, conflict handling, and automatic sync while the app is open |
-| Settings | Basic desktop settings/status information |
+| Manga discovery | Futon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages. |
+| Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
+| Manga reader | Paged, double-page, and Webtoon layouts; LTR/RTL; keyboard and tap navigation; pinch/double-tap zoom; light, sepia, dark, and AMOLED palettes. |
+| Local library and history | Desktop favorites, progress, imported files, and offline reading. |
+| Local reader formats | CBZ, PDF, and EPUB. |
+| Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, text reader, themes, TTS, and offline EPUB downloads. |
+| Source authentication | Per-source HTTP headers and cookies. Linux Secret Service persistence when available. |
+| Extensions | Publisher-signed JVM JAR extensions with explicit signer fingerprint trust and extension-provided sources. |
+| Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, and chapter-progress updates. |
+| Phone sync | Optional encrypted Android-compatible vault snapshots, granular library records, bookmarks, tombstones, and conflict handling. |
 
-The navigation includes a Downloads/Offline files screen. It is currently a local-file import/view, **not** an Android-equivalent background download manager.
+The manga and novel queues run while Futon Desktop is open. They do not use Android WorkManager. Downloaded files remain on the desktop and do not transfer through phone sync.
 
-## Requirements and compatibility
+### Extension security
 
-### Build requirements
+Desktop extensions are JVM code and execute with the same user permissions as Futon. The loader is **not a Java sandbox**. Install only code from publishers you trust and independently verify the SHA-256 signing fingerprint. Android Mihon/Tachiyomi APK or DEX extensions cannot run in a regular Linux JVM; desktop extensions must implement Futon's desktop JAR API.
 
-- Linux x86-64 (the current CI packaging target).
-- JDK 17.
-- Git and a working network connection to download Gradle dependencies.
-- A graphical Linux desktop environment with the usual Java desktop/window-system and graphics libraries.
+## Linux compatibility and packages
 
-The Gradle wrapper is included; a separate Gradle installation is not required. You do not need Android Studio or the Android SDK to build the standalone desktop target.
+The current workflow builds on **Ubuntu 24.04 x86-64** and generates:
 
-### Runtime compatibility
+- Debian package (.deb).
+- RPM package (.rpm).
+- AppImage.
+- Flatpak bundle.
+- Portable tar.gz with the jpackage application image and bundled Java runtime.
 
-Debian and RPM packages are generated using jpackage; the portable application image includes its own Java runtime. The application still relies on compatible host graphics/window-system libraries.
+These formats broaden distribution coverage: Debian/RPM packages suit their package-manager families, while AppImage and Flatpak are distribution-neutral formats. They do not guarantee compatibility with every kernel, libc, GPU/graphics stack, desktop environment, or filesystem. ARM64, 32-bit, musl/Alpine, and other architectures are not release targets yet.
 
-The project has **not** been validated on every Linux distribution, libc version, desktop environment, or CPU architecture. The current CI target is Ubuntu 24.04 x86-64. ARM64, Flatpak, and AppImage are not currently release targets.
+GitHub Actions artifacts are temporary (currently 14-day retention), not a stable public release. See the [Linux desktop workflow](https://github.com/allen-s-projects-D/Futon-desktop/actions/workflows/linux-desktop.yml) for the latest artifacts after a successful run.
 
-## Build from source
+## Build and test from source
 
-Clone the development branch:
+Requirements: Linux x86-64, JDK 17, network access to Gradle repositories, and a graphical X11 or Wayland session with compatible host graphics libraries.
+
+The Gradle wrapper is included. Android Studio and the Android SDK are not required for the standalone desktop build.
 
 ~~~bash
 git clone --branch feature/linux-desktop-client https://github.com/allen-s-projects-D/Futon-desktop.git
-cd Futon-desktop
-~~~
+cd Futon-desktop/desktop
 
-Build and run the standalone desktop project from its own directory:
-
-~~~bash
-cd desktop
-
-# Compile and run the desktop unit tests and static checks.
+# Unit tests and static checks
 ../gradlew --no-daemon test check
 
-# Launch the desktop application from source.
+# Run from source
 ../gradlew run
+
+# Build application image and Debian/RPM packages
+../gradlew createDistributable packageDeb packageRpm
 ~~~
 
-Build the native Linux application image and package formats:
+The application image is under desktop/build/compose/binaries/main/app/. Debian and RPM packages are generated under desktop/build/compose/binaries/main/deb/ and desktop/build/compose/binaries/main/rpm/.
 
-~~~bash
-../gradlew createDistributable
-../gradlew packageDeb packageRpm
-~~~
+### Install a Debian package
 
-Build outputs are written under desktop/build:
-
-| Output | Location |
-| --- | --- |
-| Native application image | build/compose/binaries/main/app/ |
-| Debian package | build/compose/binaries/main/deb/*.deb |
-| RPM package | build/compose/binaries/main/rpm/*.rpm |
-
-These commands produce local build outputs only. They do not publish a GitHub Release.
-
-### Make a portable tarball
-
-After createDistributable succeeds, run these commands from the desktop/ directory:
-
-~~~bash
-mkdir -p build/outputs
-tar -C build/compose/binaries/main/app \
-  -czf build/outputs/futon-linux-portable.tar.gz .
-~~~
-
-The archive contains the application image, including its launcher and bundled runtime. It is not an AppImage and does not remove the host's graphics-library requirements.
-
-## Install on Linux
-
-A prebuilt public Linux release is not available yet. First build one of the packages using the preceding instructions.
-
-### Debian, Ubuntu, Linux Mint, and related distributions
-
-From the repository root:
+From the repository root after building:
 
 ~~~bash
 sudo apt install ./desktop/build/compose/binaries/main/deb/*.deb
-~~~
-
-To remove the package:
-
-~~~bash
 sudo apt remove futon
 ~~~
 
-### Fedora, RHEL, openSUSE, and related RPM distributions
+### Install an RPM package
 
-From the repository root:
+From the repository root after building:
 
 ~~~bash
 sudo dnf install ./desktop/build/compose/binaries/main/rpm/*.rpm
-~~~
-
-On systems that use zypper, install the generated RPM with:
-
-~~~bash
-sudo zypper install ./desktop/build/compose/binaries/main/rpm/*.rpm
-~~~
-
-To remove the package:
-
-~~~bash
 sudo dnf remove futon
 ~~~
 
-Use your distribution's package manager to resolve dependencies. Package integration and dependency behavior still need validation across the wider range of distributions.
+Use zypper on openSUSE instead of dnf.
 
-### Portable application image
+### Run the AppImage
 
-The portable tarball is useful when you do not want to install a Debian or RPM package. From the repository root:
+Download futon-linux-x86_64.AppImage from a successful Linux workflow artifact:
+
+~~~bash
+chmod +x futon-linux-x86_64.AppImage
+./futon-linux-x86_64.AppImage
+~~~
+
+On systems without compatible FUSE support, try:
+
+~~~bash
+APPIMAGE_EXTRACT_AND_RUN=1 ./futon-linux-x86_64.AppImage
+~~~
+
+### Install the Flatpak bundle
+
+Download futon-linux-x86_64.flatpak from the workflow artifact. The Flathub remote supplies the Freedesktop runtime:
+
+~~~bash
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user ./futon-linux-x86_64.flatpak
+flatpak run io.github.landwarderer.futon
+~~~
+
+Remove it with:
+
+~~~bash
+flatpak uninstall --user io.github.landwarderer.futon
+~~~
+
+The Flatpak requests home-directory access for local-file imports and data storage, plus access to the Secret Service D-Bus interface. Review sandbox permissions before installing.
+
+### Run the portable tar archive
+
+Download futon-linux-portable.tar.gz from the workflow artifact:
 
 ~~~bash
 mkdir -p "$HOME/.local/opt/futon"
-tar -xzf desktop/build/outputs/futon-linux-portable.tar.gz \
-  -C "$HOME/.local/opt/futon"
-
+tar -xzf futon-linux-portable.tar.gz -C "$HOME/.local/opt/futon"
 "$HOME/.local/opt/futon/bin/futon"
 ~~~
 
-To remove this portable copy, close Futon and remove $HOME/.local/opt/futon. This does not remove your library data under ~/.local/share/futon.
+The app image includes Java, but host graphics/window-system libraries are still required. Removing this portable copy does not remove personal data under XDG_DATA_HOME/futon or ~/.local/share/futon.
 
-## First launch and basic use
+## First launch and use
 
-1. Start Futon from your application menu after installing a package, or run the portable launcher shown above.
-2. Open **Discover** to browse available sources and search for manga.
-3. Open a title to inspect its details and available chapters.
-4. Use the reader to read remote chapters. Add a title to the desktop library to keep it in the Library view.
-5. Use **Library** and **History** to return to saved titles and locally tracked reading progress.
-6. Use the local-file import action in the Library/Offline files area to add a CBZ, PDF, or EPUB stored on your computer.
+### Manga downloads and reading
 
-A local import stores a reference to the file path; it does not move or copy the book into Futon's data directory. Do not delete or move an imported book if you expect its library entry to continue opening it.
+Open **Discover**, choose a parser source, and search. Open a manga and choose **Download** beside a chapter to enqueue it. The **Downloads** view shows status and page progress. Queued or downloading tasks can be paused; paused tasks can resume; failed tasks can retry. Completed manga chapters are saved as CBZ files and added to the library.
 
-Source coverage depends on the parser implementation and website behavior. Some sources may fail when they require Android-only integrations, browser cookie hand-off, interactive challenges, or source-specific configuration that the desktop client does not yet provide.
+Manga download queues are stored under XDG_DATA_HOME/futon/downloads/ or ~/.local/share/futon/downloads/. Interrupted manga chapters restart from their first page; incomplete CBZ files are not published as completed downloads.
+
+The manga reader includes paged, double-page, and Webtoon layouts, keyboard and tap navigation, LTR/RTL direction, zoom, and palettes. Android-only E-Ink behavior, the complete tap-grid/gesture configuration, and every Android image decoder are not ported.
+
+### Light novels
+
+Open **Light novels**, choose a source, and search or browse its catalogue. Open a title to view chapters. Read a chapter online, or queue one or all chapters for offline reading. Completed offline chapters are saved as EPUB files and can be opened from the novel workspace or main library.
+
+The novel reader has light, sepia, dark, and AMOLED themes. Local text-to-speech uses espeak-ng or espeak if installed on the host; Futon does not bundle a speech engine. The thirteen site adapters may stop working if a source website changes its markup or blocks automated requests.
+
+### Source authentication
+
+Open **Source authentication**, choose the Manga sources or Light novel sources tab, then select a source. You can supply custom HTTP headers (one per line) and a cookie header. Save the session. If Linux Secret Service is available and unlocked, credentials are stored there; otherwise they remain in memory until Futon exits.
+
+Some sites still require a browser challenge, JavaScript behavior beyond the parser runtime, or manual cookie refresh. Futon does not automatically extract cookies from browser profiles.
+
+### Extensions
+
+Open **Extensions** to inspect a local JAR or download one from an HTTPS URL. Futon checks the manifest, desktop API version, and JAR signature before showing the publisher fingerprint. Installation requires explicit trust. Extension code runs with the user's process permissions and is not sandboxed.
+
+Android Mihon/Tachiyomi APK or DEX packages are not compatible with the desktop plugin API.
+
+### Tracking and scrobbling
+
+Open **Tracking** and choose AniList, MyAnimeList, Kitsu, or Shikimori. OAuth providers require a developer application and client credentials supplied by the user; Futon does not ship private OAuth secrets. Kitsu currently uses its supported account login flow. Connect the account, select a local manga, search the provider catalogue, and link the matching title. Reading progress is submitted when the reader reaches the end of a chapter.
 
 ## Optional encrypted phone sync
 
-Phone sync is optional and disabled until enabled by the user. It is designed to connect to the same Futon sync account/server used by the Android app.
+Phone sync is opt-in. Configure the existing zero-knowledge sync account/server on Android, then open **Phone sync** on desktop and sign in to the same account. The server URL must use HTTPS.
 
-### Connect the desktop to the phone
+The desktop uses the Android-compatible Argon2id, HKDF, AES-256-GCM, and compressed snapshot format. Granular records include history, categories, favorites, bookmarks, and deletion tombstones. Snapshot version conflicts can be resolved with Keep desktop, Use phone, or Merge both. Optional automatic sync runs every 15 minutes while the app remains open.
 
-1. On Android, configure and use Futon's existing zero-knowledge sync account/server.
-2. In Futon Desktop, open **Phone Sync**.
-3. Enable phone synchronization.
-4. Sign in with the same account, or create an account from the desktop if this is a new account.
-5. Run **Sync now**. Review any conflict prompt before choosing a resolution.
+Important limitations:
 
-The server URL must be the HTTPS base URL for the same sync service used by the phone. The desktop API client rejects non-HTTPS server URLs. Do not enter a manga-source URL here.
+- The desktop sync access token is process-scoped; sign in again after restarting. It is not yet persisted through Secret Service.
+- Downloaded CBZ/EPUB file bytes and download queues do not sync.
+- Android-only snapshot sections are preserved by full snapshot merges but are not editable from desktop.
+- Full recovery-kit restore UI is not available; recovery export is supported.
+- Live end-to-end interoperability with a real Android account and deployed sync server still needs dedicated device-level verification.
 
-### What sync currently covers
+Back up important data before first cross-device sync.
 
-The desktop uses the phone's existing encrypted protocol, rather than sending a separate readable desktop format. Implemented pieces include:
+## Data and privacy
 
-- Argon2id credential derivation, HKDF key separation, AES-256-GCM envelopes, and the phone-compatible compressed full-vault envelope.
-- Download, decrypt, and merge the phone's full-vault snapshot while retaining snapshot sections that the desktop does not edit.
-- Encrypted granular synchronization for reading history, categories, favorites, bookmarks, and bookmark deletion tombstones.
-- Snapshot version checks and conflict resolution choices (Keep desktop, Use phone, or Merge both).
-- Optional periodic sync while the desktop application is running. It does not sync while the application is closed.
-- Master-password rotation and recovery-kit export.
+Data is stored under XDG_DATA_HOME/futon/, or ~/.local/share/futon/ if XDG_DATA_HOME is unset. The local library is a JSON file and is not encrypted; Futon restricts permissions to the current user where POSIX permissions are supported. Manga and novel downloads, queue state, tracking links, and other local records are kept under this directory.
 
-This is a development implementation. Successful interoperability with a real Android account/server has not yet been established by an end-to-end device test. Back up important data before testing sync between devices.
+The phone-sync cache is encrypted separately under sync/. The master password and access token are not stored there. Source and tracking credentials use Linux Secret Service when available. Keep backups of local data and imported media. Treat recovery codes, recovery JSON, access tokens, and site cookies as secrets.
 
-### Important sync behavior and limitations
+The Flatpak bundle grants home-directory access for desktop file imports and data storage. It is not a tightly restricted filesystem sandbox; review permissions during installation.
 
-- Sync is opt-in. Turning it off signs the desktop out of its in-memory session.
-- The bearer token is not persisted. You must sign in again after restarting the desktop application.
-- The encrypted local sync cache is retained across sign-outs and is unlocked after a successful sign-in.
-- If an existing phone account has granular records but has not yet published its first full-vault snapshot, desktop deliberately avoids uploading an empty full snapshot that could overwrite phone-only settings. The phone must publish its first full snapshot before desktop can safely consolidate the full vault.
-- Android-only settings, source preferences, reader configuration, scrobbling providers, statistics, saved filters, and other data that desktop does not edit are preserved in snapshot merges, but are not currently configurable from the desktop UI.
-- Sync transfers library metadata and supported progress/bookmark records. It does **not** transfer downloaded chapter files, Android download queues, or the desktop's local book files.
-- Automatic sync runs only while Futon Desktop remains open and the user has enabled it.
-- The desktop UI currently exports a recovery kit. Recovery-kit parsing/validation exists in the implementation, but a full recovery restore workflow is not yet available in the UI.
+## Automated verification
 
-## Files and privacy
+The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The current workflow targets Ubuntu 24.04 x86-64 with JDK 17. A successful CI run verifies this build pipeline on that runner, not installation on every Linux distribution.
 
-The desktop library is stored as a JSON file:
+## Remaining Android parity work
 
-- If XDG_DATA_HOME is set: $XDG_DATA_HOME/futon/library.json.
-- Otherwise: ~/.local/share/futon/library.json.
+Outstanding Android parity includes:
 
-The library file contains local title metadata, source identifiers, imported file paths, and reading progress. It is **not encrypted**; the application restricts file and directory permissions to the current user on POSIX filesystems where those permissions are supported.
-
-The phone-sync cache is stored under:
-
-~~~text
-$XDG_DATA_HOME/futon/sync/
-~~~
-
-or, when XDG_DATA_HOME is unset:
-
-~~~text
-~/.local/share/futon/sync/
-~~~
-
-That cache is encrypted using the account vault key and authenticated to the account ID. The access token and master password are not saved there. The application does not yet integrate Linux Secret Service, KWallet, or another OS keyring for session-token persistence.
-
-Keep a separate backup of your library file and imported media. Export recovery material to a secure location and do not share the recovery code or recovery JSON with anyone.
-
-## Tests and CI
-
-Run the desktop tests/checks:
-
-~~~bash
-cd desktop
-../gradlew --no-daemon test check
-~~~
-
-The Linux GitHub Actions workflow is intended to run the same checks, build the application image, generate Debian and RPM packages, create a portable tarball, and upload the artifacts. The workflow targets Ubuntu 24.04 x86-64.
-
-The branch's latest Android debug workflow has passed, but the Linux desktop test workflow has not yet passed. Until the Linux workflow completes successfully, treat native package and portable-image installation as unverified.
-
-## Current limitations
-
-This is a subset port, not feature parity with Android. In particular, the following Android features are not yet fully ported:
-
-- Background manga/novel downloading, queue management, scheduling, and downloaded-content synchronization.
-- Full Android reader feature set: gestures, Webtoon and double-page modes, reader themes/layout controls, TTS, E-Ink behavior, and all Android-supported image/archive formats.
-- Full light novel source/catalog and reading experience.
-- Source authentication/configuration editors, extension/repository management, parser updates, and complete challenge/cookie hand-off.
-- Tracking/scrobbling integrations such as AniList, MyAnimeList, Kitsu, and Shikimori.
-- Android notifications, recommendations, Updates Map, cross-source migration, and many advanced library filters/sorts.
-- App locking, biometrics, Android-specific settings, and several account/recovery workflows.
-- Background synchronization while the desktop client is closed.
-- Full recovery-kit import/restore UI and OS keyring integration.
-
-See PORTING_STATUS.md for the porting checklist and sync implementation notes.
+- Advanced Android download scheduling (network, charging, off-peak), priority/smart-download rules, auto-download-next-chapter, notifications, and cross-device download state.
+- Full reader parity: E-Ink flash behavior, all image codecs, complete configurable tap grids/gesture mappings, advanced cropping/image filters, and all display/orientation settings.
+- Full Android light-novel parsing/configuration parity and the complete site-specific parser catalog.
+- Complete source configuration/presets, parser update management, automatic browser challenge/cookie hand-off, and all Android extension formats/ecosystems.
+- Broader scrobbling parity (all Android metadata, rating/status/comment controls, and provider-specific management UI).
+- Recommendations, updates feed/map, push notifications, backups/restore, cross-source migration, advanced filters/sorts, app lock/biometrics, widgets, and Android OS-specific integrations.
+- Background operation and synchronization while the desktop app is closed.
+- Complete recovery-kit restore UI and persistent sync-session token integration with Linux Secret Service.
 
 ## Troubleshooting
 
-### Gradle cannot download a dependency
+**Gradle cannot download a dependency:** retry from desktop/ with ../gradlew --refresh-dependencies test check.
 
-Check the network connection and retry from the desktop/ directory:
+**The app does not start:** run ../gradlew run from desktop/ to view errors. Check the active X11/Wayland session and host graphics libraries.
 
-~~~bash
-../gradlew --refresh-dependencies test check
-~~~
+**A source fails:** confirm it works in a browser. Websites can change, require authentication, or block automated requests. Add source headers/cookies where applicable.
 
-The build uses Maven Central, Google Maven, Gradle Plugin Portal, and JitPack. A dependency outage or unavailable JitPack artifact can prevent the build from completing.
+**A JAR extension is rejected:** verify the signed JAR, desktop API version, and signer fingerprint. Android APK/DEX extensions are not supported.
 
-### The application does not start
-
-Run it from a terminal to see the error output. Confirm that the host has a working graphical session and compatible graphics/window-system libraries. The current build is targeted at Linux x86-64.
-
-### A manga source does not load
-
-Not every Android source integration is available on desktop. Sites that require Android-only source authentication, interactive browser challenges, or browser cookies may not work yet.
-
-### An imported book no longer opens
-
-The library stores the original absolute file path. Restore the file to that path or remove the stale entry and import the file again.
-
-### Phone sync asks you to sign in again
-
-This is expected after restarting the desktop app. Session tokens are intentionally not persisted in the current implementation.
+**TTS is unavailable:** install espeak-ng or espeak and restart Futon.

@@ -2,15 +2,14 @@
 
 ## Linux desktop client
 
-Futon Desktop is an in-progress native Kotlin/JVM + Compose Desktop client alongside the Android app. The current subset includes manga discovery through JVM-compatible parsers, a desktop library, reading progress/history, local CBZ/PDF/EPUB reading, bookmarks, and optional encrypted phone sync.
+Futon Desktop is a native Kotlin/JVM + Compose Desktop client alongside the Android app. It now includes persistent manga and light-novel downloads, manga and novel readers, source-session credentials, a signed JVM extension API, AniList/MyAnimeList/Kitsu/Shikimori tracking, and optional encrypted phone sync.
 
-**It is not yet feature-complete or a replacement for the Android app.** Android-only source integrations, downloads, reader features, tracking/scrobbling, advanced library tools, and several account/security features remain unported. Linux CI has not yet completed successfully, and there is no stable Linux release package available yet.
+**The desktop port is usable but is not yet full Android feature parity.** Its Linux packaging workflow builds Debian, RPM, AppImage, Flatpak and portable tar artifacts for x86-64. These formats broaden distribution coverage but cannot guarantee operation on every distribution, CPU architecture, graphics stack, or libc. Android/desktop sync also still needs a live device-level interoperability test.
 
-- [Linux installation, build, first-run, and user guide](desktop/README.md)
-- [Porting status and remaining Android parity gaps](desktop/PORTING_STATUS.md)
+- [Linux installation, build, first-run and user guide](desktop/README.md)
+- [Porting status, implemented features and remaining parity gaps](desktop/PORTING_STATUS.md)
 
-The standalone desktop build can be run from the `desktop/` directory with `../gradlew run`. See the installation guide for Debian, RPM, and portable application build/install instructions and their current verification status.
-
+The standalone desktop build can be run from desktop/ with the Gradle wrapper. Workflow artifacts are temporary CI outputs, not a stable public release.
 
 **Futon is a free and open-source manga and light novel reader for Android with built-in online content sources.**
 
