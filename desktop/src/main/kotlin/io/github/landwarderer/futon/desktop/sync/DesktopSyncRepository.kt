@@ -61,6 +61,8 @@ data class DesktopSyncedManga(
     val publicUrl: String,
     val coverUrl: String?,
     val isHistory: Boolean,
+    val categorySyncIds: List<String> = emptyList(),
+    val isPinned: Boolean = false,
 )
 
 data class DesktopSyncedBookmark(
@@ -920,9 +922,25 @@ class DesktopSyncRepository(
 
     fun syncedManga(): List<DesktopSyncedManga> {
         val current = snapshot ?: return emptyList()
-        val favourites = current["favourites"].asArray().orEmpty().mapNotNull { record ->
-            (record as? JsonObject)?.get("manga")?.asMangaRecord(isHistory = false)
+        val favouriteRows = current["favourites"].asArray().orEmpty().mapNotNull { element ->
+            val favourite = element as? JsonObject ?: return@mapNotNull null
+            val manga = favourite["manga"].asMangaRecord(isHistory = false) ?: return@mapNotNull null
+            manga to favourite
         }
+        val favourites = favouriteRows
+            .groupBy { (manga, _) -> manga.sourceName to manga.id }
+            .values
+            .map { rows ->
+                val first = rows.first().first
+                first.copy(
+                    categorySyncIds = rows.mapNotNull { (_, favourite) ->
+                        favourite.categorySyncId().takeIf { it.isNotBlank() }
+                    }.distinct(),
+                    isPinned = rows.any { (_, favourite) ->
+                        favourite["pinned"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                    },
+                )
+            }
         val history = current["history"].asArray().orEmpty().mapNotNull { record ->
             (record as? JsonObject)?.get("manga")?.asMangaRecord(isHistory = true)
         }

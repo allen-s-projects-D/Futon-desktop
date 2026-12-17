@@ -673,6 +673,38 @@ private fun FutonDesktopApp() {
                         categories = libraryCategories,
                         onOpenItem = ::openLibraryItem,
                         onOpenSynced = ::openSyncedManga,
+                        onImportSynced = { item ->
+                            if (!item.isHistory) {
+                                val id = "remote:" + item.sourceName + ":" + item.id
+                                val currentItems = libraryStore.load().toMutableList()
+                                val old = currentItems.firstOrNull { it.id == id }
+                                val now = System.currentTimeMillis()
+                                val imported = DesktopLibraryItem(
+                                    id = id,
+                                    title = item.title,
+                                    sourceName = item.sourceName,
+                                    url = item.url,
+                                    publicUrl = item.publicUrl,
+                                    coverUrl = item.coverUrl,
+                                    addedAt = old?.addedAt ?: now,
+                                    isFavorite = true,
+                                    lastReadAt = old?.lastReadAt ?: 0L,
+                                    chapterTitle = old?.chapterTitle,
+                                    chapterId = old?.chapterId ?: 0L,
+                                    pageIndex = old?.pageIndex ?: 0,
+                                    pageCount = old?.pageCount ?: 0,
+                                    categorySyncIds = old?.categorySyncIds?.takeIf { it.isNotEmpty() }
+                                        ?: item.categorySyncIds,
+                                    isPinned = old?.isPinned ?: item.isPinned,
+                                    updatedAt = now,
+                                )
+                                val index = currentItems.indexOfFirst { it.id == id }
+                                if (index >= 0) currentItems[index] = imported else currentItems += imported
+                                libraryStore.save(currentItems)
+                                refreshLibrary()
+                                mergeLibraryIntoPhoneVault()
+                            }
+                        },
                         onImport = ::importLocalMedia,
                         onCreateCategory = { title ->
                             runCatching { libraryStore.createCategory(title) }
@@ -1243,6 +1275,7 @@ private fun LibraryScreen(
     categories: List<DesktopLibraryCategory>,
     onOpenItem: (DesktopLibraryItem) -> Unit,
     onOpenSynced: (DesktopSyncedManga) -> Unit,
+    onImportSynced: (DesktopSyncedManga) -> Unit,
     onImport: () -> Unit,
     onCreateCategory: (String) -> Unit,
     onRenameCategory: (String, String) -> Unit,
@@ -1268,6 +1301,12 @@ private fun LibraryScreen(
         .filter { item -> selectedCategoryId == null || selectedCategoryId in item.categorySyncIds }
         .filter { item -> !pinnedOnly || item.isPinned }
         .sortedWith(compareByDescending<DesktopLibraryItem> { it.isPinned }.thenByDescending { it.lastReadAt })
+
+    val localIds = entries.mapTo(HashSet()) { it.id }
+    val visibleSynced = synced
+        .filter { item -> "remote:" + item.sourceName + ":" + item.id !in localIds }
+        .filter { item -> selectedCategoryId == null || selectedCategoryId in item.categorySyncIds }
+        .filter { item -> !pinnedOnly || item.isPinned }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1333,7 +1372,7 @@ private fun LibraryScreen(
             ) { Text("Create") }
         }
 
-        if (visibleEntries.isEmpty() && synced.isEmpty()) {
+        if (visibleEntries.isEmpty() && visibleSynced.isEmpty()) {
             EmptyState("Import a CBZ, PDF, or EPUB, add a manga favorite, or enable phone sync.")
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1349,7 +1388,7 @@ private fun LibraryScreen(
                         onRemoveFavorite = { onRemoveFavorite(item.id) },
                     )
                 }
-                items(synced, key = { "phone:" + it.sourceName + ":" + it.id }) { item ->
+                items(visibleSynced, key = { "phone:" + it.sourceName + ":" + it.id }) { item ->
                     Card(Modifier.fillMaxWidth().clickable { onOpenSynced(item) }) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             RemoteCover(item.coverUrl, Modifier.size(width = 56.dp, height = 72.dp))
@@ -1358,8 +1397,22 @@ private fun LibraryScreen(
                                 Text(item.title, fontWeight = FontWeight.Medium)
                                 Text(item.sourceName, color = Muted, fontSize = 11.sp)
                                 Text(if (item.isHistory) "Phone history" else "Phone favorite", color = Gold, fontSize = 11.sp)
+                                if (item.categorySyncIds.isNotEmpty()) {
+                                    Text(
+                                        categories.filter { it.syncId in item.categorySyncIds }.joinToString { it.title },
+                                        color = Muted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (item.isPinned) Text("Pinned on phone", color = Gold, fontSize = 10.sp)
                             }
-                            Text("Open", color = Gold)
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Open", color = Gold, fontSize = 11.sp)
+                                if (!item.isHistory) {
+                                    TextButton(onClick = { onImportSynced(item) }) { Text("Add locally") }
+                                }
+                            }
                         }
                     }
                 }
