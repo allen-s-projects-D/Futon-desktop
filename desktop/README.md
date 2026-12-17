@@ -2,7 +2,7 @@
 
 Futon Desktop is a native Kotlin/JVM and Compose Desktop client developed alongside Futon's Android application. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
-> **Development build — not complete Android feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 on Ubuntu 24.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
+> **Development build — not complete Android feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 24.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
 ## Current desktop features
 
@@ -11,13 +11,13 @@ Futon Desktop is a native Kotlin/JVM and Compose Desktop client developed alongs
 | Manga discovery | Futon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages. |
 | Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
 | Manga reader | Paged, double-page, and Webtoon layouts; LTR/RTL; keyboard and tap navigation; pinch/double-tap zoom; light, sepia, dark, and AMOLED palettes. |
-| Local library and history | Desktop favorites, progress, imported files, and offline reading. |
+| Local library and history | Desktop favorites, progress, custom categories, pinned favorites, category filters, imported files, and offline reading. |
 | Local reader formats | CBZ, PDF, and EPUB. |
 | Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, text reader, themes, TTS, and offline EPUB downloads. |
 | Source authentication | Per-source HTTP headers and cookies. Linux Secret Service persistence when available. |
 | Extensions | HTTPS repository catalogues, repository checksum verification, publisher-signed JVM JAR installation, explicit signer fingerprint trust, and extension-provided sources. |
 | Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, chapter-progress updates, and list status/score/comment editing. |
-| Phone sync | Optional encrypted Android-compatible vault snapshots, granular library records, bookmarks, tombstones, and conflict handling. |
+| Phone sync | Optional encrypted Android-compatible vault snapshots, granular history/categories/favorites/bookmarks, pin metadata, deletion tombstones (including offline category deletion), and conflict handling. |
 
 The manga and novel queues run while Futon Desktop is open. They do not use Android WorkManager. Downloaded files remain on the desktop and do not transfer through phone sync.
 
@@ -41,7 +41,7 @@ GitHub Actions artifacts are temporary (currently 14-day retention), not a stabl
 
 ## Build and test from source
 
-Requirements: Linux x86-64, JDK 17, network access to Gradle repositories, and a graphical X11 or Wayland session with compatible host graphics libraries.
+Requirements: Linux x86-64 or ARM64, JDK 17, network access to Gradle repositories, and a graphical X11 or Wayland session with compatible host graphics libraries.
 
 The Gradle wrapper is included. Android Studio and the Android SDK are not required for the standalone desktop build.
 
@@ -83,7 +83,7 @@ Use zypper on openSUSE instead of dnf.
 
 ### Run the AppImage
 
-Download futon-linux-x86_64.AppImage from a successful Linux workflow artifact:
+Download the matching architecture from the successful Linux workflow artifact: `futon-linux-x86_64.AppImage` for x86-64 or `futon-linux-aarch64.AppImage` for ARM64:
 
 ~~~bash
 chmod +x futon-linux-x86_64.AppImage
@@ -98,11 +98,11 @@ APPIMAGE_EXTRACT_AND_RUN=1 ./futon-linux-x86_64.AppImage
 
 ### Install the Flatpak bundle
 
-Download futon-linux-x86_64.flatpak from the workflow artifact. The Flathub remote supplies the Freedesktop runtime:
+Download `futon-linux-x86_64.flatpak` for x86-64 or `futon-linux-aarch64.flatpak` for ARM64 from the workflow artifact. The Flathub remote supplies the Freedesktop runtime:
 
 ~~~bash
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./futon-linux-x86_64.flatpak
+flatpak install --user ./futon-linux-x86_64.flatpak # use futon-linux-aarch64.flatpak on ARM64
 flatpak run io.github.landwarderer.futon
 ~~~
 
@@ -133,6 +133,8 @@ The app image includes Java, but host graphics/window-system libraries are still
 Open **Discover**, choose a parser source, and search. Open a manga and choose **Download** beside a chapter to enqueue it. The **Downloads** view shows status and page progress. Queued or downloading tasks can be paused; paused tasks can resume; failed tasks can retry. Completed manga chapters are saved as CBZ files and added to the library.
 
 Manga download queues are stored under XDG_DATA_HOME/futon/downloads/ or ~/.local/share/futon/downloads/. Interrupted manga chapters restart from their first page; incomplete CBZ files are not published as completed downloads.
+
+The Library screen supports custom categories, category assignment, pin/unpin, category filters, and favorite removal. Category changes and deletions are included in the encrypted phone-vault sync; category deletions are retained locally while sync is disabled and replayed as tombstones on a later sync.
 
 The manga reader includes paged, double-page, and Webtoon layouts, keyboard and tap navigation, LTR/RTL direction, zoom, and palettes. Android-only E-Ink behavior, the complete tap-grid/gesture configuration, and every Android image decoder are not ported.
 
@@ -196,7 +198,7 @@ Outstanding Android parity includes:
 - Full reader parity: E-Ink flash behavior, all image codecs, complete configurable tap grids/gesture mappings, advanced cropping/image filters, and all display/orientation settings.
 - Full Android light-novel parsing/configuration parity and the complete site-specific parser catalog.
 - Complete source configuration/presets, parser update management, automatic browser challenge/cookie hand-off, and all Android extension formats/ecosystems.
-- Broader scrobbling parity (all Android metadata, rating/status/comment controls, and provider-specific management UI).
+- Broader scrobbling parity (complete Android metadata, advanced provider-specific management, ratings/status/comments fields not exposed by every provider, and the full provider management UI).
 - Recommendations, updates feed/map, push notifications, backups/restore, cross-source migration, advanced filters/sorts, app lock/biometrics, widgets, and Android OS-specific integrations.
 - Background operation and synchronization while the desktop app is closed.
 - Complete recovery-kit restore UI and persistent sync-session token integration with Linux Secret Service.

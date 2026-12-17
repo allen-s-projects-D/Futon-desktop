@@ -14,7 +14,7 @@ The desktop app is a separate Kotlin/JVM + Compose Desktop client. Android remai
 | Source authentication | Core flow implemented | Per-source HTTP headers/cookies are shared by manga parsers and novel adapters. Secret Service persistence is used when available. Browser challenge hand-off and all Android source configuration editors remain incomplete. |
 | Extension management | Desktop API implemented | HTTPS repository manifests, catalog refresh, archive checksum checks, signed JVM JAR inspect/download/install/trust/uninstall, and extension-provided sources. Android APK/DEX Mihon/Tachiyomi extensions cannot run through this API. Extensions are not sandboxed. |
 | Tracking/scrobbling | Core provider flows implemented | AniList, MyAnimeList, Kitsu and Shikimori connection, search/link, chapter progress, status changes, score updates and comment/notes editing. Some provider-specific management and metadata parity remains. |
-| Linux packaging | CI pipeline configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are configured for x86-64 and ARM64 using Ubuntu 24.04 runners. Each architecture still needs a successful workflow run and smoke test. 32-bit and musl/Alpine are not targets. |
+| Local library | Core category and favorite management implemented | Custom categories, rename/delete, per-manga assignment, pin/unpin, category filters, favorite removal, and persistent deletion IDs. Offline category deletions are replayed as phone-vault tombstones on the next sync. |\n| Linux packaging | CI matrix configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are configured for x86-64 and ARM64 using Ubuntu 24.04 runners. Each architecture still needs a successful workflow run and target-distro smoke test. 32-bit and musl/Alpine are not targets. |
 
 ## Manga and novel downloads
 
@@ -34,7 +34,7 @@ Desktop extension repositories use an HTTPS schema-versioned catalogue. Manifest
 
 ## Tracking/scrobbling
 
-The desktop has account connection and token handling for AniList, MyAnimeList, Kitsu and Shikimori. OAuth providers use user-created client credentials. Users link a local library manga to a provider catalogue; progress is submitted at chapter completion. Provider metadata editing, rating/comment/status operations and other Android workflows remain incomplete.
+The desktop has account connection and token handling for AniList, MyAnimeList, Kitsu and Shikimori. OAuth providers use user-created client credentials. Users link a local library manga to a provider catalogue; progress is submitted at chapter completion. Linked entries can also update reading status, a normalized 0–10 score, and comment/notes fields where supported by the provider. Advanced metadata and management flows remain incomplete.
 
 ## Encrypted phone synchronization
 
@@ -42,7 +42,7 @@ The desktop implements the Android account's zero-knowledge format:
 
 - Argon2id derivation, HKDF-SHA256 key separation, AES-256-GCM envelopes and Zstandard-compressed full-vault snapshots.
 - Snapshot download/decrypt/merge/upload with ETag/If-Match preconditions and conflict choices.
-- Granular synchronization for history, categories, favorites, bookmarks and deletion tombstones.
+- Granular synchronization for history, categories, favorites, bookmarks and deletion tombstones. Category definitions, assignments, pin state and offline category-deletion tombstones are retained in the desktop library and reconciled through sync.
 - Cache encryption with the vault key and atomic owner-restricted writes.
 
 Important limitations:
@@ -63,14 +63,14 @@ The CI matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 17 and builds:
 - An architecture-matched AppImage.
 - An architecture-matched Flatpak bundle using the Freedesktop 26.08 runtime.
 
-These portable formats reduce package-manager and distribution-specific dependency friction; they do not remove host kernel, graphics, GPU, filesystem or architecture dependencies. The Flatpak manifest requests home-directory access for local file import/data and Secret Service D-Bus access. ARM64 is included in the packaging matrix but remains unverified until its workflow completes. 32-bit and musl/Alpine are not currently included. Each artifact still needs real installation/smoke tests on a user's target distribution before that distribution can be called supported.
+These portable formats reduce package-manager and distribution-specific dependency friction; they do not remove host kernel, graphics, GPU, filesystem or architecture dependencies. The Flatpak manifest requests home-directory access for local file import/data and Secret Service D-Bus access. ARM64 is included in the packaging matrix; CI completion verifies the build on the ARM64 runner, but target-distribution installation and smoke tests are still required. 32-bit and musl/Alpine are not currently included. Each artifact still needs real installation/smoke tests on a user's target distribution before that distribution can be called supported.
 
 ## Remaining Android-only parity work
 
 - Advanced Android download policies, schedule/queue priority, smart next chapter, notifications and cross-device download state.
 - E-Ink, all Android image codecs, complete tap-grid/gesture settings, cropping, orientation and other reader controls.
 - Full source configuration/presets, parser update management, browser challenge automation and all Android extension ecosystems.
-- Tracking provider status/rating/comment controls and complete provider metadata UI.
+- Advanced tracking provider management and complete provider metadata UI; status/score/comment editing is now supported for linked entries, subject to each provider's API capabilities.
 - Recommendations, updates feed/map, push notifications, backups/restore, cross-source migration, advanced filters/sorts, app lock/biometrics, widgets and Android OS integration.
 - Background sync and tasks while the desktop app is closed.
 - Full recovery-kit restore screen and persistent session restoration through Linux Secret Service when available.
