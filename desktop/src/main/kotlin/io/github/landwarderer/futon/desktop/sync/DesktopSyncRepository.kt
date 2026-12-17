@@ -1090,7 +1090,12 @@ class DesktopSyncRepository(
         // A 412 after granular upload must not resurrect a deleted record during snapshot merge.
         val remainingTombstones = pendingTombstones.toMutableMap()
         for (batch in chunkGranularUpserts(outgoing)) {
-            api.postItems(serverUrl, accessToken, DesktopPostItemsRequest(batch))
+            val response = api.postItems(serverUrl, accessToken, DesktopPostItemsRequest(batch))
+            val acknowledged = response.synced.mapTo(HashSet()) { it.id }
+            val missing = batch.asSequence().map { it.id }.filterNot(acknowledged::contains).toList()
+            check(missing.isEmpty()) {
+                "The sync server did not acknowledge ${missing.size} record(s); the local push cursor was not advanced."
+            }
         }
 
         return GranularResult(
