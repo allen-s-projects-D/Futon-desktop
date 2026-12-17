@@ -390,4 +390,55 @@ class DesktopGranularVaultAdapterTest {
     private fun JsonObject.string(key: String) = this[key]?.jsonPrimitive?.contentOrNull
     private fun JsonObject.number(key: String) = this[key]?.jsonPrimitive?.contentOrNull?.toLong()
     private fun kotlinx.serialization.json.JsonElement?.asObject(): JsonObject? = this as? JsonObject
+    @Test
+    fun snapshotMergePreservesNewerPinAndCategoryMetadataChanges() {
+        val remoteCategory = buildJsonObject {
+            put("category_id", 1)
+            put("sync_id", "category-a")
+            put("title", "Reading")
+            put("created_at", 10L)
+            put("updated_at", 10L)
+        }
+        val remoteFavourite = buildJsonObject {
+            put("manga_id", 42L)
+            put("category_id", 1L)
+            put("category_sync_id", "category-a")
+            put("pinned", false)
+            put("created_at", 20L)
+            put("updated_at", 100L)
+        }
+        val localCategory = remoteCategory.toMutableMap().also {
+            it["title"] = kotlinx.serialization.json.JsonPrimitive("Finished")
+            it["updated_at"] = kotlinx.serialization.json.JsonPrimitive(220L)
+        }
+        val localFavourite = remoteFavourite.toMutableMap().also {
+            it["pinned"] = kotlinx.serialization.json.JsonPrimitive(true)
+            it["updated_at"] = kotlinx.serialization.json.JsonPrimitive(230L)
+        }
+
+        val remote = JsonObject(baseSnapshot().toMutableMap() + mapOf(
+            "categories" to JsonArray(listOf(remoteCategory)),
+            "favourites" to JsonArray(listOf(remoteFavourite)),
+        ))
+        val local = JsonObject(baseSnapshot().toMutableMap() + mapOf(
+            "categories" to JsonArray(listOf(JsonObject(localCategory))),
+            "favourites" to JsonArray(listOf(JsonObject(localFavourite))),
+        ))
+
+        val merged = DesktopGranularVaultAdapter.mergeSnapshots(
+            remote = remote,
+            local = local,
+            localChangesSinceTimestamp = 150L,
+        )
+
+        assertEquals("Finished", merged["categories"]!!.jsonArray.jsonObjectAt(0).string("title"))
+        assertTrue(merged["favourites"]!!.jsonArray.jsonObjectAt(0).boolean("pinned"))
+        assertEquals(230L, merged["favourites"]!!.jsonArray.jsonObjectAt(0).number("updated_at"))
+    }
+
+
+private fun JsonObject.boolean(key: String): Boolean =
+    this[key]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+
+
 }

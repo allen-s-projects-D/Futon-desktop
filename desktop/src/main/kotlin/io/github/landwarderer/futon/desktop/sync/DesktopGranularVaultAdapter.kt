@@ -66,7 +66,11 @@ internal object DesktopGranularVaultAdapter {
             "updated_at",
             fallbackTimestampKey = "created_at",
         )
-        val localFavourites = local["favourites"].asArray().changedSince(localChangesSinceTimestamp, "created_at")
+        val localFavourites = local["favourites"].asArray().changedSince(
+            localChangesSinceTimestamp,
+            "updated_at",
+            fallbackTimestampKey = "created_at",
+        )
         val localBookmarks = local["bookmarks"].asArray().changedBookmarksSince(localChangesSinceTimestamp)
 
         merged["history"] = mergeArray(
