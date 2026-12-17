@@ -374,6 +374,8 @@ class DesktopSyncApi {
         return normalized.toHttpUrl().newBuilder().addPathSegments(endpoint).build()
     }
 
+    fun normalizeBaseUrl(raw: String): String = normalizeHttpsUrl(raw)
+
     private fun normalizeHttpsUrl(raw: String): String {
         val trimmed = raw.trim().trimEnd('/')
         require(trimmed.isNotBlank()) { "Enter a sync server address." }
