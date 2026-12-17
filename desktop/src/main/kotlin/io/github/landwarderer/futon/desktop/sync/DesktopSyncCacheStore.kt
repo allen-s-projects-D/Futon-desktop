@@ -34,6 +34,8 @@ data class DesktopSyncCache(
     @SerialName("items_since_timestamp") val itemsSinceTimestamp: Long = 0L,
     @SerialName("last_local_push_timestamp") val lastLocalPushTimestamp: Long = 0L,
     @SerialName("last_sync_timestamp") val lastSyncTimestamp: Long = 0L,
+    @SerialName("local_changes_pending") val localChangesPending: Boolean = false,
+    @SerialName("auto_sync_enabled") val autoSyncEnabled: Boolean = false,
     @SerialName("known_bookmark_ids") val knownBookmarkIds: Set<String> = emptySet(),
     val tombstones: List<DesktopSyncTombstone> = emptyList(),
     @SerialName("decrypt_failures") val decryptFailures: Map<String, Int> = emptyMap(),
