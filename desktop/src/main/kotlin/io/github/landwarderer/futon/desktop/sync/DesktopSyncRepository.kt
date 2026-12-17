@@ -504,21 +504,32 @@ class DesktopSyncRepository(
      */
     fun mergeLocalLibrary(items: List<io.github.landwarderer.futon.desktop.data.DesktopLibraryItem>) {
         var current = snapshot ?: return
+        val pushAll = lastLocalPushTimestamp <= 0L
         val now = System.currentTimeMillis()
         val categories = current["categories"].asArray().orEmpty().toMutableList()
-        val category = categories.firstOrNull {
-            (it as? JsonObject)?.stringValue("sync_id") == DEFAULT_CATEGORY_SYNC_ID
-        } as? JsonObject ?: buildJsonObject {
-            put("category_id", 1)
-            put("created_at", now)
-            put("sort_key", 0)
-            put("title", "Desktop")
-            put("order", "NEWEST")
-            put("track", true)
-            put("show_in_lib", true)
-            put("updated_at", now)
-            put("sync_id", DEFAULT_CATEGORY_SYNC_ID)
-        }.also { categories += it }
+        val shouldImportFavorite = items.any { item ->
+            item.isFavorite &&
+                (pushAll || item.addedAt >= lastLocalPushTimestamp) &&
+                item.sourceName != null &&
+                item.url != null
+        }
+        val category = if (shouldImportFavorite) {
+            categories.firstOrNull {
+                (it as? JsonObject)?.stringValue("sync_id") == DEFAULT_CATEGORY_SYNC_ID
+            } as? JsonObject ?: buildJsonObject {
+                put("category_id", 1)
+                put("created_at", now)
+                put("sort_key", 0)
+                put("title", "Desktop")
+                put("order", "NEWEST")
+                put("track", true)
+                put("show_in_lib", true)
+                put("updated_at", now)
+                put("sync_id", DEFAULT_CATEGORY_SYNC_ID)
+            }.also { categories += it }
+        } else {
+            null
+        }
         val favourites = current["favourites"].asArray().orEmpty().toMutableList()
         val history = current["history"].asArray().orEmpty().toMutableList()
         for (item in items) {
@@ -526,10 +537,11 @@ class DesktopSyncRepository(
             val url = item.url ?: continue
             val publicUrl = item.publicUrl ?: url
             val manga = localMangaBackup(item)
-            if (item.isFavorite) {
+            if (item.isFavorite && (pushAll || item.addedAt >= lastLocalPushTimestamp)) {
+                val activeCategory = category ?: continue
                 val favourite = buildJsonObject {
                     put("manga_id", remoteId(item.id))
-                    put("category_id", category.longValue("category_id") ?: 1L)
+                    put("category_id", activeCategory.longValue("category_id") ?: 1L)
                     put("sort_key", 0)
                     put("pinned", false)
                     put("created_at", item.addedAt)
@@ -545,7 +557,10 @@ class DesktopSyncRepository(
                     favourites[index] = favourite
                 }
             }
-            if (item.lastReadAt > 0L) {
+            if (
+                item.lastReadAt > 0L &&
+                (pushAll || item.lastReadAt >= lastLocalPushTimestamp)
+            ) {
                 val read = buildJsonObject {
                     put("manga_id", remoteId(item.id))
                     put("created_at", item.addedAt)
