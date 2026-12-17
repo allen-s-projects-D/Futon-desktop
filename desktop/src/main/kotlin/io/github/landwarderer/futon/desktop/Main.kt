@@ -149,7 +149,8 @@ private enum class Destination(val label: String) {
     Home("Home"),
     Explore("Discover"),
     Novels("Light novels"),
-    Sources("Sources & extensions"),
+    Sources("Source authentication"),
+    Extensions("Extensions"),
     Library("Library"),
     Downloads("Downloads"),
     History("History"),
@@ -177,9 +178,14 @@ private fun FutonDesktopApp() {
     val libraryStore = remember { DesktopLibraryStore() }
     val syncRepository = remember { DesktopSyncRepository() }
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
+    val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
+    val installedExtensions by extensionManager.state.collectAsState()
     val downloadQueue by downloadManager.state.collectAsState()
-    DisposableEffect(downloadManager) {
-        onDispose { downloadManager.close() }
+    DisposableEffect(downloadManager, extensionManager) {
+        onDispose {
+            downloadManager.close()
+            extensionManager.close()
+        }
     }
     val scope = rememberCoroutineScope()
     val syncState by syncRepository.state.collectAsState()
@@ -701,6 +707,10 @@ private fun FutonDesktopApp() {
                         testing = sourceTestRunning,
                         testMessage = sourceTestMessage,
                     )
+                    Destination.Extensions -> ExtensionManagementScreen(
+                        manager = extensionManager,
+                        installed = installedExtensions,
+                    )
                     Destination.Settings -> SettingsScreen(
                         sourceCount = sources.size,
                         libraryPath = libraryPathDescription(),
@@ -797,6 +807,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
             Destination.Explore,
             Destination.Novels,
             Destination.Sources,
+            Destination.Extensions,
             Destination.Library,
             Destination.Downloads,
             Destination.History,
@@ -2209,3 +2220,251 @@ private fun SourceAuthenticationScreen(
         }
     }
 }
+
+
+@Composable
+private fun ExtensionManagementScreen(
+    manager: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager,
+    installed: List<io.github.landwarderer.futon.desktop.extensions.DesktopInstalledExtension>,
+) {
+    val scope = rememberCoroutineScope()
+    val sources = remember(installed) { manager.sources() }
+    var candidate by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selectedSourceId by remember(sources) { mutableStateOf(sources.firstOrNull()?.id.orEmpty()) }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopManga>>(emptyList()) }
+    var chapters by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopChapter>>(emptyList()) }
+    var selectedManga by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.FutonDesktopManga?>(null) }
+    var readingTitle by remember { mutableStateOf<String?>(null) }
+    var readingContent by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    val selectedSource = sources.firstOrNull { it.id == selectedSourceId }
+
+    fun chooseExtension() {
+        val dialog = FileDialog(null as java.awt.Frame?, "Install signed Futon Desktop extension", FileDialog.LOAD)
+        dialog.isVisible = true
+        val file = dialog.file ?: return
+        val directory = dialog.directory ?: return
+        error = null
+        candidate = runCatching { manager.inspect(Path.of(directory, file)) }.getOrElse {
+            error = it.message ?: "The selected extension is invalid."
+            null
+        }
+    }
+
+    Column(Modifier.fillMaxSize().widthIn(max = 1000.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Desktop extensions", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Install publisher-signed JVM .jar extensions built for Futon Desktop API " +
+                io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager.SUPPORTED_API_VERSION +
+                ". Android APK/DEX extensions are not executable on a regular Linux JVM.",
+            color = Muted,
+            fontSize = 12.sp,
+        )
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Extension trust", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Extensions execute with the same permissions as Futon and can access files and network resources " +
+                        "available to your user account. There is no Java in-process sandbox. Install only code from " +
+                        "publishers you trust and verify the displayed SHA-256 signing fingerprint.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(installed.size.toString() + " installed", modifier = Modifier.weight(1f), color = Muted)
+                    Button(onClick = ::chooseExtension) { Text("Install signed JAR") }
+                    OutlinedButton(onClick = { manager.reload() }) { Text("Reload") }
+                }
+            }
+        }
+        error?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 12.sp) }
+        if (installed.isEmpty()) EmptyState("No desktop extensions are installed.")
+        else {
+            LazyColumn(Modifier.heightIn(max = 270.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(installed, key = { it.id }) { extension ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(extension.name, fontWeight = FontWeight.SemiBold)
+                                    Text(extension.id + " • " + extension.version, color = Muted, fontSize = 11.sp)
+                                }
+                                OutlinedButton(onClick = {
+                                    runCatching { manager.uninstall(extension.id) }
+                                        .onFailure { error = it.message ?: "Unable to remove this extension." }
+                                }) { Text("Remove") }
+                            }
+                            Text("Publisher SHA-256: " + extension.signerSha256, color = Muted, fontSize = 10.sp)
+                            Text("Sources: " + extension.sourceCount, color = Muted, fontSize = 11.sp)
+                            extension.error?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 11.sp) }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = PanelRaised)
+        Text("Extension-provided sources", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        if (sources.isEmpty()) {
+            EmptyState("Installed extensions have not registered any desktop sources yet.")
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    OutlinedButton(onClick = { menuExpanded = true }) {
+                        Text(selectedSource?.name ?: "Choose source")
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        sources.forEach { source ->
+                            DropdownMenuItem(
+                                text = { Text(source.name) },
+                                onClick = {
+                                    selectedSourceId = source.id
+                                    results = emptyList()
+                                    selectedManga = null
+                                    chapters = emptyList()
+                                    readingContent = null
+                                    menuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Search extension source") },
+                    singleLine = true,
+                )
+                Button(
+                    onClick = {
+                        val source = selectedSource ?: return@Button
+                        scope.launch {
+                            loading = true
+                            error = null
+                            try {
+                                results = source.search(query)
+                                selectedManga = null
+                                chapters = emptyList()
+                                readingContent = null
+                            } catch (failure: CancellationException) {
+                                throw failure
+                            } catch (failure: Throwable) {
+                                error = failure.message ?: "Extension search failed."
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    enabled = !loading && selectedSource != null,
+                ) { Text("Search") }
+            }
+            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (readingContent != null) {
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(readingTitle.orEmpty(), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    TextButton(onClick = { readingContent = null }) { Text("Close reader") }
+                                }
+                                SelectionContainer { Text(readingContent.orEmpty(), fontSize = 15.sp, lineHeight = 24.sp) }
+                            }
+                        }
+                    }
+                } else if (selectedManga != null) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(selectedManga!!.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = { selectedManga = null; chapters = emptyList() }) { Text("Back") }
+                        }
+                    }
+                    items(chapters, key = { it.id }) { chapter ->
+                        OutlinedButton(
+                            onClick = {
+                                val source = selectedSource ?: return@OutlinedButton
+                                scope.launch {
+                                    loading = true
+                                    error = null
+                                    try {
+                                        readingTitle = chapter.title
+                                        readingContent = source.read(chapter)
+                                    } catch (failure: CancellationException) {
+                                        throw failure
+                                    } catch (failure: Throwable) {
+                                        error = failure.message ?: "Extension reader failed."
+                                    } finally {
+                                        loading = false
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                        ) { Text(chapter.title) }
+                    }
+                } else {
+                    items(results, key = { it.id }) { manga ->
+                        Card(Modifier.fillMaxWidth().clickable {
+                            val source = selectedSource ?: return@clickable
+                            scope.launch {
+                                loading = true
+                                error = null
+                                try {
+                                    selectedManga = manga
+                                    chapters = source.chapters(manga)
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (failure: Throwable) {
+                                    selectedManga = null
+                                    error = failure.message ?: "Extension chapter lookup failed."
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        }) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(manga.title, fontWeight = FontWeight.Medium)
+                                Text(manga.url, color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    candidate?.let { inspected ->
+        AlertDialog(
+            onDismissRequest = { candidate = null },
+            title = { Text("Trust and install " + inspected.name + "?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Version " + inspected.version + " • API " + inspected.apiVersion)
+                    Text("Publisher signing fingerprint (SHA-256):")
+                    SelectionContainer {
+                        Text(inspected.signerSha256, color = Gold)
+                    }
+                    Text(
+                        "This publisher's code will run with Futon's user-level permissions. Continue only when " +
+                            "you have independently verified this fingerprint and trust the extension.",
+                        color = Muted,
+                        fontSize = 12.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    runCatching { manager.install(inspected, inspected.signerSha256) }
+                        .onFailure { error = it.message ?: "Extension installation failed." }
+                    candidate = null
+                }) { Text("Trust publisher and install") }
+            },
+            dismissButton = {
+                TextButton(onClick = { candidate = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
