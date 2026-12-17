@@ -30,7 +30,7 @@ class DesktopDownloadQueueStoreTest {
         val restored = store.load()
         assertEquals(1, restored.size)
         assertEquals(DesktopDownloadStatus.QUEUED, restored.single().status)
-        assertEquals(3, restored.single().downloadedPages)
+        assertEquals(0, restored.single().downloadedPages)
         assertEquals(12, restored.single().totalPages)
     }
 

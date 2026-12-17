@@ -76,8 +76,11 @@ internal class DesktopDownloadQueueStore(dataDirectory: Path) {
             throw IOException("The Futon download queue is invalid. It was not overwritten.", error)
         }
         return saved.map { item ->
-            if (item.status == DesktopDownloadStatus.DOWNLOADING) item.copy(status = DesktopDownloadStatus.QUEUED)
-            else item
+            if (item.status == DesktopDownloadStatus.DOWNLOADING) {
+                item.copy(status = DesktopDownloadStatus.QUEUED, downloadedPages = 0, error = null)
+            } else {
+                item
+            }
         }
     }
 

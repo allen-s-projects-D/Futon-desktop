@@ -793,6 +793,12 @@ private fun FutonDesktopApp() {
                                     busyMessage = "Added chapter to the offline download queue."
                                     destination = Destination.Downloads
                                 },
+                                onDownloadAll = {
+                                    val chapters = manga.chapters.orEmpty()
+                                    chapters.forEach { chapter -> downloadManager.enqueue(manga, chapter) }
+                                    busyMessage = "Added " + chapters.size + " chapters to the offline download queue."
+                                    destination = Destination.Downloads
+                                },
                             )
                         }
                     }
@@ -1047,6 +1053,7 @@ private fun DetailsScreen(
     onFavorite: () -> Unit,
     onRead: (MangaChapter) -> Unit,
     onDownload: (MangaChapter) -> Unit,
+    onDownloadAll: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -1063,7 +1070,13 @@ private fun DetailsScreen(
             }
         }
         HorizontalDivider(color = PanelRaised)
-        Text("Chapters", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Chapters", modifier = Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            val chapterCount = manga.chapters.orEmpty().size
+            OutlinedButton(onClick = onDownloadAll, enabled = chapterCount > 0) {
+                Text("Download all ($chapterCount)")
+            }
+        }
         val chapters = manga.chapters.orEmpty()
         if (chapters.isEmpty()) EmptyState("No chapters were returned by this source.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2954,7 +2967,7 @@ private fun TrackingScreen(
                                         busy = true; failure = null; message = null
                                         try {
                                             val connected = manager.completeOAuth(selectedService, callbackUrl)
-                                            message = "Connected as " + connected.name + ". " + manager.connectionMessage()
+                                            message = "Connected as " + connected.name + ". " + manager.connectionMessage(selectedService)
                                             callbackUrl = ""
                                             authUrl = null
                                         } catch (error: CancellationException) {
@@ -2984,7 +2997,7 @@ private fun TrackingScreen(
                             results = emptyList()
                         }) { Text("Disconnect") }
                     }
-                    Text(manager.connectionMessage(), color = Muted, fontSize = 11.sp)
+                    Text(manager.connectionMessage(selectedService), color = Muted, fontSize = 11.sp)
                 }
                 message?.let { Text(it, color = Gold, fontSize = 12.sp) }
                 failure?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 12.sp) }
