@@ -99,6 +99,7 @@ jobs:
             --user \
             --force-clean \
             --disable-rofiles-fuse \
+            --default-branch=stable \
             --repo=desktop/build/flatpak/repo \
             desktop/build/flatpak/build \
             desktop/flatpak/io.github.landwarderer.futon.yml
