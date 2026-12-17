@@ -90,6 +90,8 @@ chmod +x futon-linux-x86_64.AppImage
 ./futon-linux-x86_64.AppImage
 ~~~
 
+On ARM64, use `futon-linux-aarch64.AppImage` in the same commands.
+
 On systems without compatible FUSE support, try:
 
 ~~~bash
@@ -102,11 +104,11 @@ Download `futon-linux-x86_64.flatpak` for x86-64 or `futon-linux-aarch64.flatpak
 
 ~~~bash
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./futon-linux-x86_64.flatpak # use futon-linux-aarch64.flatpak on ARM64
+flatpak install --user ./futon-linux-x86_64.flatpak
 flatpak run io.github.landwarderer.futon
 ~~~
 
-Remove it with:
+On ARM64, install `futon-linux-aarch64.flatpak` instead. Remove it with:
 
 ~~~bash
 flatpak uninstall --user io.github.landwarderer.futon

@@ -73,6 +73,6 @@ These portable formats reduce package-manager and distribution-specific dependen
 - Advanced tracking provider management and complete provider metadata UI; status/score/comment editing is now supported for linked entries, subject to each provider's API capabilities.
 - Recommendations, updates feed/map, push notifications, backups/restore, cross-source migration, advanced filters/sorts, app lock/biometrics, widgets and Android OS integration.
 - Background sync and tasks while the desktop app is closed.
-- Full recovery-kit restore screen and persistent session restoration through Linux Secret Service when available.
+- Full recovery-kit restore screen.
 
 See README.md for the user installation and usage guide.
