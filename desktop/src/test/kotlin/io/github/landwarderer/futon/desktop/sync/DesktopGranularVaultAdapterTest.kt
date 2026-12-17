@@ -100,7 +100,7 @@ class DesktopGranularVaultAdapterTest {
         assertEquals("Phone favorites", snapshot["categories"]!!.jsonArray.jsonObjectAt(0).string("title"))
         assertEquals(42L, snapshot["history"]!!.jsonArray.jsonObjectAt(0).number("manga_id"))
         assertEquals("phone-category", snapshot["favourites"]!!.jsonArray.jsonObjectAt(0).string("category_sync_id"))
-        assertEquals(9001L, snapshot["bookmarks"]!!.jsonArray.jsonObjectAt(0)["bookmarks"]!!.jsonObjectAt(0).number("page_id"))
+        assertEquals(9001L, snapshot["bookmarks"]!!.jsonArray.jsonObjectAt(0)["bookmarks"]!!.jsonArray.jsonObjectAt(0).number("page_id"))
     }
 
     @Test
