@@ -190,7 +190,8 @@ private fun FutonDesktopApp() {
     val novelService = remember { DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions) }
     val libraryStore = remember { DesktopLibraryStore() }
     val readerSettingsStore = remember { DesktopReaderSettingsStore() }
-    val savedReaderSettings = remember { readerSettingsStore.load() }
+    val readerSettingsLoad = remember { runCatching { readerSettingsStore.load() } }
+    val savedReaderSettings = readerSettingsLoad.getOrDefault(DesktopReaderSettings())
     val novelDownloadManager = remember { DesktopNovelDownloadManager(novelService, libraryStore) }
     val novelDownloadTasks by novelDownloadManager.state.collectAsState()
     val speechService = remember { io.github.landwarderer.futon.desktop.reader.DesktopSpeechService() }
@@ -247,6 +248,9 @@ private fun FutonDesktopApp() {
     var searchLoading by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var readerSettingsLoadError by remember {
+        mutableStateOf(readerSettingsLoad.exceptionOrNull()?.message)
+    }
     var sourceTestRunning by remember { mutableStateOf(false) }
     var sourceTestMessage by remember { mutableStateOf<String?>(null) }
     var pendingOfflineNovel by remember { mutableStateOf<DesktopNovelDownloadItem?>(null) }
@@ -258,7 +262,8 @@ private fun FutonDesktopApp() {
         }
     }
 
-    LaunchedEffect(readerDisplayMode, readerRightToLeft, readerPalette) {
+    LaunchedEffect(readerDisplayMode, readerRightToLeft, readerPalette, readerSettingsLoadError) {
+        if (readerSettingsLoadError != null) return@LaunchedEffect
         readerSettingsStore.save(
             DesktopReaderSettings(
                 displayMode = readerDisplayMode.name,
@@ -811,6 +816,18 @@ private fun FutonDesktopApp() {
                         sourceCount = sources.size,
                         libraryPath = libraryPathDescription(),
                         syncEnabled = syncState.enabled,
+                        readerSettingsError = readerSettingsLoadError,
+                        onResetReaderSettings = {
+                            runCatching {
+                                readerSettingsStore.save(DesktopReaderSettings())
+                                readerDisplayMode = ReaderDisplayMode.PAGED
+                                readerRightToLeft = false
+                                readerPalette = ReaderPalette.DARK
+                                readerSettingsLoadError = null
+                            }.onFailure {
+                                readerSettingsLoadError = it.message ?: "Unable to reset reader preferences."
+                            }
+                        },
                     )
                     Destination.Details -> {
                         val manga = selectedManga
@@ -2299,7 +2316,13 @@ private fun SyncScreen(
 }
 
 @Composable
-private fun SettingsScreen(sourceCount: Int, libraryPath: String, syncEnabled: Boolean) {
+private fun SettingsScreen(
+    sourceCount: Int,
+    libraryPath: String,
+    syncEnabled: Boolean,
+    readerSettingsError: String?,
+    onResetReaderSettings: () -> Unit,
+) {
     Column(Modifier.fillMaxSize().widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2307,6 +2330,20 @@ private fun SettingsScreen(sourceCount: Int, libraryPath: String, syncEnabled: B
                 Text("Futon desktop 10.0.0")
                 Text("Parser sources available: " + sourceCount, color = Muted, fontSize = 12.sp)
                 Text("Local library data: " + libraryPath, color = Muted, fontSize = 12.sp)
+            }
+        }
+        if (readerSettingsError != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Reader preferences could not be loaded", color = Color(0xFFFFB4A9), fontWeight = FontWeight.SemiBold)
+                    Text(readerSettingsError, color = Muted, fontSize = 12.sp)
+                    Text(
+                        "Futon has started with default reader settings and has not overwritten the damaged file.",
+                        color = Muted,
+                        fontSize = 12.sp,
+                    )
+                    Button(onClick = onResetReaderSettings) { Text("Reset reader preferences") }
+                }
             }
         }
         Card(Modifier.fillMaxWidth()) {
