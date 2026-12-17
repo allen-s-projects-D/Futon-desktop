@@ -1000,8 +1000,9 @@ private fun SyncScreen(
                     Switch(checked = state.enabled, onCheckedChange = onToggleEnabled)
                 }
                 Text(
-                    "When enabled, the desktop and phone exchange the same encrypted vault. " +
-                        "The server receives encrypted snapshots only. Your master password is not saved; " +
+                    "When enabled, desktop and phone synchronize reading history, favorites, and categories " +
+                        "through Futon's encrypted per-record sync API. Phone-only bookmarks, source settings, " +
+                        "and tracking data are left untouched. Your master password is not saved; " +
                         "the unlocked vault key and session token remain in memory until sign-out or app exit.",
                     color = Muted,
                     fontSize = 13.sp,
@@ -1079,8 +1080,8 @@ private fun SyncScreen(
         if (state.message != null) Text(state.message, color = Gold, fontSize = 12.sp)
         if (state.error != null) Text(state.error, color = Color(0xFFFFB4A9), fontSize = 12.sp)
         Text(
-            "For two-way changes, run Sync on both devices after reading or editing your library. " +
-                "Desktop snapshot uploads use version checks and preserve phone-only vault sections.",
+            "Run Sync on both devices after reading or editing your library. " +
+                "Bookmarks, source preferences, downloads, and tracking integrations remain managed by the Android app.",
             color = Muted,
             fontSize = 12.sp,
         )
