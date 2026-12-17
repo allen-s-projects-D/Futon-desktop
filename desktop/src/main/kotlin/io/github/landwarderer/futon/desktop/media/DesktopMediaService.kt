@@ -142,7 +142,7 @@ object DesktopMediaService {
     }
 
     private fun normalizeZipPath(path: String): String {
-        val segments = path.replace('\\\\', '/').split('/')
+        val segments = path.replace('\\', '/').split('/')
         val normalized = ArrayDeque<String>()
         for (segment in segments) {
             when (segment) {
