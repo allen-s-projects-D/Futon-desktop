@@ -1,0 +1,632 @@
+package io.github.landwarderer.futon.desktop.tracking
+
+import io.github.landwarderer.futon.desktop.security.DesktopSecretStore
+import io.github.landwarderer.futon.desktop.security.LinuxSecretService
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermission
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+
+enum class DesktopTrackingService(val label: String, val supportsOAuth: Boolean) {
+    ANILIST("AniList", true),
+    MYANIMELIST("MyAnimeList", true),
+    KITSU("Kitsu", false),
+    SHIKIMORI("Shikimori", true),
+}
+
+@Serializable
+data class DesktopTrackingUser(
+    val id: String,
+    val name: String,
+    val avatarUrl: String? = null,
+)
+
+data class DesktopTrackingManga(
+    val id: String,
+    val title: String,
+    val url: String,
+    val coverUrl: String? = null,
+)
+
+@Serializable
+private data class DesktopTrackingCredentials(
+    val clientId: String = "",
+    val clientSecret: String = "",
+    val redirectUri: String = "",
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val user: DesktopTrackingUser? = null,
+)
+
+@Serializable
+private data class DesktopTrackingLink(
+    val sourceKey: String,
+    val service: DesktopTrackingService,
+    val externalMangaId: String,
+    val entryId: String,
+    val title: String,
+)
+
+private data class PendingOAuth(
+    val service: DesktopTrackingService,
+    val clientId: String,
+    val clientSecret: String,
+    val redirectUri: String,
+    val state: String,
+    val codeVerifier: String?,
+)
+
+/**
+ * Desktop implementations of Futon's AniList, MyAnimeList, Kitsu, and Shikimori tracking APIs.
+ * Access tokens and client secrets are stored only in Linux Secret Service. Local link metadata
+ * contains IDs/title labels, not credentials.
+ */
+class DesktopScrobblingManager(
+    private val httpClient: OkHttpClient = OkHttpClient(),
+    private val secretStore: DesktopSecretStore = LinuxSecretService(),
+    private val dataDirectory: Path = defaultDataDirectory(),
+) {
+    private val credentials = ConcurrentHashMap<DesktopTrackingService, DesktopTrackingCredentials>()
+    private val pendingOAuth = ConcurrentHashMap<DesktopTrackingService, PendingOAuth>()
+    private val linksFile = dataDirectory.resolve("tracking-links.json")
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val links = mutableListOf<DesktopTrackingLink>()
+    private val mutableState = MutableStateFlow<Map<DesktopTrackingService, DesktopTrackingUser?>>(emptyMap())
+
+    val state: StateFlow<Map<DesktopTrackingService, DesktopTrackingUser?>> = mutableState
+
+    init {
+        DesktopTrackingService.entries.forEach { service ->
+            secretStore.get(secretKey(service))?.let { raw ->
+                runCatching { json.decodeFromString<DesktopTrackingCredentials>(raw) }
+                    .onSuccess { credentials[service] = it }
+            }
+        }
+        mutableState.value = DesktopTrackingService.entries.associateWith { credentials[it]?.user }
+        loadLinks()
+    }
+
+    fun isConnected(service: DesktopTrackingService): Boolean =
+        !credentials[service]?.accessToken.isNullOrBlank()
+
+    fun usesKeyring(): Boolean = secretStore.isAvailable()
+
+    fun createAuthorizationUrl(
+        service: DesktopTrackingService,
+        clientId: String,
+        clientSecret: String,
+        redirectUri: String,
+    ): String {
+        require(service.supportsOAuth) { "Kitsu uses its account login flow instead of this OAuth flow." }
+        require(clientId.isNotBlank()) { "Enter the provider OAuth client ID." }
+        require(redirectUri.startsWith("http://") || redirectUri.startsWith("https://") || redirectUri.startsWith("futon://")) {
+            "Redirect URI must use HTTP(S) or the Futon application scheme."
+        }
+        val state = randomToken(24)
+        val verifier = if (service == DesktopTrackingService.MYANIMELIST) randomToken(48) else null
+        pendingOAuth[service] = PendingOAuth(service, clientId, clientSecret, redirectUri, state, verifier)
+        val params = linkedMapOf(
+            "client_id" to clientId,
+            "redirect_uri" to redirectUri,
+            "response_type" to "code",
+            "state" to state,
+        )
+        return when (service) {
+            DesktopTrackingService.ANILIST -> {
+                "https://anilist.co/api/v2/oauth/authorize?" + encodeParams(params)
+            }
+            DesktopTrackingService.MYANIMELIST -> {
+                params["code_challenge"] = verifier.orEmpty()
+                params["code_challenge_method"] = "plain"
+                "https://myanimelist.net/v1/oauth2/authorize?" + encodeParams(params)
+            }
+            DesktopTrackingService.SHIKIMORI -> {
+                params["scope"] = ""
+                "https://shikimori.one/oauth/authorize?" + encodeParams(params)
+            }
+            DesktopTrackingService.KITSU -> error("Kitsu does not use this OAuth flow.")
+        }
+    }
+
+    suspend fun completeOAuth(service: DesktopTrackingService, callbackUrl: String): DesktopTrackingUser {
+        val pending = pendingOAuth.remove(service)
+            ?: throw IllegalStateException("Create an authorization URL before completing sign-in.")
+        val params = parseCallback(callbackUrl)
+        params["error"]?.let { throw IllegalStateException("Provider authorization failed: " + it) }
+        require(params["state"] == pending.state) { "OAuth state did not match. Start the sign-in flow again." }
+        val code = params["code"]?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("The callback URL does not contain an authorization code.")
+        val token = when (service) {
+            DesktopTrackingService.ANILIST -> exchangeForm(
+                "https://anilist.co/api/v2/oauth/token",
+                linkedMapOf(
+                    "grant_type" to "authorization_code",
+                    "client_id" to pending.clientId,
+                    "client_secret" to pending.clientSecret,
+                    "redirect_uri" to pending.redirectUri,
+                    "code" to code,
+                ),
+            )
+            DesktopTrackingService.MYANIMELIST -> exchangeForm(
+                "https://myanimelist.net/v1/oauth2/token",
+                linkedMapOf(
+                    "client_id" to pending.clientId,
+                    "grant_type" to "authorization_code",
+                    "code" to code,
+                    "redirect_uri" to pending.redirectUri,
+                    "code_verifier" to pending.codeVerifier.orEmpty(),
+                ),
+            )
+            DesktopTrackingService.SHIKIMORI -> exchangeForm(
+                "https://shikimori.one/oauth/token",
+                linkedMapOf(
+                    "grant_type" to "authorization_code",
+                    "client_id" to pending.clientId,
+                    "client_secret" to pending.clientSecret,
+                    "redirect_uri" to pending.redirectUri,
+                    "code" to code,
+                ),
+            )
+            DesktopTrackingService.KITSU -> error("Kitsu uses its account login flow.")
+        }
+        val access = token["access_token"] ?: throw IOException("Provider token response did not include access_token.")
+        val updated = DesktopTrackingCredentials(
+            clientId = pending.clientId,
+            clientSecret = pending.clientSecret,
+            redirectUri = pending.redirectUri,
+            accessToken = access,
+            refreshToken = token["refresh_token"].orEmpty(),
+        )
+        credentials[service] = updated
+        val user = loadUser(service)
+        saveCredentials(service, updated.copy(user = user))
+        publishState()
+        return user
+    }
+
+    suspend fun connectKitsu(username: String, password: CharArray): DesktopTrackingUser {
+        require(username.isNotBlank() && password.isNotEmpty()) { "Enter your Kitsu username and password." }
+        val body = FormBody.Builder()
+            .add("grant_type", "password")
+            .add("username", username)
+            .add("password", String(password))
+            .build()
+        val token = postForm("https://kitsu.app/api/oauth/token", body)
+        val access = token["access_token"] ?: throw IOException("Kitsu did not return an access token.")
+        val updated = DesktopTrackingCredentials(
+            accessToken = access,
+            refreshToken = token["refresh_token"].orEmpty(),
+        )
+        credentials[DesktopTrackingService.KITSU] = updated
+        val user = loadUser(DesktopTrackingService.KITSU)
+        saveCredentials(DesktopTrackingService.KITSU, updated.copy(user = user))
+        publishState()
+        return user
+    }
+
+    suspend fun search(service: DesktopTrackingService, query: String): List<DesktopTrackingManga> {
+        require(query.isNotBlank()) { "Enter a title to search." }
+        val token = requireToken(service)
+        return when (service) {
+            DesktopTrackingService.ANILIST -> {
+                val payload = buildJsonObject {
+                    put("query", "query (\$search: String!) { Page(page: 1, perPage: 20) { media(type: MANGA, search: \$search) { id title { userPreferred } coverImage { large } siteUrl } } }")
+                    put("variables", buildJsonObject { put("search", query) })
+                }
+                val response = postJson("https://graphql.anilist.co", payload, null)
+                val items = response["data"]!!.jsonObject["Page"]!!.jsonObject["media"]!!.jsonArray
+                items.map { item ->
+                    val value = item.jsonObject
+                    DesktopTrackingManga(
+                        id = value["id"]!!.jsonPrimitive.content,
+                        title = value["title"]!!.jsonObject["userPreferred"]!!.jsonPrimitive.content,
+                        url = value["siteUrl"]!!.jsonPrimitive.content,
+                        coverUrl = value["coverImage"]?.jsonObject?.get("large")?.jsonPrimitive?.contentOrNull,
+                    )
+                }
+            }
+            DesktopTrackingService.MYANIMELIST -> {
+                val url = "https://api.myanimelist.net/v2/manga?q=" + encode(query) + "&limit=20&fields=my_list_status"
+                val response = getJson(url, token)
+                response["data"]?.jsonArray.orEmpty().map { item ->
+                    val node = item.jsonObject["node"]!!.jsonObject
+                    val id = node["id"]!!.jsonPrimitive.content
+                    DesktopTrackingManga(
+                        id = id,
+                        title = node["title"]!!.jsonPrimitive.content,
+                        url = "https://myanimelist.net/manga/" + id,
+                        coverUrl = node["main_picture"]?.jsonObject?.get("large")?.jsonPrimitive?.contentOrNull,
+                    )
+                }
+            }
+            DesktopTrackingService.KITSU -> {
+                val url = "https://kitsu.app/api/edge/manga?page[limit]=20&filter[text]=" + encode(query)
+                val response = getJson(url, token)
+                response["data"]?.jsonArray.orEmpty().map { item ->
+                    val value = item.jsonObject
+                    val attrs = value["attributes"]!!.jsonObject
+                    val id = value["id"]!!.jsonPrimitive.content
+                    val slug = attrs["slug"]?.jsonPrimitive?.contentOrNull ?: id
+                    DesktopTrackingManga(
+                        id = id,
+                        title = attrs["canonicalTitle"]?.jsonPrimitive?.contentOrNull ?: slug,
+                        url = "https://kitsu.app/manga/" + slug,
+                        coverUrl = attrs["posterImage"]?.jsonObject?.get("small")?.jsonPrimitive?.contentOrNull,
+                    )
+                }
+            }
+            DesktopTrackingService.SHIKIMORI -> {
+                val url = "https://shikimori.one/api/mangas?limit=20&search=" + encode(query)
+                val response = getJsonArray(url, token)
+                response.map { item ->
+                    val value = item.jsonObject
+                    val id = value["id"]!!.jsonPrimitive.content
+                    val slug = value["url"]!!.jsonPrimitive.content
+                    DesktopTrackingManga(
+                        id = id,
+                        title = value["name"]!!.jsonPrimitive.content,
+                        url = if (slug.startsWith("http")) slug else "https://shikimori.one" + slug,
+                        coverUrl = value["image"]?.jsonObject?.get("preview")?.jsonPrimitive?.contentOrNull?.let {
+                            if (it.startsWith("http")) it else "https://shikimori.one" + it
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun link(service: DesktopTrackingService, sourceKey: String, manga: DesktopTrackingManga): String {
+        val credentials = requireCredentials(service)
+        val token = credentials.accessToken
+        val entryId = when (service) {
+            DesktopTrackingService.ANILIST -> {
+                val payload = buildJsonObject {
+                    put("query", "mutation (\$mediaId: Int!) { SaveMediaListEntry(mediaId: \$mediaId, status: CURRENT, progress: 0) { id } }")
+                    put("variables", buildJsonObject { put("mediaId", manga.id.toInt()) })
+                }
+                postJson("https://graphql.anilist.co", payload, token)["data"]!!.jsonObject
+                    ["SaveMediaListEntry"]!!.jsonObject["id"]!!.jsonPrimitive.content
+            }
+            DesktopTrackingService.MYANIMELIST -> {
+                val body = FormBody.Builder().add("status", "reading").add("score", "0").build()
+                putForm("https://api.myanimelist.net/v2/manga/" + manga.id + "/my_list_status", body, token)
+                manga.id
+            }
+            DesktopTrackingService.KITSU -> {
+                val userId = credentials.user?.id ?: throw IllegalStateException("Kitsu account metadata is unavailable. Reconnect.")
+                val payload = buildJsonObject {
+                    put("data", buildJsonObject {
+                        put("type", "libraryEntries")
+                        put("attributes", buildJsonObject {
+                            put("status", "planned")
+                            put("progress", 0)
+                        })
+                        put("relationships", buildJsonObject {
+                            put("manga", buildJsonObject {
+                                put("data", buildJsonObject { put("type", "manga"); put("id", manga.id) })
+                            })
+                            put("user", buildJsonObject {
+                                put("data", buildJsonObject { put("type", "users"); put("id", userId) })
+                            })
+                        })
+                    })
+                }
+                postJson("https://kitsu.app/api/edge/library-entries?include=manga", payload, token)
+                    ["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+            }
+            DesktopTrackingService.SHIKIMORI -> {
+                val userId = credentials.user?.id ?: throw IllegalStateException("Shikimori account metadata is unavailable. Reconnect.")
+                val payload = buildJsonObject {
+                    put("user_rate", buildJsonObject {
+                        put("target_id", manga.id.toLong())
+                        put("target_type", "Manga")
+                        put("user_id", userId.toLong())
+                    })
+                }
+                postJson("https://shikimori.one/api/v2/user_rates", payload, token)
+                    ["id"]!!.jsonPrimitive.content
+            }
+        }
+        synchronized(links) {
+            links.removeAll { it.sourceKey == sourceKey && it.service == service }
+            links += DesktopTrackingLink(sourceKey, service, manga.id, entryId, manga.title)
+            saveLinks()
+        }
+        return entryId
+    }
+
+    suspend fun updateProgress(sourceKey: String, chapterNumber: Int) {
+        if (chapterNumber <= 0) return
+        val linked = synchronized(links) { links.filter { it.sourceKey == sourceKey } }
+        for (entry in linked) {
+            val token = credentials[entry.service]?.accessToken ?: continue
+            when (entry.service) {
+                DesktopTrackingService.ANILIST -> {
+                    val payload = buildJsonObject {
+                        put("query", "mutation (\$entryId: Int!, \$progress: Int!) { SaveMediaListEntry(id: \$entryId, progress: \$progress) { id } }")
+                        put("variables", buildJsonObject {
+                            put("entryId", entry.entryId.toInt())
+                            put("progress", chapterNumber)
+                        })
+                    }
+                    postJson("https://graphql.anilist.co", payload, token)
+                }
+                DesktopTrackingService.MYANIMELIST -> {
+                    val body = FormBody.Builder().add("num_chapters_read", chapterNumber.toString()).build()
+                    putForm("https://api.myanimelist.net/v2/manga/" + entry.externalMangaId + "/my_list_status", body, token)
+                }
+                DesktopTrackingService.KITSU -> {
+                    val payload = buildJsonObject {
+                        put("data", buildJsonObject {
+                            put("type", "libraryEntries")
+                            put("id", entry.entryId)
+                            put("attributes", buildJsonObject { put("progress", chapterNumber) })
+                        })
+                    }
+                    patchJson("https://kitsu.app/api/edge/library-entries/" + entry.entryId, payload, token)
+                }
+                DesktopTrackingService.SHIKIMORI -> {
+                    val payload = buildJsonObject {
+                        put("user_rate", buildJsonObject { put("chapters", chapterNumber) })
+                    }
+                    patchJson("https://shikimori.one/api/v2/user_rates/" + entry.entryId, payload, token)
+                }
+            }
+        }
+    }
+
+    fun linkedTitle(service: DesktopTrackingService, sourceKey: String): String? =
+        synchronized(links) { links.firstOrNull { it.service == service && it.sourceKey == sourceKey }?.title }
+
+    fun disconnect(service: DesktopTrackingService) {
+        credentials.remove(service)
+        pendingOAuth.remove(service)
+        secretStore.delete(secretKey(service))
+        publishState()
+    }
+
+    fun connectionMessage(): String =
+        if (secretStore.isAvailable()) "Credentials are stored in the Linux Secret Service."
+        else "No Secret Service keyring is available. Credentials will remain in memory until Futon closes."
+
+    private suspend fun loadUser(service: DesktopTrackingService): DesktopTrackingUser {
+        val token = credentials[service]?.accessToken ?: error("Tracking provider is not connected.")
+        return when (service) {
+            DesktopTrackingService.ANILIST -> {
+                val payload = buildJsonObject {
+                    put("query", "query { Viewer { id name avatar { medium } } }")
+                }
+                val value = postJson("https://graphql.anilist.co", payload, token)["data"]!!.jsonObject["Viewer"]!!.jsonObject
+                DesktopTrackingUser(
+                    value["id"]!!.jsonPrimitive.content,
+                    value["name"]!!.jsonPrimitive.content,
+                    value["avatar"]?.jsonObject?.get("medium")?.jsonPrimitive?.contentOrNull,
+                )
+            }
+            DesktopTrackingService.MYANIMELIST -> {
+                val value = getJson("https://api.myanimelist.net/v2/users/@me", token)
+                DesktopTrackingUser(value["id"]!!.jsonPrimitive.content, value["name"]!!.jsonPrimitive.content, value["picture"]?.jsonPrimitive?.contentOrNull)
+            }
+            DesktopTrackingService.KITSU -> {
+                val value = getJson("https://kitsu.app/api/edge/users?filter[self]=true", token)
+                    ["data"]!!.jsonArray.first().jsonObject
+                val attrs = value["attributes"]!!.jsonObject
+                DesktopTrackingUser(
+                    value["id"]!!.jsonPrimitive.content,
+                    attrs["name"]!!.jsonPrimitive.content,
+                    attrs["avatar"]?.jsonObject?.get("small")?.jsonPrimitive?.contentOrNull,
+                )
+            }
+            DesktopTrackingService.SHIKIMORI -> {
+                val value = getJson("https://shikimori.one/api/users/whoami", token)
+                DesktopTrackingUser(
+                    value["id"]!!.jsonPrimitive.content,
+                    value["nickname"]!!.jsonPrimitive.content,
+                    value["avatar"]?.jsonPrimitive?.contentOrNull,
+                )
+            }
+        }
+    }
+
+    private suspend fun exchangeForm(url: String, values: Map<String, String>): Map<String, String> {
+        val body = FormBody.Builder().apply { values.forEach { (key, value) -> add(key, value) } }.build()
+        return postForm(url, body, null)
+    }
+
+    private suspend fun postForm(url: String, body: okhttp3.RequestBody, token: String?): Map<String, String> =
+        requestJson(url, token) { builder -> builder.post(body) }
+
+    private suspend fun putForm(url: String, body: okhttp3.RequestBody, token: String): JsonObject =
+        requestJsonObject(url, token) { builder -> builder.put(body) }
+
+    private suspend fun postJson(url: String, payload: JsonObject, token: String?): JsonObject {
+        val body = json.encodeToString(JsonObject.serializer(), payload)
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        return requestJsonObject(url, token) { builder -> builder.post(body) }
+    }
+
+    private suspend fun patchJson(url: String, payload: JsonObject, token: String): JsonObject {
+        val body = json.encodeToString(JsonObject.serializer(), payload)
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        return requestJsonObject(url, token) { builder -> builder.patch(body) }
+    }
+
+    private suspend fun requestJson(
+        url: String,
+        token: String?,
+        build: (Request.Builder) -> Request.Builder,
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url).header("Accept", "application/json")
+        if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer " + token)
+        val request = build(builder).build()
+        httpClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("HTTP " + response.code + " from tracking provider: " + body.take(400))
+            val value = json.parseToJsonElement(body).jsonObject
+            value.mapNotNull { (key, item) -> item.jsonPrimitive.contentOrNull?.let { key to it } }.toMap()
+        }
+    }
+
+    private suspend fun requestJsonObject(
+        url: String,
+        token: String?,
+        build: (Request.Builder) -> Request.Builder,
+    ): JsonObject = withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(url).header("Accept", "application/json")
+        if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer " + token)
+        val request = build(builder).build()
+        httpClient.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("HTTP " + response.code + " from tracking provider: " + body.take(400))
+            json.parseToJsonElement(body).jsonObject
+        }
+    }
+
+    private suspend fun getJson(url: String, token: String): JsonObject =
+        requestJsonObject(url, token) { it.get() }
+
+    private suspend fun getJsonArray(url: String, token: String): List<kotlinx.serialization.json.JsonElement> =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(url).header("Authorization", "Bearer " + token)
+                .header("User-Agent", "Futon Desktop").get().build()
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IOException("HTTP " + response.code + " from tracking provider: " + body.take(400))
+                json.parseToJsonElement(body).jsonArray.toList()
+            }
+        }
+
+    private fun requireCredentials(service: DesktopTrackingService): DesktopTrackingCredentials =
+        credentials[service]?.takeIf { it.accessToken.isNotBlank() }
+            ?: throw IllegalStateException("Connect " + service.label + " before using tracking.")
+
+    private fun requireToken(service: DesktopTrackingService): String =
+        requireCredentials(service).accessToken
+
+    private fun saveCredentials(service: DesktopTrackingService, value: DesktopTrackingCredentials) {
+        credentials[service] = value
+        if (secretStore.isAvailable()) {
+            secretStore.put(secretKey(service), json.encodeToString(value))
+        }
+    }
+
+    private fun publishState() {
+        mutableState.value = DesktopTrackingService.entries.associateWith { credentials[it]?.user }
+    }
+
+    private fun loadLinks() {
+        if (!Files.isRegularFile(linksFile)) return
+        runCatching {
+            json.decodeFromString<List<DesktopTrackingLink>>(Files.readString(linksFile))
+        }.onSuccess { restored ->
+            synchronized(links) {
+                links.clear()
+                links.addAll(restored)
+            }
+        }
+    }
+
+    private fun saveLinks() {
+        Files.createDirectories(dataDirectory)
+        restrictPermissions(dataDirectory, DIRECTORY_PERMISSIONS)
+        val temporary = Files.createTempFile(dataDirectory, ".tracking-links-", ".tmp")
+        try {
+            Files.writeString(
+                temporary,
+                json.encodeToString(links.toList()),
+                Charsets.UTF_8,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+            )
+            restrictPermissions(temporary, FILE_PERMISSIONS)
+            try {
+                Files.move(temporary, linksFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, linksFile, StandardCopyOption.REPLACE_EXISTING)
+            }
+            restrictPermissions(linksFile, FILE_PERMISSIONS)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun secretKey(service: DesktopTrackingService): String =
+        "tracking-" + MessageDigest.getInstance("SHA-256")
+            .digest(service.name.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun parseCallback(callback: String): MutableMap<String, String> {
+        val uri = URI(callback.trim())
+        require(uri.rawQuery != null) { "The copied callback URL has no query string." }
+        val result = linkedMapOf<String, String>()
+        uri.rawQuery.split('&').forEach { parameter ->
+            val parts = parameter.split('=', limit = 2)
+            result[decode(parts[0])] = decode(parts.getOrElse(1) { "" })
+        }
+        return result
+    }
+
+    private fun encodeParams(values: Map<String, String>): String =
+        values.entries.joinToString("&") { encode(it.key) + "=" + encode(it.value) }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
+    private fun decode(value: String): String = URLDecoder.decode(value, Charsets.UTF_8)
+
+    private fun randomToken(byteCount: Int): String {
+        val bytes = ByteArray(byteCount)
+        SecureRandom().nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    private fun defaultDataDirectory(): Path {
+        val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+        return (xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share"))
+            .resolve("futon")
+    }
+
+    private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {
+        runCatching { Files.setPosixFilePermissions(path, permissions) }
+    }
+
+    private companion object {
+        val DIRECTORY_PERMISSIONS = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+            PosixFilePermission.OWNER_EXECUTE,
+        )
+        val FILE_PERMISSIONS = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+        )
+    }
+}
