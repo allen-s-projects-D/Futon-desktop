@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -117,6 +118,7 @@ data class DesktopNovelContent(
  */
 class DesktopNovelService(
     private val httpClient: OkHttpClient,
+    private val sourceSessions: DesktopSourceSessionManager = DesktopSourceSessionManager(),
 ) {
     val sources: List<DesktopNovelSource> = DesktopNovelCatalog.sources
 
@@ -228,6 +230,7 @@ class DesktopNovelService(
 
     private suspend fun fetchText(url: String, source: DesktopNovelSource, referer: String? = null): String =
         withContext(Dispatchers.IO) {
+            val session = sourceSessions.load(source.name)
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
@@ -235,7 +238,12 @@ class DesktopNovelService(
                 .header("Accept-Language", "en-US,en;q=0.8")
                 .header("Referer", referer ?: "${source.baseUrl}/")
                 .apply {
-                    if (source.id == "scribblehub") header("Cookie", "toc_show=10000; toc_sorder=asc")
+                    session.headers.forEach { (name, value) -> header(name, value) }
+                    val cookieParts = listOfNotNull(
+                        "toc_show=10000; toc_sorder=asc".takeIf { source.id == "scribblehub" },
+                        session.cookieHeader.takeIf { it.isNotBlank() },
+                    )
+                    if (cookieParts.isNotEmpty()) header("Cookie", cookieParts.joinToString("; "))
                 }
                 .get()
                 .build()
@@ -245,7 +253,11 @@ class DesktopNovelService(
                 require(body.contentLength() < 0L || body.contentLength() <= MAX_RESPONSE_BYTES) {
                     "${source.name} returned a page larger than the desktop limit."
                 }
-                body.string().also { require(it.length <= MAX_RESPONSE_BYTES) { "${source.name} returned a page larger than the desktop limit." } }
+                val bytes = body.byteStream().use { stream -> stream.readNBytes(MAX_RESPONSE_BYTES.toInt() + 1) }
+                require(bytes.size <= MAX_RESPONSE_BYTES.toInt()) {
+                    "${source.name} returned a page larger than the desktop limit."
+                }
+                String(bytes, StandardCharsets.UTF_8)
             }
         }
 

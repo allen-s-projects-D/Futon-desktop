@@ -22,6 +22,7 @@ import okhttp3.Request
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.MangaSource
 import java.io.BufferedOutputStream
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
@@ -259,7 +260,7 @@ class DesktopDownloadManager(
                     currentCoroutineContext().ensureActive()
                     if (!isDownloading(taskId)) throw DownloadPausedException()
                     val pageUrl = parser.getPageUrl(page)
-                    val request = Request.Builder().url(pageUrl).get().apply {
+                    val request = Request.Builder().url(pageUrl).tag(MangaSource::class.java, source).get().apply {
                         parser.getRequestHeaders().forEach { (name, value) -> header(name, value) }
                     }.build()
                     val response = parserContext.httpClient.newCall(request).execute()

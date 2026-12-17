@@ -185,7 +185,7 @@ fun main() = application {
 @Composable
 private fun FutonDesktopApp() {
     val parserContext = remember { DesktopMangaLoaderContext() }
-    val novelService = remember { DesktopNovelService(parserContext.httpClient) }
+    val novelService = remember { DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions) }
     val libraryStore = remember { DesktopLibraryStore() }
     val novelDownloadManager = remember { DesktopNovelDownloadManager(novelService, libraryStore) }
     val novelDownloadTasks by novelDownloadManager.state.collectAsState()
@@ -735,6 +735,7 @@ private fun FutonDesktopApp() {
                     Destination.Sources -> SourceAuthenticationScreen(
                         sources = sources,
                         sessionManager = parserContext.sourceSessions,
+                        novelSources = novelService.sources,
                         onTest = { source ->
                             scope.launch {
                                 sourceTestMessage = null
@@ -1649,7 +1650,9 @@ private fun NovelWorkspace(
                 )
                 selectedDetails = DesktopNovelDetails(novel, listOf(chapter))
                 activeChapterIndex = 0
-                chapterContent = withContext(Dispatchers.IO) { Files.readString(Path.of(localPath)) }
+                chapterContent = withContext(Dispatchers.IO) {
+                    DesktopMediaService.loadPage(item, 0).text.orEmpty()
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -1680,7 +1683,23 @@ private fun NovelWorkspace(
                 )
                 selectedDetails = DesktopNovelDetails(novel, listOf(chapter))
                 activeChapterIndex = 0
-                chapterContent = withContext(Dispatchers.IO) { Files.readString(Path.of(task.savedPath)) }
+                val localItem = DesktopLibraryItem(
+                    id = "novel-offline:" + task.id,
+                    title = task.novelTitle,
+                    sourceName = task.sourceName,
+                    url = task.novelUrl,
+                    publicUrl = task.novelUrl,
+                    coverUrl = task.coverUrl,
+                    filePath = task.savedPath,
+                    format = "epub",
+                    isFavorite = false,
+                    chapterTitle = task.chapterTitle,
+                    chapterId = task.chapterIndex.toLong(),
+                    pageCount = 1,
+                )
+                chapterContent = withContext(Dispatchers.IO) {
+                    DesktopMediaService.loadPage(localItem, 0).text.orEmpty()
+                }
                 errorMessage = null
             } catch (error: CancellationException) {
                 throw error
@@ -1733,7 +1752,10 @@ private fun NovelWorkspace(
             results = results,
             loading = isLoading,
             error = errorMessage,
-            recent = libraryStore.load().filter { it.format == "novel" || it.format == "novel-offline" }.take(6),
+            recent = libraryStore.load().filter {
+                it.format == "novel" ||
+                    (it.format == "epub" && it.sourceName != null && it.url != null && it.chapterTitle != null)
+            }.take(6),
             onSourceChanged = { sourceId = it; results = emptyList(); errorMessage = null },
             onQueryChanged = { query = it },
             onSearch = ::search,
@@ -2389,20 +2411,25 @@ private const val AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L
 @Composable
 private fun SourceAuthenticationScreen(
     sources: List<ParserMangaSource>,
+    novelSources: List<io.github.landwarderer.futon.desktop.novel.DesktopNovelSource>,
     sessionManager: io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager,
     onTest: (ParserMangaSource) -> Unit,
     testing: Boolean,
     testMessage: String?,
 ) {
-    var selectedSourceName by remember(sources) { mutableStateOf(sources.firstOrNull()?.name.orEmpty()) }
-    val selectedSource = sources.firstOrNull { it.name == selectedSourceName }
-    val savedSession = remember(selectedSourceName) { sessionManager.load(selectedSourceName) }
-    var headers by remember(selectedSourceName) {
+    var novelSourceTab by remember { mutableStateOf(false) }
+    var selectedSourceName by remember(sources, novelSources) { mutableStateOf(sources.firstOrNull()?.name.orEmpty()) }
+    var selectedNovelSourceId by remember(novelSources) { mutableStateOf(novelSources.firstOrNull()?.id.orEmpty()) }
+    val selectedSource = if (novelSourceTab) null else sources.firstOrNull { it.name == selectedSourceName }
+    val selectedNovelSource = if (novelSourceTab) novelSources.firstOrNull { it.id == selectedNovelSourceId } else null
+    val sessionName = selectedNovelSource?.name ?: selectedSourceName
+    val savedSession = remember(sessionName) { sessionManager.load(sessionName) }
+    var headers by remember(sessionName) {
         mutableStateOf(savedSession.headers.entries.joinToString("\n") { entry -> entry.key + ": " + entry.value })
     }
-    var cookies by remember(selectedSourceName) { mutableStateOf(savedSession.cookieHeader) }
-    var message by remember(selectedSourceName) { mutableStateOf<String?>(null) }
-    var persisted by remember(selectedSourceName) { mutableStateOf(sessionManager.isPersisted(selectedSourceName)) }
+    var cookies by remember(sessionName) { mutableStateOf(savedSession.cookieHeader) }
+    var message by remember(sessionName) { mutableStateOf<String?>(null) }
+    var persisted by remember(sessionName) { mutableStateOf(sessionManager.isPersisted(sessionName)) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2413,20 +2440,40 @@ private fun SourceAuthenticationScreen(
             color = Muted,
             fontSize = 12.sp,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { novelSourceTab = false; menuExpanded = false }) {
+                Text("Manga sources")
+            }
+            OutlinedButton(onClick = { novelSourceTab = true; menuExpanded = false }) {
+                Text("Light novel sources")
+            }
+        }
         Box {
-            OutlinedButton(onClick = { menuExpanded = true }, enabled = sources.isNotEmpty()) {
-                Text(selectedSource?.title ?: "No parser sources")
+            OutlinedButton(
+                onClick = { menuExpanded = true },
+                enabled = if (novelSourceTab) novelSources.isNotEmpty() else sources.isNotEmpty(),
+            ) {
+                Text(selectedNovelSource?.name ?: selectedSource?.title ?: "No sources available")
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                sources.forEach { source ->
-                    DropdownMenuItem(
-                        text = { Text(source.title) },
-                        onClick = { selectedSourceName = source.name; menuExpanded = false },
-                    )
+                if (novelSourceTab) {
+                    novelSources.forEach { source ->
+                        DropdownMenuItem(
+                            text = { Text(source.name) },
+                            onClick = { selectedNovelSourceId = source.id; menuExpanded = false },
+                        )
+                    }
+                } else {
+                    sources.forEach { source ->
+                        DropdownMenuItem(
+                            text = { Text(source.title) },
+                            onClick = { selectedSourceName = source.name; menuExpanded = false },
+                        )
+                    }
                 }
             }
         }
-        if (selectedSource != null) {
+        if (selectedSource != null || selectedNovelSource != null) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Custom HTTP headers", fontWeight = FontWeight.SemiBold)
@@ -2469,9 +2516,11 @@ private fun SourceAuthenticationScreen(
                         }) { Text("Save session") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onTest(selectedSource) }, enabled = !testing) {
-                            if (testing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                            else Text("Test source")
+                        if (selectedSource != null) {
+                            Button(onClick = { onTest(selectedSource) }, enabled = !testing) {
+                                if (testing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                else Text("Test source")
+                            }
                         }
                         OutlinedButton(onClick = {
                             sessionManager.clear(selectedSourceName)

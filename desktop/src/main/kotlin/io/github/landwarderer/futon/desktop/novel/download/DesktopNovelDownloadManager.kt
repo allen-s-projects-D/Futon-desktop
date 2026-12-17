@@ -28,6 +28,10 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @Serializable
 enum class DesktopNovelDownloadStatus(val label: String) {
@@ -249,15 +253,13 @@ class DesktopNovelDownloadManager(
         if (!isDownloading(id)) throw PausedException()
         require(content.text.length <= MAX_CHAPTER_TEXT_CHARS) { "Novel chapter exceeds the offline storage limit." }
         Files.createDirectories(directory)
-        val output = directory.resolve(digest(task.id) + ".txt")
+        val output = directory.resolve(digest(task.id) + ".epub")
         val temporary = Files.createTempFile(directory, ".novel-chapter-", ".part")
         try {
-            Files.writeString(
-                temporary,
-                content.text,
-                Charsets.UTF_8,
-                StandardOpenOption.WRITE,
-                StandardOpenOption.TRUNCATE_EXISTING,
+            createEpub(
+                destination = temporary,
+                title = task.novelTitle + " — " + task.chapterTitle,
+                text = content.text,
             )
             restrictPermissions(temporary)
             if (!isDownloading(id)) throw PausedException()
@@ -276,7 +278,7 @@ class DesktopNovelDownloadManager(
                 publicUrl = task.novelUrl,
                 coverUrl = task.coverUrl,
                 filePath = savedPath,
-                format = "novel-offline",
+                format = "epub",
                 isFavorite = false,
                 chapterTitle = task.chapterTitle,
                 chapterId = task.chapterIndex.toLong(),
@@ -288,6 +290,75 @@ class DesktopNovelDownloadManager(
             }
         } finally {
             Files.deleteIfExists(temporary)
+        }
+    }
+
+
+    internal fun createEpub(destination: Path, title: String, text: String) {
+        require(text.isNotBlank() && text.length <= MAX_CHAPTER_TEXT_CHARS) {
+            "Novel chapter is empty or exceeds the offline storage limit."
+        }
+        val safeTitle = escapeXml(title.take(300))
+        val safeText = escapeXml(text)
+        val identifier = "urn:uuid:" + UUID.nameUUIDFromBytes((title + text.take(2048)).toByteArray(Charsets.UTF_8))
+        ZipOutputStream(Files.newOutputStream(destination, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)).use { archive ->
+            val mimeBytes = "application/epub+zip".toByteArray(Charsets.US_ASCII)
+            val crc = CRC32().apply { update(mimeBytes) }
+            archive.putNextEntry(ZipEntry("mimetype").apply {
+                method = ZipEntry.STORED
+                size = mimeBytes.size.toLong()
+                compressedSize = mimeBytes.size.toLong()
+                this.crc = crc.value
+            })
+            archive.write(mimeBytes)
+            archive.closeEntry()
+
+            archive.putNextEntry(ZipEntry("META-INF/container.xml"))
+            archive.write(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>""".toByteArray(Charsets.UTF_8),
+            )
+            archive.closeEntry()
+
+            archive.putNextEntry(ZipEntry("OEBPS/content.opf"))
+            archive.write(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="pub-id">$identifier</dc:identifier>
+    <dc:title>$safeTitle</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="chapter"/></spine>
+</package>""".toByteArray(Charsets.UTF_8),
+            )
+            archive.closeEntry()
+
+            archive.putNextEntry(ZipEntry("OEBPS/chapter.xhtml"))
+            archive.write(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+<head><title>$safeTitle</title><meta charset="utf-8"/><style>body{margin:5%;line-height:1.65}pre{white-space:pre-wrap;font:inherit}</style></head>
+<body><h1>$safeTitle</h1><pre>$safeText</pre></body>
+</html>""".toByteArray(Charsets.UTF_8),
+            )
+            archive.closeEntry()
+        }
+    }
+
+    private fun escapeXml(value: String): String = buildString(value.length) {
+        value.forEach { character ->
+            when (character) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&apos;")
+                else -> append(character)
+            }
         }
     }
 

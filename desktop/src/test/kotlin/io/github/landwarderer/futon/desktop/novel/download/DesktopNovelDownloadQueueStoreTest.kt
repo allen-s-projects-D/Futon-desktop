@@ -1,6 +1,8 @@
 package io.github.landwarderer.futon.desktop.novel.download
 
 import java.nio.file.Files
+import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,4 +45,24 @@ class DesktopNovelDownloadQueueStoreTest {
         assertFailsWith<java.io.IOException> { DesktopNovelDownloadQueueStore(path).load() }
         assertTrue(Files.readString(path) == "{broken")
     }
+    @Test
+    fun downloadedNovelEpubOpensThroughTheSharedDesktopReader() {
+        val directory = Files.createTempDirectory("futon-novel-epub")
+        val epub = directory.resolve("chapter.epub")
+        DesktopNovelDownloadManager.createEpub(epub, "A Novel & Chapter 1", "First paragraph.\n\nSecond paragraph with <literal> text.")
+
+        val item = DesktopLibraryItem(
+            id = "novel-offline:test",
+            title = "A Novel",
+            filePath = epub.toAbsolutePath().toString(),
+            format = "epub",
+            chapterTitle = "Chapter 1",
+            pageCount = 1,
+        )
+        assertEquals(1, DesktopMediaService.pageCount(item))
+        val page = DesktopMediaService.loadPage(item, 0)
+        assertTrue(page.text.orEmpty().contains("First paragraph."))
+        assertTrue(page.text.orEmpty().contains("Second paragraph with <literal> text."))
+    }
+
 }
