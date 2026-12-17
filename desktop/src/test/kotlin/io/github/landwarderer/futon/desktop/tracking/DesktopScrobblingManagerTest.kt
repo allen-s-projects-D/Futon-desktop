@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class DesktopScrobblingManagerTest {
     @Test
@@ -28,7 +29,7 @@ class DesktopScrobblingManagerTest {
     }
 
     @Test
-    fun callbackParserRejectsMissingAndWrongState() {
+    fun callbackParserRejectsMissingAndWrongState() = runBlocking {
         val manager = DesktopScrobblingManager(secretStore = InMemoryDesktopSecretStore())
         manager.createAuthorizationUrl(
             DesktopTrackingService.ANILIST,
@@ -36,9 +37,10 @@ class DesktopScrobblingManagerTest {
             "secret",
             "http://localhost/callback",
         )
-        assertFailsWith<IllegalArgumentException> {
+        val failure = runCatching {
             manager.completeOAuth(DesktopTrackingService.ANILIST, "http://localhost/callback?code=abc&state=wrong")
-        }
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
     }
 
     @Test
