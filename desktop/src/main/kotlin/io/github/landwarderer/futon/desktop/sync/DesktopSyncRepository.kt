@@ -229,6 +229,111 @@ class DesktopSyncRepository(
         }
     }
 
+    suspend fun rotateMasterPassword(
+        oldMasterPassword: CharArray,
+        newMasterPassword: CharArray,
+    ) = syncMutex.withLock {
+        val activeToken = checkNotNull(token) { "Sign in to your Futon sync account first." }
+        val activeUser = checkNotNull(userId) { "The sync account is not initialized." }
+        val activeVaultKey = checkNotNull(vaultKey) { "The sync vault is locked." }
+        require(newMasterPassword.isNotEmpty()) { "Enter a new master password." }
+        require(!oldMasterPassword.contentEquals(newMasterPassword)) { "The new master password must be different." }
+
+        val account = api.me(_state.value.serverUrl, activeToken)
+        require(account.userId == activeUser) { "The sync server returned a different account identity." }
+        crypto.validateKdfParams(
+            account.kdfSalt,
+            account.kdfMemoryKb,
+            account.kdfIterations,
+            account.kdfParallelism,
+        )
+        val oldKeys = crypto.deriveKeys(
+            oldMasterPassword,
+            account.kdfSalt,
+            account.kdfMemoryKb,
+            account.kdfIterations,
+            account.kdfParallelism,
+        )
+        val newSalt = crypto.generateKdfSaltBase64()
+        val newKeys = crypto.deriveKeys(
+            newMasterPassword,
+            newSalt,
+            DesktopSyncCrypto.DEFAULT_KDF_MEMORY_KB,
+            DesktopSyncCrypto.DEFAULT_KDF_ITERATIONS,
+            DesktopSyncCrypto.DEFAULT_KDF_PARALLELISM,
+        )
+        var verifiedVaultKey: ByteArray? = null
+        try {
+            verifiedVaultKey = crypto.unwrapVaultKey(
+                wrappingKey = oldKeys.wrappingKey,
+                wrappedVaultKey = account.wrappedVaultKey,
+                userId = activeUser,
+                email = account.email,
+            )
+            check(MessageDigest.isEqual(verifiedVaultKey, activeVaultKey)) {
+                "The old password did not unlock this desktop's active phone vault."
+            }
+            val newWrappedVaultKey = crypto.wrapVaultKey(
+                wrappingKey = newKeys.wrappingKey,
+                vaultKey = verifiedVaultKey,
+                aadSubject = activeUser,
+            )
+            api.rotatePassword(
+                _state.value.serverUrl,
+                activeToken,
+                DesktopRotatePasswordRequest(
+                    oldClientAuthKey = oldKeys.clientAuthKeyBase64,
+                    newClientAuthKey = newKeys.clientAuthKeyBase64,
+                    newKdfSalt = newSalt,
+                    newKdfMemoryKb = DesktopSyncCrypto.DEFAULT_KDF_MEMORY_KB,
+                    newKdfIterations = DesktopSyncCrypto.DEFAULT_KDF_ITERATIONS,
+                    newKdfParallelism = DesktopSyncCrypto.DEFAULT_KDF_PARALLELISM,
+                    newWrappedVaultKey = newWrappedVaultKey,
+                ),
+            )
+            _state.update { it.copy(message = "Master password changed. Your encrypted phone vault was not re-encrypted.") }
+        } finally {
+            verifiedVaultKey?.fill(0)
+            oldKeys.clear()
+            newKeys.clear()
+        }
+    }
+
+    fun generateRecoveryKit(): Pair<String, String> {
+        val accountEmail = checkNotNull(_state.value.email) { "Sign in to your Futon sync account first." }
+        val accountId = checkNotNull(userId) { "The sync account is not initialized." }
+        val activeKey = checkNotNull(vaultKey) { "The sync vault is locked." }.copyOf()
+        val (recoveryCode, recoveryKey) = crypto.generateRecoveryCode()
+        return try {
+            val kit = crypto.exportRecoveryKit(
+                email = accountEmail,
+                userId = accountId,
+                syncUrl = _state.value.serverUrl,
+                vaultKey = activeKey,
+                recoveryKey = recoveryKey,
+            )
+            recoveryCode to kit
+        } finally {
+            activeKey.fill(0)
+            recoveryKey.fill(0)
+        }
+    }
+
+    fun inspectRecoveryKit(recoveryKitJson: String, recoveryCode: String): DesktopSyncCrypto.RecoveryKitDocument {
+        val recoveryKey = crypto.parseRecoveryCode(recoveryCode)
+        return try {
+            val (document, recoveredVaultKey) = crypto.importRecoveryKit(recoveryKitJson, recoveryKey)
+            try {
+                require(recoveredVaultKey.size == 32) { "The recovery kit contains an invalid vault key." }
+                document
+            } finally {
+                recoveredVaultKey.fill(0)
+            }
+        } finally {
+            recoveryKey.fill(0)
+        }
+    }
+
     /**
      * Synchronizes both Futon wire protocols in the same order as Android:
      * 1. Download/merge a newer full vault snapshot.
