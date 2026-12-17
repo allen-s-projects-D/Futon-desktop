@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -263,6 +264,13 @@ private fun FutonDesktopApp() {
                 readerPageIndex = 0
                 readerImage = null
                 readerText = null
+                library = libraryStore.trackRemote(manga)
+                library = libraryStore.updateProgress(
+                    id = DesktopLibraryStore.remoteId(manga),
+                    chapterTitle = chapter.name,
+                    pageIndex = 0,
+                    pageCount = result.first.size,
+                )
                 if (syncState.enabled && syncState.signedIn && result.first.isNotEmpty()) {
                     syncRepository.recordReadingProgress(manga, chapter, 0, result.first.size)
                 }
@@ -293,6 +301,30 @@ private fun FutonDesktopApp() {
                 errorMessage = error.message ?: "Unable to open this file."
             }
         }
+    }
+
+    fun openLibraryItem(item: DesktopLibraryItem) {
+        if (item.filePath != null) {
+            openLocalItem(item)
+            return
+        }
+        val sourceName = item.sourceName
+        val remoteId = item.id.substringAfterLast(':').toLongOrNull()
+        if (sourceName == null || remoteId == null) {
+            errorMessage = "This library entry cannot be opened because its source information is incomplete."
+            return
+        }
+        openSyncedManga(
+            DesktopSyncedManga(
+                id = remoteId,
+                title = item.title,
+                sourceName = sourceName,
+                url = item.url.orEmpty(),
+                publicUrl = item.publicUrl.orEmpty(),
+                coverUrl = item.coverUrl,
+                isHistory = item.lastReadAt > 0L,
+            ),
+        )
     }
 
     fun importLocalMedia() {
@@ -339,6 +371,7 @@ private fun FutonDesktopApp() {
             val manga = selectedManga
             val chapter = selectedChapter
             if (manga != null && chapter != null) {
+                library = libraryStore.trackRemote(manga)
                 library = libraryStore.updateProgress(
                     id = DesktopLibraryStore.remoteId(manga),
                     chapterTitle = chapter.name,
@@ -418,7 +451,7 @@ private fun FutonDesktopApp() {
                 when (destination) {
                     Destination.Home -> HomeScreen(
                         library = library,
-                        onOpenLocal = ::openLocalItem,
+                        onOpenItem = ::openLibraryItem,
                         onNavigate = { destination = it },
                         onImport = ::importLocalMedia,
                     )
@@ -436,7 +469,7 @@ private fun FutonDesktopApp() {
                     Destination.Library -> LibraryScreen(
                         entries = library,
                         synced = syncRepository.syncedManga(),
-                        onOpenLocal = ::openLocalItem,
+                        onOpenItem = ::openLibraryItem,
                         onOpenSynced = ::openSyncedManga,
                         onImport = ::importLocalMedia,
                     )
@@ -447,7 +480,7 @@ private fun FutonDesktopApp() {
                     )
                     Destination.History -> HistoryScreen(
                         entries = library.filter { it.lastReadAt > 0L },
-                        onOpenLocal = ::openLocalItem,
+                        onOpenItem = ::openLibraryItem,
                     )
                     Destination.Sync -> SyncScreen(
                         state = syncState,
@@ -583,7 +616,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
 @Composable
 private fun HomeScreen(
     library: List<DesktopLibraryItem>,
-    onOpenLocal: (DesktopLibraryItem) -> Unit,
+    onOpenItem: (DesktopLibraryItem) -> Unit,
     onNavigate: (Destination) -> Unit,
     onImport: () -> Unit,
 ) {
@@ -613,13 +646,13 @@ private fun HomeScreen(
         val recent = library.filter { it.lastReadAt > 0L }.take(5)
         if (recent.isEmpty()) EmptyState("Your recent reading will appear here.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recent, key = { it.id }) { item -> LibraryRow(item = item, onClick = { onOpenLocal(item) }) }
+            items(recent, key = { it.id }) { item -> LibraryRow(item = item, onClick = { onOpenItem(item) }) }
         }
     }
 }
 
 @Composable
-private fun SummaryCard(label: String, value: String) {
+private fun RowScope.SummaryCard(label: String, value: String) {
     Card(Modifier.widthIn(min = 140.dp).weight(1f)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(value, color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -792,7 +825,7 @@ private fun LibraryScreen(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 items(entries, key = { it.id }) { item ->
-                    LibraryRow(item = item, onClick = { if (item.filePath != null) onOpenLocal(item) })
+                    LibraryRow(item = item, onClick = { onOpenItem(item) })
                 }
                 items(synced, key = { "phone:" + it.sourceName + ":" + it.id }) { item ->
                     Card(Modifier.fillMaxWidth().clickable { onOpenSynced(item) }) {
@@ -837,14 +870,14 @@ private fun DownloadsScreen(
 @Composable
 private fun HistoryScreen(
     entries: List<DesktopLibraryItem>,
-    onOpenLocal: (DesktopLibraryItem) -> Unit,
+    onOpenItem: (DesktopLibraryItem) -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Reading history", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         if (entries.isEmpty()) EmptyState("Books you read on this desktop will appear here.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(entries.sortedByDescending { it.lastReadAt }, key = { it.id }) { item ->
-                LibraryRow(item, onClick = { if (item.filePath != null) onOpenLocal(item) })
+                LibraryRow(item, onClick = { onOpenItem(item) })
             }
         }
     }
