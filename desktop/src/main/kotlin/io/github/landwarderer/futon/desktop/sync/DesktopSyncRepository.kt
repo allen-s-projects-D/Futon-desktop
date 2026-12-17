@@ -248,7 +248,12 @@ class DesktopSyncRepository(
         require(newMasterPassword.isNotEmpty()) { "Enter a new master password." }
         require(!oldMasterPassword.contentEquals(newMasterPassword)) { "The new master password must be different." }
 
-        val account = api.me(_state.value.serverUrl, activeToken)
+        val account = try {
+            api.me(_state.value.serverUrl, activeToken)
+        } catch (error: DesktopSyncException) {
+            handleSessionExpiry(error)
+            throw error
+        }
         require(account.userId == activeUser) { "The sync server returned a different account identity." }
         crypto.validateKdfParams(
             account.kdfSalt,
@@ -287,19 +292,24 @@ class DesktopSyncRepository(
                 vaultKey = verifiedVaultKey,
                 aadSubject = activeUser,
             )
-            api.rotatePassword(
-                _state.value.serverUrl,
-                activeToken,
-                DesktopRotatePasswordRequest(
+            try {
+                api.rotatePassword(
+                    _state.value.serverUrl,
+                    activeToken,
+                    DesktopRotatePasswordRequest(
                     oldClientAuthKey = oldKeys.clientAuthKeyBase64,
                     newClientAuthKey = newKeys.clientAuthKeyBase64,
                     newKdfSalt = newSalt,
                     newKdfMemoryKb = DesktopSyncCrypto.DEFAULT_KDF_MEMORY_KB,
                     newKdfIterations = DesktopSyncCrypto.DEFAULT_KDF_ITERATIONS,
                     newKdfParallelism = DesktopSyncCrypto.DEFAULT_KDF_PARALLELISM,
-                    newWrappedVaultKey = newWrappedVaultKey,
-                ),
-            )
+                        newWrappedVaultKey = newWrappedVaultKey,
+                    ),
+                )
+            } catch (error: DesktopSyncException) {
+                handleSessionExpiry(error)
+                throw error
+            }
             _state.update { it.copy(message = "Master password changed. Your encrypted phone vault was not re-encrypted.") }
         } finally {
             verifiedVaultKey?.fill(0)
