@@ -97,10 +97,10 @@ class DesktopGranularVaultAdapterTest {
             put("deleted_at", 0L)
         })
 
-        assertEquals("Phone favorites", snapshot["categories"]!!.jsonObjectAt(0).string("title"))
-        assertEquals(42L, snapshot["history"]!!.jsonObjectAt(0).number("manga_id"))
-        assertEquals("phone-category", snapshot["favourites"]!!.jsonObjectAt(0).string("category_sync_id"))
-        assertEquals(9001L, snapshot["bookmarks"]!!.jsonObjectAt(0)["bookmarks"]!!.jsonObjectAt(0).number("page_id"))
+        assertEquals("Phone favorites", snapshot["categories"]!!.jsonArray.jsonObjectAt(0).string("title"))
+        assertEquals(42L, snapshot["history"]!!.jsonArray.jsonObjectAt(0).number("manga_id"))
+        assertEquals("phone-category", snapshot["favourites"]!!.jsonArray.jsonObjectAt(0).string("category_sync_id"))
+        assertEquals(9001L, snapshot["bookmarks"]!!.jsonArray.jsonObjectAt(0)["bookmarks"]!!.jsonObjectAt(0).number("page_id"))
     }
 
     @Test
@@ -125,7 +125,7 @@ class DesktopGranularVaultAdapterTest {
         }
         val updated = apply(initial, "bookmark:42:10", payload)
 
-        val remaining = updated["bookmarks"]!!.jsonObjectAt(0)["bookmarks"]!!.jsonArray
+        val remaining = updated["bookmarks"]!!.jsonArray.jsonObjectAt(0)["bookmarks"]!!.jsonArray
         assertEquals(1, remaining.size)
         assertEquals(11L, remaining.single().jsonObject.number("page_id"))
     }
