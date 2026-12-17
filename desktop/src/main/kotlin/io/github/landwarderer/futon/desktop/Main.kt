@@ -86,8 +86,12 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermission
 import javax.imageio.ImageIO
 
 private val Onyx = Color(0xFF171716)
@@ -1294,7 +1298,7 @@ private fun SyncScreen(
                     val selected = dialog.file
                     val directory = dialog.directory
                     if (selected != null && directory != null) {
-                        runCatching { Files.writeString(Path.of(directory, selected), recoveryJson) }
+                        runCatching { saveRecoveryKit(Path.of(directory, selected), recoveryJson) }
                             .onFailure { recoveryError = it.message ?: "Unable to save the recovery kit." }
                     }
                     recoveryKit = null
@@ -1445,6 +1449,37 @@ private fun BookmarksScreen(
                 }
             }
         }
+    }
+}
+
+private fun saveRecoveryKit(destination: Path, contents: String) {
+    val directory = destination.toAbsolutePath().parent
+        ?: throw IllegalArgumentException("Choose a valid recovery-file destination.")
+    require(Files.isDirectory(directory)) { "The selected recovery-file directory does not exist." }
+    val temporary = Files.createTempFile(directory, ".futon-recovery-", ".tmp")
+    val ownerOnly = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
+    try {
+        Files.writeString(
+            temporary,
+            contents,
+            Charsets.UTF_8,
+            StandardOpenOption.WRITE,
+            StandardOpenOption.TRUNCATE_EXISTING,
+        )
+        runCatching { Files.setPosixFilePermissions(temporary, ownerOnly) }
+        try {
+            Files.move(
+                temporary,
+                destination,
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+        }
+        runCatching { Files.setPosixFilePermissions(destination, ownerOnly) }
+    } finally {
+        Files.deleteIfExists(temporary)
     }
 }
 
