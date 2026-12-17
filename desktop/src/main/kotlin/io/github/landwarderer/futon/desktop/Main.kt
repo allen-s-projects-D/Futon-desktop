@@ -151,6 +151,7 @@ private enum class Destination(val label: String) {
     Novels("Light novels"),
     Sources("Source authentication"),
     Extensions("Extensions"),
+    Tracking("Tracking"),
     Library("Library"),
     Downloads("Downloads"),
     History("History"),
@@ -177,6 +178,8 @@ private fun FutonDesktopApp() {
     val novelService = remember { DesktopNovelService(parserContext.httpClient) }
     val libraryStore = remember { DesktopLibraryStore() }
     val syncRepository = remember { DesktopSyncRepository() }
+    val scrobblingManager = remember { io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager(httpClient = parserContext.httpClient) }
+    val trackingUsers by scrobblingManager.state.collectAsState()
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
     val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
     val installedExtensions by extensionManager.state.collectAsState()
@@ -467,6 +470,23 @@ private fun FutonDesktopApp() {
                 if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
                     syncRepository.recordReadingProgress(manga, chapter, pageIndex, remotePages.size)
                 }
+                if (remotePages.isNotEmpty() && pageIndex >= remotePages.lastIndex) {
+                    val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
+                        ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
+                            .find(chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: 0
+                    if (chapterNumber > 0) {
+                        scope.launch {
+                            runCatching {
+                                scrobblingManager.updateProgress(DesktopLibraryStore.remoteId(manga), chapterNumber)
+                            }.onFailure {
+                                if (it !is CancellationException) {
+                                    errorMessage = it.message ?: "Unable to update tracking progress."
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -711,6 +731,11 @@ private fun FutonDesktopApp() {
                         manager = extensionManager,
                         installed = installedExtensions,
                     )
+                    Destination.Tracking -> TrackingScreen(
+                        manager = scrobblingManager,
+                        users = trackingUsers,
+                        library = library.filter { it.sourceName != null && it.url != null && it.filePath == null },
+                    )
                     Destination.Settings -> SettingsScreen(
                         sourceCount = sources.size,
                         libraryPath = libraryPathDescription(),
@@ -808,6 +833,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
             Destination.Novels,
             Destination.Sources,
             Destination.Extensions,
+            Destination.Tracking,
             Destination.Library,
             Destination.Downloads,
             Destination.History,
@@ -2468,3 +2494,267 @@ private fun ExtensionManagementScreen(
     }
 }
 
+
+
+@Composable
+private fun TrackingScreen(
+    manager: io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager,
+    users: Map<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService, io.github.landwarderer.futon.desktop.tracking.DesktopTrackingUser?>,
+    library: List<DesktopLibraryItem>,
+) {
+    val scope = rememberCoroutineScope()
+    val services = io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService.entries
+    var selectedService by remember { mutableStateOf(services.first()) }
+    var selectedLocalId by remember(library) { mutableStateOf(library.firstOrNull()?.id.orEmpty()) }
+    var clientId by remember(selectedService) { mutableStateOf("") }
+    var clientSecret by remember(selectedService) { mutableStateOf("") }
+    var redirectUri by remember(selectedService) { mutableStateOf("http://localhost:43817/futon-auth") }
+    var callbackUrl by remember(selectedService) { mutableStateOf("") }
+    var username by remember(selectedService) { mutableStateOf("") }
+    var password by remember(selectedService) { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingManga>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var authUrl by remember(selectedService) { mutableStateOf<String?>(null) }
+    var localMenu by remember { mutableStateOf(false) }
+    var serviceMenu by remember { mutableStateOf(false) }
+
+    val user = users[selectedService]
+    val localItem = library.firstOrNull { it.id == selectedLocalId }
+
+    Column(Modifier.fillMaxSize().widthIn(max = 980.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Tracking and scrobbling", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Link local manga to your account on AniList, MyAnimeList, Kitsu, or Shikimori. Completed chapters " +
+                "are submitted after you finish reading them.",
+            color = Muted,
+            fontSize = 12.sp,
+        )
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tracking provider", fontWeight = FontWeight.SemiBold)
+                        Text(if (user != null) "Connected as " + user.name else "Not connected", color = Muted, fontSize = 12.sp)
+                    }
+                    Box {
+                        OutlinedButton(onClick = { serviceMenu = true }) { Text(selectedService.label) }
+                        DropdownMenu(expanded = serviceMenu, onDismissRequest = { serviceMenu = false }) {
+                            services.forEach { service ->
+                                DropdownMenuItem(
+                                    text = { Text(service.label) },
+                                    onClick = { selectedService = service; serviceMenu = false; authUrl = null; callbackUrl = ""; message = null; failure = null },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (user == null) {
+                    if (selectedService == io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService.KITSU) {
+                        OutlinedTextField(value = username, onValueChange = { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Kitsu username or email") }, singleLine = true)
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Kitsu password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    busy = true; failure = null; message = null
+                                    val secret = password.toCharArray()
+                                    try {
+                                        manager.connectKitsu(username, secret)
+                                        password = ""
+                                        message = manager.connectionMessage()
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (error: Throwable) {
+                                        failure = error.message ?: "Kitsu sign-in failed."
+                                    } finally {
+                                        secret.fill('\u0000')
+                                        busy = false
+                                    }
+                                }
+                            },
+                            enabled = !busy && username.isNotBlank() && password.isNotEmpty(),
+                        ) { Text("Connect Kitsu") }
+                    } else {
+                        OutlinedTextField(value = clientId, onValueChange = { clientId = it }, modifier = Modifier.fillMaxWidth(), label = { Text("OAuth client ID") }, singleLine = true)
+                        if (selectedService != io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService.MYANIMELIST) {
+                            OutlinedTextField(
+                                value = clientSecret,
+                                onValueChange = { clientSecret = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("OAuth client secret") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                            )
+                        }
+                        OutlinedTextField(value = redirectUri, onValueChange = { redirectUri = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Registered redirect URI") }, singleLine = true)
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    val url = manager.createAuthorizationUrl(selectedService, clientId, clientSecret, redirectUri)
+                                    authUrl = url
+                                    java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+                                    message = "Browser opened. Authorize Futon, then paste the complete callback URL below."
+                                }.onFailure { failure = it.message ?: "Unable to start provider authorization." }
+                            },
+                            enabled = !busy && clientId.isNotBlank() && redirectUri.isNotBlank(),
+                        ) { Text("Authorize in browser") }
+                        if (authUrl != null) {
+                            Text("Copy the callback URL from the browser after approval:", color = Muted, fontSize = 12.sp)
+                            OutlinedTextField(
+                                value = callbackUrl,
+                                onValueChange = { callbackUrl = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Complete callback URL") },
+                                singleLine = true,
+                            )
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true; failure = null; message = null
+                                        try {
+                                            val connected = manager.completeOAuth(selectedService, callbackUrl)
+                                            message = "Connected as " + connected.name + ". " + manager.connectionMessage()
+                                            callbackUrl = ""
+                                            authUrl = null
+                                        } catch (error: CancellationException) {
+                                            throw error
+                                        } catch (error: Throwable) {
+                                            failure = error.message ?: "Provider authorization failed."
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                enabled = !busy && callbackUrl.isNotBlank(),
+                            ) { Text("Complete sign-in") }
+                        }
+                    }
+                    Text(
+                        "Create your own OAuth application in the provider's developer settings. Futon does not ship private client secrets.",
+                        color = Muted,
+                        fontSize = 11.sp,
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Account: " + user.name, modifier = Modifier.weight(1f))
+                        OutlinedButton(onClick = {
+                            manager.disconnect(selectedService)
+                            message = "Disconnected from " + selectedService.label + "."
+                            results = emptyList()
+                        }) { Text("Disconnect") }
+                    }
+                    Text(manager.connectionMessage(), color = Muted, fontSize = 11.sp)
+                }
+                message?.let { Text(it, color = Gold, fontSize = 12.sp) }
+                failure?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 12.sp) }
+            }
+        }
+
+        if (user != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Link a manga", fontWeight = FontWeight.SemiBold)
+                    Box {
+                        OutlinedButton(onClick = { localMenu = true }, enabled = library.isNotEmpty()) {
+                            Text(localItem?.title ?: "Select a manga from your local library")
+                        }
+                        DropdownMenu(expanded = localMenu, onDismissRequest = { localMenu = false }) {
+                            library.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item.title) },
+                                    onClick = { selectedLocalId = item.id; localMenu = false; message = null; failure = null },
+                                )
+                            }
+                        }
+                    }
+                    TextFieldOrSearchPlaceholder(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "Search " + selectedService.label,
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                busy = true; failure = null
+                                try {
+                                    results = manager.search(selectedService, query)
+                                    if (results.isEmpty()) message = "No matching titles were returned."
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Throwable) {
+                                    failure = error.message ?: "Tracking search failed."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        enabled = !busy && query.isNotBlank() && localItem != null,
+                    ) { Text("Search provider") }
+                    LazyColumn(Modifier.heightIn(max = 370.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(results, key = { it.id }) { manga ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(manga.title, fontWeight = FontWeight.Medium)
+                                        Text(manga.url, color = Muted, fontSize = 10.sp)
+                                        Text(manga.coverUrl.orEmpty(), color = Muted, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val item = localItem ?: return@OutlinedButton
+                                            scope.launch {
+                                                busy = true; failure = null
+                                                try {
+                                                    manager.link(selectedService, item.id, manga)
+                                                    message = "Linked " + item.title + " to " + manga.title + "."
+                                                } catch (error: CancellationException) {
+                                                    throw error
+                                                } catch (error: Throwable) {
+                                                    failure = error.message ?: "Unable to create tracking link."
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !busy && localItem != null,
+                                    ) { Text("Link") }
+                                }
+                            }
+                        }
+                    }
+                    localItem?.let { item ->
+                        manager.linkedTitle(selectedService, item.id)?.let { linked ->
+                            Text("Currently linked to: " + linked, color = Gold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextFieldOrSearchPlaceholder(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier,
+    label: String,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        label = { Text(label) },
+        singleLine = true,
+    )
+}
