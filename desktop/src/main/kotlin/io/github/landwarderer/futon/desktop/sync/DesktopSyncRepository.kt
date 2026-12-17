@@ -235,67 +235,27 @@ class DesktopSyncRepository(
                 if (granularResult.remoteChangesApplied) localChangesPending = true
                 granularSinceTimestamp = maxOf(granularSinceTimestamp, granularResult.serverTimestamp)
 
-                if (!localChangesPending && version == remoteVersion) {
-                    snapshot = workingSnapshot
-                    _state.update {
-                        it.copy(
-                            remoteVersion = version,
-                            lastSyncedAt = System.currentTimeMillis(),
-                            message = "Phone library is synchronized.",
-                        )
-                    }
-                    synced = true
-                    break
-                }
-
-                if (localChangesPending) {
-                    val encrypted = crypto.encryptSnapshotBlob(
-                        activeVaultKey,
-                        json.encodeToString(JsonObject.serializer(), workingSnapshot).toByteArray(Charsets.UTF_8),
-                        activeUserId,
+                // The desktop only posts records it understands through /api/items. It does not
+                // upload a reconstructed full snapshot, which could overwrite phone-only data.
+                snapshot = workingSnapshot
+                localChangesPending = false
+                _state.update {
+                    it.copy(
+                        remoteVersion = version,
+                        lastSyncedAt = System.currentTimeMillis(),
+                        message = if (granularResult.remoteChangesApplied || granularResult.serverTimestamp > 0L) {
+                            "Phone history, favorites, and categories synchronized."
+                        } else {
+                            "Phone library is synchronized."
+                        },
                     )
-                    try {
-                        val response = api.uploadVault(
-                            baseUrl = serverUrl,
-                            token = activeToken,
-                            encryptedBlob = encrypted,
-                            expectedVersion = remoteVersion.takeIf { it > 0L },
-                        )
-                        version = response.version
-                        snapshot = workingSnapshot
-                        localChangesPending = false
-                        synced = true
-                        _state.update {
-                            it.copy(
-                                remoteVersion = version,
-                                lastSyncedAt = System.currentTimeMillis(),
-                                message = "Phone library synchronized (vault v$version).",
-                            )
-                        }
-                        break
-                    } catch (error: DesktopSyncException) {
-                        if (error.statusCode != 412) throw error
-                        // Another device wrote first. Re-fetch, merge and retry compare-and-swap.
-                        version = 0L
-                    } finally {
-                        encrypted.fill(0)
-                    }
-                } else {
-                    snapshot = workingSnapshot
-                    _state.update {
-                        it.copy(
-                            remoteVersion = version,
-                            lastSyncedAt = System.currentTimeMillis(),
-                            message = "Phone library is synchronized.",
-                        )
-                    }
-                    synced = true
-                    break
                 }
+                synced = true
+                break
             }
 
-            if (!synced || localChangesPending) {
-                throw IllegalStateException("The phone vault changed repeatedly. Run Sync again after the other device finishes.")
+            if (!synced) {
+                throw IllegalStateException("Phone synchronization did not complete. Run Sync again.")
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
@@ -521,7 +481,7 @@ class DesktopSyncRepository(
 
         if (pushLocalChanges) {
             val outgoing = buildGranularUpserts(updatedSnapshot, activeUserId, vaultKey)
-            for (batch in outgoing.chunked(MAX_GRANULAR_BATCH_ITEMS)) {
+            for (batch in chunkGranularUpserts(outgoing)) {
                 val response = api.postItems(serverUrl, token, DesktopPostItemsRequest(batch))
                 serverTimestamp = maxOf(serverTimestamp, response.serverTimestamp)
             }
@@ -532,6 +492,27 @@ class DesktopSyncRepository(
             serverTimestamp = serverTimestamp,
             remoteChangesApplied = remoteChanges,
         )
+    }
+
+    private fun chunkGranularUpserts(items: List<DesktopVaultItemUpsert>): List<List<DesktopVaultItemUpsert>> {
+        val batches = ArrayList<List<DesktopVaultItemUpsert>>()
+        var batch = ArrayList<DesktopVaultItemUpsert>()
+        var bytes = 64
+        for (item in items) {
+            val estimated = item.id.length + item.encryptedPayload.length + 100
+            if (batch.isNotEmpty() && bytes + estimated > MAX_GRANULAR_BATCH_BYTES) {
+                batches += batch
+                batch = ArrayList()
+                bytes = 64
+            }
+            require(estimated + 64 <= MAX_GRANULAR_BATCH_BYTES) {
+                "A single encrypted library record exceeds the safe granular sync batch size."
+            }
+            batch += item
+            bytes += estimated
+        }
+        if (batch.isNotEmpty()) batches += batch
+        return batches
     }
 
     private fun applyGranularPayload(
@@ -816,6 +797,6 @@ class DesktopSyncRepository(
     private companion object {
         const val MAX_CONFLICT_RETRIES = 3
         const val MAX_GRANULAR_PULL_PAGES = 100
-        const val MAX_GRANULAR_BATCH_ITEMS = 100
+        const val MAX_GRANULAR_BATCH_BYTES = 1_500_000
     }
 }
