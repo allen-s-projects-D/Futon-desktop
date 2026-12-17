@@ -171,10 +171,11 @@ private fun FutonDesktopApp() {
         }
     }
 
-    LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled, syncState.isSyncing) {
-        if (!syncState.signedIn || !syncState.autoSyncEnabled || syncState.isSyncing) return@LaunchedEffect
+    LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled) {
+        if (!syncState.signedIn || !syncState.autoSyncEnabled) return@LaunchedEffect
         while (true) {
             delay(AUTO_SYNC_INTERVAL_MS)
+            if (syncRepository.state.value.isSyncing) continue
             try {
                 syncRepository.syncNow(libraryStore.load())
                 refreshLibrary()
