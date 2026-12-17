@@ -1313,13 +1313,13 @@ private fun ReaderScreen(
 ) {
     val focusRequester = remember { FocusRequester() }
     var paletteMenuExpanded by remember { mutableStateOf(false) }
-    val readerBackground = when (readerPalette) {
+    val readerBackground = when (palette) {
         ReaderPalette.LIGHT -> Color(0xFFF5F0E6)
         ReaderPalette.SEPIA -> Color(0xFFE8D8B5)
         ReaderPalette.DARK -> Color(0xFF242320)
         ReaderPalette.AMOLED -> Color(0xFF000000)
     }
-    val readerForeground = when (readerPalette) {
+    val readerForeground = when (palette) {
         ReaderPalette.LIGHT -> Color(0xFF26231E)
         ReaderPalette.SEPIA -> Color(0xFF3B2D1F)
         ReaderPalette.DARK, ReaderPalette.AMOLED -> Color(0xFFECE7DE)
@@ -1376,7 +1376,7 @@ private fun ReaderScreen(
                     Text(if (rightToLeft) "RTL" else "LTR")
                 }
                 Box {
-                    OutlinedButton(onClick = { paletteMenuExpanded = true }) { Text(readerPalette.label) }
+                    OutlinedButton(onClick = { paletteMenuExpanded = true }) { Text(palette.label) }
                     DropdownMenu(expanded = paletteMenuExpanded, onDismissRequest = { paletteMenuExpanded = false }) {
                         ReaderPalette.entries.forEach { palette ->
                             DropdownMenuItem(

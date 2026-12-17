@@ -69,13 +69,13 @@ class DesktopReaderSettingsStore(
         runCatching { Files.setPosixFilePermissions(path, permissions) }
     }
 
-    private fun defaultDataDirectory(): Path {
-        val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-        val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
-        return base.resolve("futon")
-    }
-
     private companion object {
+        fun defaultDataDirectory(): Path {
+            val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+            val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
+            return base.resolve("futon")
+        }
+
         val DISPLAY_MODES = setOf("PAGED", "DOUBLE_PAGE", "WEBTOON")
         val PALETTES = setOf("LIGHT", "SEPIA", "DARK", "AMOLED")
         val DIRECTORY_PERMISSIONS = setOf(
