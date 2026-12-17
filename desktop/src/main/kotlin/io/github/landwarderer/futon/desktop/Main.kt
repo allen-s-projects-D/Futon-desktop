@@ -2495,6 +2495,8 @@ private fun ExtensionManagementScreen(
     val sources = remember(installed) { manager.sources() }
     var candidate by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var downloadUrl by remember { mutableStateOf("") }
+    var checkingDownload by remember { mutableStateOf(false) }
     var selectedSourceId by remember(sources) { mutableStateOf(sources.firstOrNull()?.id.orEmpty()) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopManga>>(emptyList()) }
@@ -2539,8 +2541,40 @@ private fun ExtensionManagementScreen(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(installed.size.toString() + " installed", modifier = Modifier.weight(1f), color = Muted)
-                    Button(onClick = ::chooseExtension) { Text("Install signed JAR") }
+                    Button(onClick = ::chooseExtension) { Text("Choose local JAR") }
                     OutlinedButton(onClick = { manager.reload() }) { Text("Reload") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = downloadUrl,
+                        onValueChange = { downloadUrl = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("HTTPS extension JAR URL") },
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                checkingDownload = true
+                                error = null
+                                try {
+                                    candidate?.let(manager::discard)
+                                    candidate = manager.downloadAndInspect(downloadUrl)
+                                    downloadUrl = ""
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (failure: Throwable) {
+                                    error = failure.message ?: "Unable to inspect the downloaded extension."
+                                } finally {
+                                    checkingDownload = false
+                                }
+                            }
+                        },
+                        enabled = !checkingDownload && downloadUrl.isNotBlank(),
+                    ) {
+                        if (checkingDownload) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Text("Download and inspect")
+                    }
                 }
             }
         }
@@ -2701,7 +2735,7 @@ private fun ExtensionManagementScreen(
 
     candidate?.let { inspected ->
         AlertDialog(
-            onDismissRequest = { candidate = null },
+            onDismissRequest = { manager.discard(inspected); candidate = null },
             title = { Text("Trust and install " + inspected.name + "?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2726,7 +2760,7 @@ private fun ExtensionManagementScreen(
                 }) { Text("Trust publisher and install") }
             },
             dismissButton = {
-                TextButton(onClick = { candidate = null }) { Text("Cancel") }
+                TextButton(onClick = { manager.discard(inspected); candidate = null }) { Text("Cancel") }
             },
         )
     }

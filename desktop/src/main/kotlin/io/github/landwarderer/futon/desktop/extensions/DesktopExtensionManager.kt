@@ -3,6 +3,10 @@ package io.github.landwarderer.futon.desktop.extensions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.IOException
 import java.io.OutputStream
 import java.net.URLClassLoader
@@ -46,8 +50,10 @@ private data class LoadedExtension(
  */
 class DesktopExtensionManager(
     private val dataDirectory: Path = defaultDataDirectory(),
+    private val httpClient: OkHttpClient = OkHttpClient.Builder().followRedirects(true).build(),
 ) : AutoCloseable {
     private val extensionDirectory = dataDirectory.resolve("extensions")
+    private val stagingDirectory = dataDirectory.resolve("extension-staging")
     private val trustFile = extensionDirectory.resolve("trusted.properties")
     private val mutableState = MutableStateFlow<List<DesktopInstalledExtension>>(emptyList())
     private var runtimes: List<LoadedExtension> = emptyList()
@@ -86,6 +92,50 @@ class DesktopExtensionManager(
         }
     }
 
+    /**
+     * Downloads a JAR from HTTPS, verifies its archive structure and signature, then returns
+     * metadata for the explicit publisher-fingerprint confirmation dialog.
+     */
+    suspend fun downloadAndInspect(urlText: String): DesktopExtensionCandidate = withContext(Dispatchers.IO) {
+        val uri = java.net.URI(urlText.trim())
+        require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() && uri.userInfo == null) {
+            "Extension download URLs must use HTTPS and must not contain embedded credentials."
+        }
+        val request = Request.Builder().url(uri.toString()).header("Accept", "application/java-archive, application/octet-stream, */*").get().build()
+        val bytes = httpClient.newCall(request).execute().use { response ->
+            require(response.request.url.isHttps) { "Extension downloads may not redirect to a non-HTTPS URL." }
+            if (!response.isSuccessful) throw IOException("Extension download returned HTTP " + response.code)
+            val body = response.body ?: throw IOException("Extension download returned an empty response.")
+            require(body.contentLength() < 0L || body.contentLength() <= MAX_EXTENSION_BYTES) {
+                "The extension exceeds the 64 MiB download limit."
+            }
+            body.bytes().also {
+                require(it.isNotEmpty() && it.size.toLong() <= MAX_EXTENSION_BYTES) {
+                    "The extension is empty or exceeds the 64 MiB download limit."
+                }
+            }
+        }
+        Files.createDirectories(stagingDirectory)
+        restrictPermissions(stagingDirectory, DIRECTORY_PERMISSIONS)
+        val temporary = Files.createTempFile(stagingDirectory, ".download-", ".jar")
+        try {
+            Files.write(temporary, bytes)
+            restrictPermissions(temporary, FILE_PERMISSIONS)
+            inspect(temporary)
+        } catch (error: Throwable) {
+            Files.deleteIfExists(temporary)
+            throw error
+        }
+    }
+
+    /** Discards an inspected but not installed temporary download. */
+    fun discard(candidate: DesktopExtensionCandidate) {
+        val path = candidate.sourceFile.toAbsolutePath().normalize()
+        if (path.parent == stagingDirectory.toAbsolutePath().normalize()) {
+            Files.deleteIfExists(path)
+        }
+    }
+
     fun install(candidate: DesktopExtensionCandidate, trustedFingerprint: String) {
         require(trustedFingerprint.equals(candidate.signerSha256, ignoreCase = true)) {
             "The signing fingerprint confirmation does not match the inspected extension."
@@ -110,6 +160,7 @@ class DesktopExtensionManager(
             val trust = readTrust()
             trust.setProperty(candidate.id, candidate.signerSha256)
             writeTrust(trust)
+            discard(candidate)
         } finally {
             Files.deleteIfExists(temporary)
         }
