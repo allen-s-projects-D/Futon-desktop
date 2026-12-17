@@ -1,6 +1,8 @@
 package io.github.landwarderer.futon.desktop.sync
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerializationException
@@ -546,7 +548,7 @@ class DesktopSyncRepository(
                     (it as? JsonObject)?.longValue("manga_id") == remoteId(item.id)
                 }
                 if (index < 0) history += read
-                else if ((history[index] as? JsonObject)?.longValue("updated_at") ?: 0L <= item.lastReadAt) {
+                else if (((history[index] as? JsonObject)?.longValue("updated_at") ?: 0L) <= item.lastReadAt) {
                     history[index] = read
                 }
             }
@@ -802,18 +804,23 @@ class DesktopSyncRepository(
                 val attempts = (updatedFailures[item.id] ?: 0) + 1
                 if (attempts < MAX_DECRYPT_ATTEMPTS) {
                     updatedFailures[item.id] = attempts
+                    decryptFailures[item.id] = attempts
+                    persistCache()
                     throw IllegalStateException(
                         "Sync paused: item ${item.id} could not be decrypted (attempt $attempts/$MAX_DECRYPT_ATTEMPTS).",
                         error,
                     )
                 }
                 updatedFailures.remove(item.id)
+                decryptFailures.remove(item.id)
                 skippedCorrupt++
                 continue
             } catch (error: IllegalArgumentException) {
                 val attempts = (updatedFailures[item.id] ?: 0) + 1
                 if (attempts < MAX_DECRYPT_ATTEMPTS) {
                     updatedFailures[item.id] = attempts
+                    decryptFailures[item.id] = attempts
+                    persistCache()
                     throw IllegalStateException(
                         "Sync paused: item ${item.id} has an invalid encrypted envelope (attempt $attempts/$MAX_DECRYPT_ATTEMPTS).",
                         error,
@@ -833,6 +840,7 @@ class DesktopSyncRepository(
             }
             if (payload == null || payload.stringValue("type") == null) continue
             updatedFailures.remove(item.id)
+            decryptFailures.remove(item.id)
             decodedItems += item to payload
         }
 
