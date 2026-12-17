@@ -254,7 +254,7 @@ class DesktopSyncRepository(
         } ?: return false
 
         val key = remembered.vaultKey
-        try {
+        return try {
             val normalizedServer = api.normalizeBaseUrl(remembered.serverUrl)
             val account = api.me(normalizedServer, remembered.accessToken)
             require(account.userId == remembered.userId) {
