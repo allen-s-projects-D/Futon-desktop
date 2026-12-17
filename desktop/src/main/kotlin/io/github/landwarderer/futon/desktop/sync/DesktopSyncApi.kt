@@ -3,6 +3,8 @@ package io.github.landwarderer.futon.desktop.sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
@@ -16,6 +18,13 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
+
+@Serializable
+data class DesktopHealthResponse(
+    val status: String,
+    val version: String,
+    val timestamp: Long,
+)
 
 @Serializable
 data class DesktopAuthParams(
@@ -98,7 +107,7 @@ class DesktopSyncApi {
         .followSslRedirects(false)
         .build()
 
-    suspend fun health(baseUrl: String): String = withContext(Dispatchers.IO) {
+    suspend fun health(baseUrl: String): DesktopHealthResponse = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url(baseUrl, "api/health")).get().build()
         executeJson(request, MAX_JSON_RESPONSE_BYTES)
     }
