@@ -9,7 +9,9 @@ This is the first native desktop implementation milestone. It establishes a Linu
 - Local CBZ, PDF, and EPUB reading.
 - XDG data-directory library persistence, atomic index writes, and owner-only POSIX permissions where supported.
 - Opt-in Futon account registration and sign-in using the mobile Argon2id/HKDF/AES-256-GCM protocol.
-- Encrypted vault snapshot download/upload with Zstandard compression, ETag versioning, compare-and-swap writes, and preservation of Android-owned snapshot sections.
+- Opt-in phone account registration and login using Futon's Argon2id/HKDF/AES-256-GCM credentials.
+- Bidirectional encrypted `/api/items` synchronization for reading history, favorite entries, and categories, using the phone's item-specific AAD and server timestamps.
+- Encrypted full-vault snapshot download and merge. The desktop does not upload a reconstructed full snapshot, preventing it from overwriting phone-only bookmark, settings, and tracking data.
 - Unit tests for vault cryptography, local library persistence, and CBZ page ordering.
 - Linux CI for desktop tests, runtime image generation, Debian packages, RPM packages, and a self-contained portable archive.
 
@@ -24,7 +26,9 @@ The Android app has substantially more functionality than this first desktop tar
 - Browser challenge integration. The desktop adapter can open a verification link, but it does not import browser cookies back into the parser session. Some Cloudflare or JavaScript-heavy sources will therefore not work.
 - Parser-bundle updates, extension management, and Android-only source integrations.
 - Android reader controls, gestures, themes, layouts, TTS, and the full range of archive formats. Local reading currently covers CBZ, PDF, and EPUB.
-- Automatic background sync, granular `/api/items` sync, and desktop token/key storage in the operating system's secret service. Sync is user-triggered; the session and unlocked vault key are held in memory and are cleared on sign-out or process exit.
+- Bookmark creation/removal and sync of bookmarks, source preferences, saved filters, scrobbling, statistics, and other Android-only granular record types. These records remain phone/server-owned and are not rewritten by desktop.
+- Full-vault snapshot upload from desktop. The desktop intentionally uses the granular endpoint for its supported records and only reads full snapshots, so it cannot become an Android database backup replacement.
+- Automatic background synchronization and desktop token/key storage in the operating system's secret service. Sync is user-triggered; the session and unlocked vault key are held in memory and are cleared on sign-out or process exit.
 
 ## Linux compatibility and packaging
 
