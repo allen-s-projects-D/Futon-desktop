@@ -3,6 +3,7 @@ package io.github.landwarderer.futon.desktop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -84,6 +86,7 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
+import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
 
@@ -516,6 +519,25 @@ private fun FutonDesktopApp() {
                         state = syncState,
                         onToggleEnabled = syncRepository::setEnabled,
                         onToggleAutoSync = syncRepository::setAutoSyncEnabled,
+                        onRotateMasterPassword = { oldPassword, newPassword ->
+                            scope.launch {
+                                val oldSecret = oldPassword.toCharArray()
+                                val newSecret = newPassword.toCharArray()
+                                try {
+                                    syncRepository.rotateMasterPassword(oldSecret, newSecret)
+                                    errorMessage = null
+                                    busyMessage = "Master password changed."
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Throwable) {
+                                    errorMessage = error.message ?: "Unable to rotate the master password."
+                                } finally {
+                                    oldSecret.fill('\u0000')
+                                    newSecret.fill('\u0000')
+                                }
+                            }
+                        },
+                        onExportRecovery = syncRepository::generateRecoveryKit,
                         onResolveConflict = { resolution ->
                             scope.launch {
                                 try {
@@ -1044,6 +1066,8 @@ private fun SyncScreen(
     state: DesktopSyncState,
     onToggleEnabled: (Boolean) -> Unit,
     onToggleAutoSync: (Boolean) -> Unit,
+    onRotateMasterPassword: (String, String) -> Unit,
+    onExportRecovery: () -> Pair<String, String>,
     onResolveConflict: (DesktopConflictResolution) -> Unit,
     onSignIn: (String, String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
@@ -1054,6 +1078,12 @@ private fun SyncScreen(
     var email by remember(state.email) { mutableStateOf(state.email.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var createAccount by remember { mutableStateOf(false) }
+    var showPasswordChangeDialog by remember { mutableStateOf(false) }
+    var oldMasterPassword by remember { mutableStateOf("") }
+    var newMasterPassword by remember { mutableStateOf("") }
+    var confirmMasterPassword by remember { mutableStateOf("") }
+    var recoveryKit by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var recoveryError by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(Modifier.fillMaxWidth()) {
@@ -1112,13 +1142,27 @@ private fun SyncScreen(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = onSync, enabled = !state.isSyncing) {
                             if (state.isSyncing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                             else Text("Sync now")
                         }
+                        OutlinedButton(onClick = { showPasswordChangeDialog = true }, enabled = !state.isSyncing) {
+                            Text("Change password")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                recoveryError = null
+                                recoveryKit = runCatching(onExportRecovery).getOrElse {
+                                    recoveryError = it.message ?: "Unable to generate a recovery kit."
+                                    null
+                                }
+                            },
+                            enabled = !state.isSyncing,
+                        ) { Text("Recovery kit") }
                         OutlinedButton(onClick = onSignOut, enabled = !state.isSyncing) { Text("Sign out") }
                     }
+                    if (recoveryError != null) Text(recoveryError.orEmpty(), color = Color(0xFFFFB4A9), fontSize = 12.sp)
                 }
             }
         } else {
@@ -1164,7 +1208,101 @@ private fun SyncScreen(
                 }
             }
         }
-        if (state.message != null) Text(state.message, color = Gold, fontSize = 12.sp)
+        if (showPasswordChangeDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasswordChangeDialog = false },
+            title = { Text("Change Futon master password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your existing vault key is rewrapped with the new password. The encrypted phone vault itself is not re-encrypted.", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = oldMasterPassword,
+                        onValueChange = { oldMasterPassword = it },
+                        label = { Text("Current master password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = newMasterPassword,
+                        onValueChange = { newMasterPassword = it },
+                        label = { Text("New master password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = confirmMasterPassword,
+                        onValueChange = { confirmMasterPassword = it },
+                        label = { Text("Confirm new master password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        isError = confirmMasterPassword.isNotEmpty() && confirmMasterPassword != newMasterPassword,
+                    )
+                    if (confirmMasterPassword.isNotEmpty() && confirmMasterPassword != newMasterPassword) {
+                        Text("The new passwords do not match.", color = Color(0xFFFFB4A9), fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRotateMasterPassword(oldMasterPassword, newMasterPassword)
+                        oldMasterPassword = ""
+                        newMasterPassword = ""
+                        confirmMasterPassword = ""
+                        showPasswordChangeDialog = false
+                    },
+                    enabled = oldMasterPassword.isNotEmpty() &&
+                        newMasterPassword.isNotEmpty() &&
+                        newMasterPassword == confirmMasterPassword &&
+                        oldMasterPassword != newMasterPassword,
+                ) { Text("Change password") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    oldMasterPassword = ""
+                    newMasterPassword = ""
+                    confirmMasterPassword = ""
+                    showPasswordChangeDialog = false
+                }) { Text("Cancel") }
+            },
+        )
+    }
+
+    recoveryKit?.let { (recoveryCode, recoveryJson) ->
+        AlertDialog(
+            onDismissRequest = { recoveryKit = null },
+            title = { Text("Futon recovery kit") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Save the JSON recovery file, then store this recovery code separately (for example, offline). Anyone with both can unlock your encrypted Futon vault.", color = Muted, fontSize = 12.sp)
+                    Text("Recovery code", fontWeight = FontWeight.SemiBold)
+                    SelectionContainer {
+                        Text(recoveryCode, color = Gold, fontWeight = FontWeight.Bold)
+                    }
+                    Text("The recovery file does not contain your master password or login token.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val dialog = FileDialog(null as java.awt.Frame?, "Save Futon recovery kit", FileDialog.SAVE)
+                    dialog.file = "futon-recovery-kit.json"
+                    dialog.isVisible = true
+                    val selected = dialog.file
+                    val directory = dialog.directory
+                    if (selected != null && directory != null) {
+                        runCatching { Files.writeString(Path.of(directory, selected), recoveryJson) }
+                            .onFailure { recoveryError = it.message ?: "Unable to save the recovery kit." }
+                    }
+                    recoveryKit = null
+                }) { Text("Save recovery file") }
+            },
+            dismissButton = {
+                TextButton(onClick = { recoveryKit = null }) { Text("Close") }
+            },
+        )
+    }
+
+    if (state.message != null) Text(state.message, color = Gold, fontSize = 12.sp)
         if (state.error != null) Text(state.error, color = Color(0xFFFFB4A9), fontSize = 12.sp)
         Text(
             "Run Sync on both devices after reading or editing your library. Full snapshots preserve Android-only " +
