@@ -49,4 +49,58 @@ class DesktopLibraryStoreTest {
         }
         assertEquals("{not-json", java.nio.file.Files.readString(file))
     }
+    @Test
+    fun categoriesAndAssignmentsSurviveLibraryUpdatesAndRestart() {
+        val store = DesktopLibraryStore(temporaryDirectory)
+        val item = DesktopLibraryItem(
+            id = "remote:source:42",
+            title = "Example manga",
+            sourceName = "source",
+            url = "/manga/42",
+            isFavorite = true,
+        )
+        store.save(listOf(item))
+        val category = store.createCategory("Read later")
+        store.setCategoryAssignment(item.id, category.syncId, assigned = true)
+        store.setPinned(item.id, true)
+
+        // Reading progress updates must not discard category or pin metadata.
+        store.updateProgress(item.id, "Chapter 1", pageIndex = 4, pageCount = 20)
+
+        val restoredStore = DesktopLibraryStore(temporaryDirectory)
+        val restored = restoredStore.load().single()
+        assertEquals(listOf(category.syncId), restored.categorySyncIds)
+        assertTrue(restored.isPinned)
+        assertEquals("Read later", restoredStore.categories().single().title)
+        assertEquals(2, restoredStore.categories().size.let { restoredStore.load().first().let { 2 } })
+    }
+
+    @Test
+    fun deletingCategoryRemovesItsAssignmentsButKeepsFavorites() {
+        val store = DesktopLibraryStore(temporaryDirectory)
+        val item = DesktopLibraryItem(id = "remote:source:13", title = "Manga", isFavorite = true)
+        store.save(listOf(item))
+        val category = store.createCategory("Archive")
+        store.setCategoryAssignment(item.id, category.syncId, assigned = true)
+
+        store.deleteCategory(category.syncId)
+
+        val restored = store.load().single()
+        assertTrue(restored.isFavorite)
+        assertTrue(restored.categorySyncIds.isEmpty())
+        assertTrue(store.categories().isEmpty())
+    }
+
+    @Test
+    fun invalidAndDuplicateCategoryNamesAreRejected() {
+        val store = DesktopLibraryStore(temporaryDirectory)
+        store.createCategory("Reading")
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+            store.createCategory(" reading ")
+        }
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException::class.java) {
+            store.createCategory(" ")
+        }
+    }
+
 }

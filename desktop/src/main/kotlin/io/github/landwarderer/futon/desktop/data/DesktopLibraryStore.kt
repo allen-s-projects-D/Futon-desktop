@@ -14,6 +14,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
+import java.util.UUID
 
 @Serializable
 data class DesktopLibraryItem(
@@ -32,12 +33,28 @@ data class DesktopLibraryItem(
     val chapterId: Long = 0L,
     val pageIndex: Int = 0,
     val pageCount: Int = 0,
+    val categorySyncIds: List<String> = emptyList(),
+    val isPinned: Boolean = false,
+    val updatedAt: Long = addedAt,
+)
+
+@Serializable
+data class DesktopLibraryCategory(
+    val syncId: String,
+    val title: String,
+    val sortKey: Int,
+    val order: String = "NEWEST",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = createdAt,
+    val isTrackingEnabled: Boolean = true,
+    val isVisibleInLibrary: Boolean = true,
 )
 
 @Serializable
 private data class DesktopLibraryDocument(
-    @SerialName("schema_version") val schemaVersion: Int = 1,
+    @SerialName("schema_version") val schemaVersion: Int = 2,
     val items: List<DesktopLibraryItem> = emptyList(),
+    val categories: List<DesktopLibraryCategory> = emptyList(),
 )
 
 /**
@@ -54,22 +71,139 @@ class DesktopLibraryStore(
     }
 
     @Synchronized
-    fun load(): List<DesktopLibraryItem> {
-        if (!Files.isRegularFile(file)) return emptyList()
+    fun load(): List<DesktopLibraryItem> = loadDocument().items
+        .distinctBy { it.id }
+        .sortedByDescending { it.lastReadAt.takeIf { ts -> ts > 0L } ?: it.addedAt }
+
+    @Synchronized
+    fun categories(): List<DesktopLibraryCategory> = loadDocument().categories.sortedBy { it.sortKey }
+
+    @Synchronized
+    fun save(items: List<DesktopLibraryItem>) {
+        val current = loadDocument()
+        saveDocument(current.copy(items = items.distinctBy { it.id }))
+    }
+
+    @Synchronized
+    fun createCategory(title: String): DesktopLibraryCategory {
+        val normalized = title.trim()
+        require(normalized.isNotEmpty() && normalized.length <= MAX_CATEGORY_TITLE_CHARS) {
+            "Category names must contain 1–80 characters."
+        }
+        val document = loadDocument()
+        require(document.categories.none { it.title.equals(normalized, ignoreCase = true) }) {
+            "A category with this name already exists."
+        }
+        val now = System.currentTimeMillis()
+        val category = DesktopLibraryCategory(
+            syncId = UUID.randomUUID().toString(),
+            title = normalized,
+            sortKey = (document.categories.maxOfOrNull { it.sortKey } ?: -1) + 1,
+            createdAt = now,
+            updatedAt = now,
+        )
+        saveDocument(document.copy(categories = document.categories + category))
+        return category
+    }
+
+    @Synchronized
+    fun updateCategory(syncId: String, title: String): DesktopLibraryCategory {
+        val normalized = title.trim()
+        require(normalized.isNotEmpty() && normalized.length <= MAX_CATEGORY_TITLE_CHARS) {
+            "Category names must contain 1–80 characters."
+        }
+        val document = loadDocument()
+        require(document.categories.none { it.syncId != syncId && it.title.equals(normalized, ignoreCase = true) }) {
+            "A category with this name already exists."
+        }
+        val previous = document.categories.firstOrNull { it.syncId == syncId }
+            ?: throw IllegalArgumentException("The selected category no longer exists.")
+        val updated = previous.copy(title = normalized, updatedAt = System.currentTimeMillis())
+        saveDocument(document.copy(categories = document.categories.map { if (it.syncId == syncId) updated else it }))
+        return updated
+    }
+
+    @Synchronized
+    fun deleteCategory(syncId: String): List<DesktopLibraryItem> {
+        val document = loadDocument()
+        if (document.categories.none { it.syncId == syncId }) return document.items
+        val updatedItems = document.items.map { item ->
+            if (syncId in item.categorySyncIds) {
+                item.copy(
+                    categorySyncIds = item.categorySyncIds - syncId,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            } else item
+        }
+        saveDocument(
+            document.copy(
+                items = updatedItems,
+                categories = document.categories.filterNot { it.syncId == syncId },
+            ),
+        )
+        return updatedItems
+    }
+
+    @Synchronized
+    fun setCategoryAssignment(itemId: String, categorySyncId: String, assigned: Boolean): List<DesktopLibraryItem> {
+        val document = loadDocument()
+        require(document.categories.any { it.syncId == categorySyncId }) { "The selected category no longer exists." }
+        val updated = document.items.map { item ->
+            if (item.id != itemId) return@map item
+            val ids = item.categorySyncIds.toMutableSet()
+            if (assigned) ids += categorySyncId else ids -= categorySyncId
+            if (ids == item.categorySyncIds.toSet()) item
+            else item.copy(
+                categorySyncIds = ids.toList().sorted(),
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
+        saveDocument(document.copy(items = updated))
+        return updated
+    }
+
+    @Synchronized
+    fun setPinned(itemId: String, pinned: Boolean): List<DesktopLibraryItem> {
+        val document = loadDocument()
+        val updated = document.items.map { item ->
+            if (item.id == itemId && item.isPinned != pinned) {
+                item.copy(isPinned = pinned, updatedAt = System.currentTimeMillis())
+            } else item
+        }
+        saveDocument(document.copy(items = updated))
+        return updated
+    }
+
+    @Synchronized
+    fun removeFavorite(itemId: String): List<DesktopLibraryItem> {
+        val document = loadDocument()
+        val updated = document.items.map { item ->
+            if (item.id == itemId && item.isFavorite) {
+                item.copy(isFavorite = false, isPinned = false, categorySyncIds = emptyList(), updatedAt = System.currentTimeMillis())
+            } else item
+        }
+        saveDocument(document.copy(items = updated))
+        return updated
+    }
+
+    private fun loadDocument(): DesktopLibraryDocument {
+        if (!Files.isRegularFile(file)) return DesktopLibraryDocument()
         return try {
-            val document = json.decodeFromString<DesktopLibraryDocument>(Files.readString(file))
-            document.items.distinctBy { it.id }.sortedByDescending { it.lastReadAt.takeIf { ts -> ts > 0L } ?: it.addedAt }
+            json.decodeFromString<DesktopLibraryDocument>(Files.readString(file))
         } catch (error: SerializationException) {
             throw IOException("The Futon desktop library file is invalid. It was not overwritten.", error)
         }
     }
 
-    @Synchronized
-    fun save(items: List<DesktopLibraryItem>) {
+    private fun saveDocument(document: DesktopLibraryDocument) {
         Files.createDirectories(dataDirectory)
         restrictPermissions(dataDirectory, DIRECTORY_PERMISSIONS)
-        val document = DesktopLibraryDocument(items = items.distinctBy { it.id })
-        val bytes = json.encodeToString(DesktopLibraryDocument.serializer(), document).toByteArray(Charsets.UTF_8)
+        val normalized = document.copy(
+            schemaVersion = 2,
+            items = document.items.distinctBy { it.id },
+            categories = document.categories.distinctBy { it.syncId }.sortedBy { it.sortKey },
+        )
+        val bytes = json.encodeToString(DesktopLibraryDocument.serializer(), normalized).toByteArray(Charsets.UTF_8)
         val temporary = Files.createTempFile(dataDirectory, ".library-", ".tmp")
         try {
             Files.write(
@@ -141,6 +275,9 @@ class DesktopLibraryStore(
             chapterId = previous?.chapterId ?: 0L,
             pageIndex = previous?.pageIndex ?: 0,
             pageCount = previous?.pageCount ?: 0,
+            categorySyncIds = previous?.categorySyncIds.orEmpty(),
+            isPinned = previous?.isPinned ?: false,
+            updatedAt = previous?.updatedAt ?: previous?.addedAt ?: System.currentTimeMillis(),
         )
         if (existing >= 0) current[existing] = updated else current.add(updated)
         save(current)
@@ -168,6 +305,9 @@ class DesktopLibraryStore(
             chapterId = previous?.chapterId ?: 0L,
             pageIndex = previous?.pageIndex ?: 0,
             pageCount = previous?.pageCount ?: 0,
+            categorySyncIds = previous?.categorySyncIds.orEmpty(),
+            isPinned = previous?.isPinned ?: false,
+            updatedAt = previous?.updatedAt ?: previous?.addedAt ?: System.currentTimeMillis(),
         )
         if (existing >= 0) current[existing] = updated else current.add(updated)
         save(current)
@@ -230,6 +370,7 @@ class DesktopLibraryStore(
     }
 
     companion object {
+        const val MAX_CATEGORY_TITLE_CHARS = 80
         val SUPPORTED_LOCAL_FORMATS = setOf("cbz", "pdf", "epub")
 
         fun remoteId(manga: Manga): String = "remote:${manga.source.name}:${manga.id}"
