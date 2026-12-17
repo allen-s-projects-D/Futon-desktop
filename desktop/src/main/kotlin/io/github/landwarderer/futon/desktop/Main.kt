@@ -269,7 +269,7 @@ private fun FutonDesktopApp() {
                 val parser = withContext(Dispatchers.IO) {
                     val source = manga.source as? ParserMangaSource
                         ?: error("This manga source is not available in the current parser bundle.")
-                    parserContext.newParserInstance(source)
+                    parserContext.newDesktopParserInstance(source)
                 }
                 val details = withContext(Dispatchers.IO) { parser.getDetails(manga) }
                 selectedManga = details
@@ -324,7 +324,7 @@ private fun FutonDesktopApp() {
             errorMessage = null
             try {
                 val results = withContext(Dispatchers.IO) {
-                    val parser = parserContext.newParserInstance(source)
+                    val parser = parserContext.newDesktopParserInstance(source)
                     val order = when {
                         SortOrder.RELEVANCE in parser.availableSortOrders -> SortOrder.RELEVANCE
                         SortOrder.UPDATED in parser.availableSortOrders -> SortOrder.UPDATED
@@ -742,7 +742,7 @@ private fun FutonDesktopApp() {
                                 sourceTestRunning = true
                                 try {
                                     val count = withContext(Dispatchers.IO) {
-                                        val parser = parserContext.newParserInstance(source)
+                                        val parser = parserContext.newDesktopParserInstance(source)
                                         val sort = parser.availableSortOrders.firstOrNull() ?: SortOrder.UPDATED
                                         parser.getList(0, sort, MangaListFilter(query = null)).size
                                     }
@@ -2315,6 +2315,7 @@ private suspend fun loadRemoteImage(
     url: String,
 ): ImageBitmap? {
     val builder = Request.Builder().url(url).get()
+    parser?.source?.let { builder.tag(org.koitharu.kotatsu.parsers.model.MangaSource::class.java, it) }
     parser?.getRequestHeaders()?.forEach { (name, value) -> builder.header(name, value) }
     return context.httpClient.newCall(builder.build()).execute().use { response ->
         if (!response.isSuccessful) return@use null

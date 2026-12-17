@@ -12,6 +12,7 @@ import org.openjdk.nashorn.api.scripting.ClassFilter
 import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory
 import org.koitharu.kotatsu.parsers.DirectParsersAccess
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
+import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.ParsersBundle
 import org.koitharu.kotatsu.parsers.bitmap.Bitmap
 import org.koitharu.kotatsu.parsers.bitmap.Rect
@@ -19,14 +20,15 @@ import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.MangaSource
+import org.koitharu.kotatsu.parsers.model.MangaParserSource
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
-import io.github.landwarderer.futon.desktop.source.isSourceHostOrSubdomain
 import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.requireBody
 import java.awt.Desktop
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
@@ -39,8 +41,20 @@ import javax.imageio.ImageIO
 class DesktopMangaLoaderContext : MangaLoaderContext() {
 
     val sourceSessions = DesktopSourceSessionManager()
+    private val sourceDomains = ConcurrentHashMap<String, String>()
 
     override val parsers: ParsersBundle = ParsersBundleImpl
+
+    fun newDesktopParserInstance(source: ParserMangaSource): MangaParser {
+        val parser = newParserInstance(source)
+        sourceDomains[source.name] = parser.domain.lowercase().trimStart('.').trimEnd('.')
+        return parser
+    }
+
+    private fun sourceOwnsRequestHost(sourceName: String, requestHost: String): Boolean {
+        val domain = sourceDomains[sourceName] ?: return false
+        return io.github.landwarderer.futon.desktop.source.isSourceHostOrSubdomain(domain, requestHost)
+    }
     override val cookieJar: CookieJar = DesktopCookieJar()
 
     override val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -50,10 +64,8 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
             val builder = original.newBuilder()
                 .header("User-Agent", UserAgents.FIREFOX_DESKTOP)
             val source = original.tag(MangaSource::class.java)
-            val sourceDomain = source?.domain?.lowercase()?.trimStart('.')?.trimEnd('.')
             val requestHost = original.url.host.lowercase()
-            val credentialsBelongToSource = !sourceDomain.isNullOrBlank() &&
-                isSourceHostOrSubdomain(sourceDomain, requestHost)
+            val credentialsBelongToSource = source?.let { sourceOwnsRequestHost(it.name, requestHost) } == true
             if (source != null && credentialsBelongToSource) {
                 val session = sourceSessions.load(source.name)
                 session.headers.forEach { (name, value) -> builder.header(name, value) }

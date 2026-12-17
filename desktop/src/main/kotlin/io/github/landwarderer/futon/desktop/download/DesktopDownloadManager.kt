@@ -225,7 +225,7 @@ class DesktopDownloadManager(
         val item = mutableState.value.firstOrNull { it.id == taskId } ?: throw DownloadPausedException()
         val source = parserContext.parsers.findSource(item.sourceName) as? ParserMangaSource
             ?: throw IllegalStateException("Source '${item.sourceName}' is no longer available in this parser bundle.")
-        val parser = parserContext.newParserInstance(source)
+        val parser = parserContext.newDesktopParserInstance(source)
         val manga = Manga(
             id = item.mangaId,
             title = item.mangaTitle,
