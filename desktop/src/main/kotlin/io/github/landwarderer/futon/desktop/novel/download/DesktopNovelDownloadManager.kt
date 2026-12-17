@@ -334,7 +334,7 @@ class DesktopNovelDownloadManager(
         val safeTitle = escapeXml(title.take(300))
         val safeText = escapeXml(text)
         val identifier = "urn:uuid:" + UUID.nameUUIDFromBytes((title + text.take(2048)).toByteArray(Charsets.UTF_8))
-        ZipOutputStream(Files.newOutputStream(destination, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)).use { archive ->
+        ZipOutputStream(Files.newOutputStream(destination, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)).use { archive ->
             val mimeBytes = "application/epub+zip".toByteArray(Charsets.US_ASCII)
             val crc = CRC32().apply { update(mimeBytes) }
             archive.putNextEntry(ZipEntry("mimetype").apply {
