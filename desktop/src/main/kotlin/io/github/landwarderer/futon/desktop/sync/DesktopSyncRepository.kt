@@ -406,6 +406,7 @@ class DesktopSyncRepository(
                     val local = snapshot ?: emptyVaultSnapshot()
                     snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local, localSnapshotMergeSinceTimestamp())
                     snapshotVersion = remote.first.version
+                    if (lastSnapshotUploadTimestamp == 0L) granularSinceTimestamp = 0L
                     localChangesPending = true
                     persistCache()
                     performSync(forceSnapshotOverwrite = false)
