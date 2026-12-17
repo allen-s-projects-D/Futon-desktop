@@ -130,7 +130,9 @@ class DesktopLibraryStore(
         val updatedItems = document.items.map { item ->
             if (syncId in item.categorySyncIds) {
                 item.copy(
-                    categorySyncIds = item.categorySyncIds - syncId,
+                            categorySyncIds = item.categorySyncIds - syncId,
+                    isFavorite = (item.categorySyncIds - syncId).isNotEmpty(),
+                    isPinned = if ((item.categorySyncIds - syncId).isNotEmpty()) item.isPinned else false,
                     updatedAt = System.currentTimeMillis(),
                 )
             } else item
@@ -250,6 +252,7 @@ class DesktopLibraryStore(
             publicUrl = updated.publicUrl,
             coverUrl = updated.coverUrl,
             isFavorite = true,
+            updatedAt = System.currentTimeMillis(),
         ) else current.add(updated)
         save(current)
         return current

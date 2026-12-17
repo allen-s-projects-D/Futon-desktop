@@ -72,7 +72,7 @@ class DesktopLibraryStoreTest {
         assertEquals(listOf(category.syncId), restored.categorySyncIds)
         assertTrue(restored.isPinned)
         assertEquals("Read later", restoredStore.categories().single().title)
-        assertEquals(2, restoredStore.categories().size.let { restoredStore.load().first().let { 2 } })
+        assertEquals(1, restoredStore.categories().size)
     }
 
     @Test
@@ -86,7 +86,7 @@ class DesktopLibraryStoreTest {
         store.deleteCategory(category.syncId)
 
         val restored = store.load().single()
-        assertTrue(restored.isFavorite)
+        assertTrue(!restored.isFavorite)
         assertTrue(restored.categorySyncIds.isEmpty())
         assertTrue(store.categories().isEmpty())
     }
