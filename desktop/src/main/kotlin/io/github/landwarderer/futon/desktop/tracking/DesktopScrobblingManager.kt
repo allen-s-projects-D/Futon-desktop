@@ -86,6 +86,12 @@ private data class PendingOAuth(
     val codeVerifier: String?,
 )
 
+private fun defaultTrackingDataDirectory(): Path {
+    val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+    return (xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share"))
+        .resolve("futon")
+}
+
 /**
  * Desktop implementations of Futon's AniList, MyAnimeList, Kitsu, and Shikimori tracking APIs.
  * Access tokens and client secrets are stored only in Linux Secret Service. Local link metadata
@@ -94,7 +100,7 @@ private data class PendingOAuth(
 class DesktopScrobblingManager(
     private val httpClient: OkHttpClient = OkHttpClient(),
     private val secretStore: DesktopSecretStore = LinuxSecretService(),
-    private val dataDirectory: Path = defaultDataDirectory(),
+    private val dataDirectory: Path = defaultTrackingDataDirectory(),
 ) {
     private val credentials = ConcurrentHashMap<DesktopTrackingService, DesktopTrackingCredentials>()
     private val pendingOAuth = ConcurrentHashMap<DesktopTrackingService, PendingOAuth>()
@@ -314,8 +320,7 @@ class DesktopScrobblingManager(
                     put("query", "mutation (\$mediaId: Int!) { SaveMediaListEntry(mediaId: \$mediaId, status: CURRENT, progress: 0) { id } }")
                     put("variables", buildJsonObject { put("mediaId", manga.id.toInt()) })
                 }
-                postJson("https://graphql.anilist.co", payload, token)["data"]!!.jsonObject
-                    ["SaveMediaListEntry"]!!.jsonObject["id"]!!.jsonPrimitive.content
+                postJson("https://graphql.anilist.co", payload, token)["data"]!!.jsonObject["SaveMediaListEntry"]!!.jsonObject["id"]!!.jsonPrimitive.content
             }
             DesktopTrackingService.MYANIMELIST -> {
                 val body = FormBody.Builder().add("status", "reading").add("score", "0").build()
@@ -341,8 +346,7 @@ class DesktopScrobblingManager(
                         })
                     })
                 }
-                postJson("https://kitsu.app/api/edge/library-entries?include=manga", payload, token)
-                    ["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+                postJson("https://kitsu.app/api/edge/library-entries?include=manga", payload, token)["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
             }
             DesktopTrackingService.SHIKIMORI -> {
                 val userId = credentials.user?.id ?: throw IllegalStateException("Shikimori account metadata is unavailable. Reconnect.")
@@ -353,8 +357,7 @@ class DesktopScrobblingManager(
                         put("user_id", userId.toLong())
                     })
                 }
-                postJson("https://shikimori.one/api/v2/user_rates", payload, token)
-                    ["id"]!!.jsonPrimitive.content
+                postJson("https://shikimori.one/api/v2/user_rates", payload, token)["id"]!!.jsonPrimitive.content
             }
         }
         synchronized(links) {
@@ -438,8 +441,7 @@ class DesktopScrobblingManager(
                 DesktopTrackingUser(value["id"]!!.jsonPrimitive.content, value["name"]!!.jsonPrimitive.content, value["picture"]?.jsonPrimitive?.contentOrNull)
             }
             DesktopTrackingService.KITSU -> {
-                val value = getJson("https://kitsu.app/api/edge/users?filter[self]=true", token)
-                    ["data"]!!.jsonArray.first().jsonObject
+                val value = getJson("https://kitsu.app/api/edge/users?filter[self]=true", token)["data"]!!.jsonArray.first().jsonObject
                 val attrs = value["attributes"]!!.jsonObject
                 DesktopTrackingUser(
                     value["id"]!!.jsonPrimitive.content,
@@ -463,7 +465,7 @@ class DesktopScrobblingManager(
         return postForm(url, body, null)
     }
 
-    private suspend fun postForm(url: String, body: okhttp3.RequestBody, token: String?): Map<String, String> =
+    private suspend fun postForm(url: String, body: okhttp3.RequestBody, token: String? = null): Map<String, String> =
         requestJson(url, token) { builder -> builder.post(body) }
 
     private suspend fun putForm(url: String, body: okhttp3.RequestBody, token: String): JsonObject =
@@ -606,12 +608,6 @@ class DesktopScrobblingManager(
         val bytes = ByteArray(byteCount)
         SecureRandom().nextBytes(bytes)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
-
-    private fun defaultDataDirectory(): Path {
-        val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-        return (xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share"))
-            .resolve("futon")
     }
 
     private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {

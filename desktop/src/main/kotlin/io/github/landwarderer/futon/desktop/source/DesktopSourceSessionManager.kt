@@ -68,6 +68,7 @@ class DesktopSourceSessionManager(
     }
 
     private fun parseHeaders(value: String): Map<String, String> {
+        require('\r' !in value) { "HTTP headers must use LF line endings; CR characters are rejected." }
         val result = linkedMapOf<String, String>()
         value.lineSequence().map(String::trim).filter(String::isNotEmpty).forEach { line ->
             val separator = line.indexOf(':')
