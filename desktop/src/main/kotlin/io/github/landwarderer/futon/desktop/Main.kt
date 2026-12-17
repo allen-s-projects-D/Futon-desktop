@@ -85,6 +85,10 @@ import io.github.landwarderer.futon.desktop.download.DesktopDownloadItem
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
+import io.github.landwarderer.futon.desktop.novel.DesktopNovel
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
@@ -144,6 +148,7 @@ private data class ReaderPageContent(val image: ImageBitmap? = null, val text: S
 private enum class Destination(val label: String) {
     Home("Home"),
     Explore("Discover"),
+    Novels("Light novels"),
     Library("Library"),
     Downloads("Downloads"),
     History("History"),
@@ -167,6 +172,7 @@ fun main() = application {
 @Composable
 private fun FutonDesktopApp() {
     val parserContext = remember { DesktopMangaLoaderContext() }
+    val novelService = remember { DesktopNovelService(parserContext.httpClient) }
     val libraryStore = remember { DesktopLibraryStore() }
     val syncRepository = remember { DesktopSyncRepository() }
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
@@ -661,6 +667,11 @@ private fun FutonDesktopApp() {
                         },
                         onSignOut = syncRepository::signOut,
                     )
+                    Destination.Novels -> NovelWorkspace(
+                        service = novelService,
+                        libraryStore = libraryStore,
+                        onLibraryChanged = ::refreshLibrary,
+                    )
                     Destination.Settings -> SettingsScreen(
                         sourceCount = sources.size,
                         libraryPath = libraryPathDescription(),
@@ -755,6 +766,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
         listOf(
             Destination.Home,
             Destination.Explore,
+            Destination.Novels,
             Destination.Library,
             Destination.Downloads,
             Destination.History,
@@ -1346,6 +1358,304 @@ private fun WebtoonPage(
             )
             failure != null -> Text(failure.orEmpty(), color = Color(0xFFFFB4A9))
             else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
+
+@Composable
+private fun NovelWorkspace(
+    service: DesktopNovelService,
+    libraryStore: DesktopLibraryStore,
+    onLibraryChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var sourceId by remember { mutableStateOf(service.sources.first().id) }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<DesktopNovel>>(emptyList()) }
+    var selectedDetails by remember { mutableStateOf<DesktopNovelDetails?>(null) }
+    var activeChapterIndex by remember { mutableStateOf<Int?>(null) }
+    var chapterContent by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun search() {
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            selectedDetails = null
+            activeChapterIndex = null
+            chapterContent = null
+            try {
+                results = service.search(sourceId, query)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to search this light novel source."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun openNovel(novel: DesktopNovel) {
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            try {
+                val details = service.details(novel)
+                selectedDetails = details
+                libraryStore.trackNovel(details.novel)
+                onLibraryChanged()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to load this novel."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun openChapter(index: Int) {
+        val details = selectedDetails ?: return
+        val chapter = details.chapters.getOrNull(index) ?: return
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            activeChapterIndex = index
+            chapterContent = ""
+            try {
+                val content = service.read(chapter, details.novel.sourceId)
+                chapterContent = content.text
+                libraryStore.trackNovel(details.novel)
+                libraryStore.updateProgress(
+                    id = "novel:${details.novel.sourceId}:${details.novel.id}",
+                    chapterTitle = chapter.title,
+                    pageIndex = 0,
+                    pageCount = 1,
+                    chapterId = index.toLong(),
+                )
+                onLibraryChanged()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                activeChapterIndex = null
+                chapterContent = null
+                errorMessage = error.message ?: "Unable to load this chapter."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    val details = selectedDetails
+    val chapterIndex = activeChapterIndex
+    val chapter = details?.chapters?.getOrNull(chapterIndex ?: -1)
+    when {
+        details != null && chapter != null && chapterContent != null -> NovelReaderScreen(
+            novelTitle = details.novel.title,
+            chapter = chapter,
+            content = chapterContent.orEmpty(),
+            loading = isLoading,
+            hasPrevious = chapterIndex!! > 0,
+            hasNext = chapterIndex < details.chapters.lastIndex,
+            onBack = { activeChapterIndex = null; chapterContent = null; errorMessage = null },
+            onPrevious = { openChapter(chapterIndex - 1) },
+            onNext = { openChapter(chapterIndex + 1) },
+        )
+        details != null -> NovelDetailsScreen(
+            details = details,
+            loading = isLoading,
+            error = errorMessage,
+            onBack = { selectedDetails = null; errorMessage = null },
+            onRead = ::openChapter,
+        )
+        else -> NovelBrowseScreen(
+            sources = service.sources,
+            selectedSourceId = sourceId,
+            query = query,
+            results = results,
+            loading = isLoading,
+            error = errorMessage,
+            recent = libraryStore.load().filter { it.format == "novel" }.take(6),
+            onSourceChanged = { sourceId = it; results = emptyList(); errorMessage = null },
+            onQueryChanged = { query = it },
+            onSearch = ::search,
+            onOpen = ::openNovel,
+            onResume = { item ->
+                val source = service.sources.firstOrNull { it.name == item.sourceName }
+                if (source == null || item.url.isNullOrBlank()) {
+                    errorMessage = "This saved novel source is no longer available."
+                } else {
+                    openNovel(
+                        DesktopNovel(
+                            id = item.url,
+                            sourceId = source.id,
+                            sourceName = source.name,
+                            title = item.title,
+                            url = item.url,
+                            coverUrl = item.coverUrl,
+                        ),
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NovelBrowseScreen(
+    sources: List<io.github.landwarderer.futon.desktop.novel.DesktopNovelSource>,
+    selectedSourceId: String,
+    query: String,
+    results: List<DesktopNovel>,
+    loading: Boolean,
+    error: String?,
+    recent: List<DesktopLibraryItem>,
+    onSourceChanged: (String) -> Unit,
+    onQueryChanged: (String) -> Unit,
+    onSearch: () -> Unit,
+    onOpen: (DesktopNovel) -> Unit,
+    onResume: (DesktopLibraryItem) -> Unit,
+) {
+    var sourceMenuExpanded by remember { mutableStateOf(false) }
+    val selectedSource = sources.first { it.id == selectedSourceId }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Light novels", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box {
+                OutlinedButton(onClick = { sourceMenuExpanded = true }) { Text(selectedSource.name) }
+                DropdownMenu(expanded = sourceMenuExpanded, onDismissRequest = { sourceMenuExpanded = false }) {
+                    sources.forEach { source ->
+                        DropdownMenuItem(
+                            text = { Text(source.name) },
+                            onClick = { onSourceChanged(source.id); sourceMenuExpanded = false },
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChanged,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("Search novels") },
+            )
+            Button(onClick = onSearch, enabled = !loading) { Text("Search") }
+        }
+        if (error != null) Text(error, color = Color(0xFFFFB4A9))
+        if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        if (recent.isNotEmpty() && results.isEmpty()) {
+            Text("Continue reading", color = Muted, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                recent.take(4).forEach { item ->
+                    OutlinedButton(onClick = { onResume(item) }) { Text(item.title.take(24), maxLines = 1) }
+                }
+            }
+        }
+        if (results.isEmpty() && !loading) {
+            EmptyState("Choose a source and search its catalogue. Source availability and selectors depend on each website.")
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(results, key = { it.id }) { novel ->
+                    Card(Modifier.fillMaxWidth().clickable { onOpen(novel) }) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!novel.coverUrl.isNullOrBlank()) RemoteCover(novel.coverUrl, Modifier.size(width = 54.dp, height = 72.dp))
+                            else Box(Modifier.size(width = 54.dp, height = 72.dp).background(PanelRaised, RoundedCornerShape(7.dp)))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(novel.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(novel.author ?: novel.sourceName, color = Muted, fontSize = 11.sp)
+                                novel.description?.let { Text(it, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) }
+                            }
+                            Text("Open", color = Gold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NovelDetailsScreen(
+    details: DesktopNovelDetails,
+    loading: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onRead: (Int) -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(details.novel.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(details.novel.author ?: details.novel.sourceName, color = Muted, fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = onBack) { Text("Back") }
+        }
+        details.novel.description?.let { Text(it, color = Muted, maxLines = 5, overflow = TextOverflow.Ellipsis) }
+        if (error != null) Text(error, color = Color(0xFFFFB4A9))
+        Text("${details.chapters.size} chapters", color = Muted, fontSize = 12.sp)
+        if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            items(details.chapters, key = { it.id }) { chapter ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onRead(chapter.index) }.background(Panel, RoundedCornerShape(8.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(chapter.title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("Read", color = Gold, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NovelReaderScreen(
+    novelTitle: String,
+    chapter: DesktopNovelChapter,
+    content: String,
+    loading: Boolean,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    onBack: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    var fontSize by remember(chapter.id) { mutableStateOf(18f) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(novelTitle, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(chapter.title, color = Muted, fontSize = 12.sp)
+            }
+            TextButton(onClick = { fontSize = (fontSize - 1f).coerceAtLeast(13f) }) { Text("A−") }
+            TextButton(onClick = { fontSize = (fontSize + 1f).coerceAtMost(30f) }) { Text("A+") }
+            OutlinedButton(onClick = onBack) { Text("Close") }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).background(Panel, RoundedCornerShape(10.dp)).padding(16.dp)) {
+            when {
+                loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else -> SelectionContainer {
+                    LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
+                        item {
+                            Text(
+                                content,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
+                                fontSize = fontSize.sp,
+                                lineHeight = (fontSize * 1.65f).sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            OutlinedButton(onClick = onPrevious, enabled = hasPrevious && !loading) { Text("Previous chapter") }
+            Spacer(Modifier.width(12.dp))
+            Button(onClick = onNext, enabled = hasNext && !loading) { Text("Next chapter") }
         }
     }
 }

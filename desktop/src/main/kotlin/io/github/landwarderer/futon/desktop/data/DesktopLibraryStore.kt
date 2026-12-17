@@ -147,6 +147,33 @@ class DesktopLibraryStore(
     }
 
     @Synchronized
+    fun trackNovel(novel: DesktopNovel): List<DesktopLibraryItem> {
+        val current = load().toMutableList()
+        val id = "novel:${novel.sourceId}:${novel.id}"
+        val existing = current.indexOfFirst { it.id == id }
+        val previous = current.getOrNull(existing)
+        val updated = DesktopLibraryItem(
+            id = id,
+            title = novel.title,
+            sourceName = novel.sourceName,
+            url = novel.url,
+            publicUrl = novel.url,
+            coverUrl = novel.coverUrl,
+            format = "novel",
+            isFavorite = previous?.isFavorite ?: false,
+            addedAt = previous?.addedAt ?: System.currentTimeMillis(),
+            lastReadAt = previous?.lastReadAt ?: 0L,
+            chapterTitle = previous?.chapterTitle,
+            chapterId = previous?.chapterId ?: 0L,
+            pageIndex = previous?.pageIndex ?: 0,
+            pageCount = previous?.pageCount ?: 0,
+        )
+        if (existing >= 0) current[existing] = updated else current.add(updated)
+        save(current)
+        return current
+    }
+
+    @Synchronized
     fun addLocal(path: Path): List<DesktopLibraryItem> {
         val absolute = path.toAbsolutePath().normalize()
         require(Files.isRegularFile(absolute)) { "Selected media file does not exist: $absolute" }
