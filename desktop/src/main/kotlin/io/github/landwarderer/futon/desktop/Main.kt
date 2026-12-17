@@ -808,7 +808,7 @@ private fun DetailsScreen(
 private fun LibraryScreen(
     entries: List<DesktopLibraryItem>,
     synced: List<DesktopSyncedManga>,
-    onOpenLocal: (DesktopLibraryItem) -> Unit,
+    onOpenItem: (DesktopLibraryItem) -> Unit,
     onOpenSynced: (DesktopSyncedManga) -> Unit,
     onImport: () -> Unit,
 ) {
