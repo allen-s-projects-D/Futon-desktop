@@ -6,9 +6,10 @@ A native Kotlin/JVM + Compose Desktop target is being developed alongside the An
 
 Build and test the Linux target independently from Android:
 ```bash
-./gradlew -p desktop test check
-./gradlew -p desktop run
-./gradlew -p desktop createDistributable packageDeb packageRpm
+cd desktop
+../gradlew test check
+../gradlew run
+../gradlew createDistributable packageDeb packageRpm
 ```
 
 See [desktop/PORTING_STATUS.md](desktop/PORTING_STATUS.md) for feature coverage, sync behavior, packaging, build instructions, and known gaps. Linux support is not guaranteed on every distribution, CPU architecture, libc version, or desktop environment.
