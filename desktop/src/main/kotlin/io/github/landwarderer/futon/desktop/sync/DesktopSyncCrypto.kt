@@ -99,6 +99,7 @@ class DesktopSyncCrypto {
             }
         } finally {
             passwordBytes.fill(0)
+            if (encoded.hasArray()) encoded.array().fill(0)
             masterKey.fill(0)
         }
     }
