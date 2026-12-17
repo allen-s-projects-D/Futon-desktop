@@ -12,7 +12,6 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
-import java.util.UUID
 
 @Serializable
 data class DesktopLibraryItem(
@@ -120,6 +119,31 @@ class DesktopLibraryStore(
     }
 
     @Synchronized
+    fun trackRemote(manga: Manga): List<DesktopLibraryItem> {
+        val current = load().toMutableList()
+        val id = remoteId(manga)
+        val existing = current.indexOfFirst { it.id == id }
+        val previous = current.getOrNull(existing)
+        val updated = DesktopLibraryItem(
+            id = id,
+            title = manga.title,
+            sourceName = manga.source.name,
+            url = manga.url,
+            publicUrl = manga.publicUrl,
+            coverUrl = manga.coverUrl,
+            isFavorite = previous?.isFavorite ?: false,
+            addedAt = previous?.addedAt ?: System.currentTimeMillis(),
+            lastReadAt = previous?.lastReadAt ?: 0L,
+            chapterTitle = previous?.chapterTitle,
+            pageIndex = previous?.pageIndex ?: 0,
+            pageCount = previous?.pageCount ?: 0,
+        )
+        if (existing >= 0) current[existing] = updated else current.add(updated)
+        save(current)
+        return current
+    }
+
+    @Synchronized
     fun addLocal(path: Path): List<DesktopLibraryItem> {
         val absolute = path.toAbsolutePath().normalize()
         require(Files.isRegularFile(absolute)) { "Selected media file does not exist: $absolute" }
@@ -184,7 +208,7 @@ class DesktopLibraryStore(
 
         private fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
-            val base = xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share")
+            val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
             return base.resolve("futon")
         }
 
