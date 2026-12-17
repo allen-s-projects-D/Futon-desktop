@@ -49,7 +49,7 @@ jobs:
       - name: Install Linux package tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot
+          sudo apt-get install --yes rpm fakeroot imagemagick
 
       - name: Run desktop tests and checks
         working-directory: desktop
@@ -72,6 +72,46 @@ jobs:
           mkdir -p desktop/build/outputs
           tar -C "$APP_ROOT" -czf desktop/build/outputs/futon-linux-portable.tar.gz .
 
+      - name: Build a portable AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_ROOT="desktop/build/compose/binaries/main/app"
+          APP_DIR="desktop/build/appimage/Futon.AppDir"
+          TOOL="desktop/build/outputs/appimagetool-x86_64.AppImage"
+          OUTPUT="desktop/build/outputs/futon-linux-x86_64.AppImage"
+          mkdir -p "$APP_DIR/usr/lib/futon" "$APP_DIR/usr/bin" desktop/build/outputs
+          cp -a "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
+          cat > "$APP_DIR/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export PATH="$HERE/usr/bin:$PATH"
+          exec "$HERE/usr/lib/futon/bin/futon" "$@"
+          EOF
+          chmod +x "$APP_DIR/AppRun"
+          ln -sf ../lib/futon/bin/futon "$APP_DIR/usr/bin/futon"
+          cat > "$APP_DIR/futon.desktop" <<'EOF'
+          [Desktop Entry]
+          Name=Futon
+          Comment=Futon manga and light novel reader
+          Exec=futon %U
+          Terminal=false
+          Type=Application
+          Categories=Office;Viewer;
+          StartupNotify=true
+          Icon=futon
+          EOF
+          convert -size 256x256 xc:'#171716' -fill '#D7B16D' -font DejaVu-Sans-Bold \
+            -pointsize 180 -gravity center -annotate +0+0 F "$APP_DIR/futon.png"
+          cp "$APP_DIR/futon.png" "$APP_DIR/.DirIcon"
+          curl --fail --location --retry 3 \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+            --output "$TOOL"
+          chmod +x "$TOOL"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$TOOL" "$APP_DIR" "$OUTPUT"
+          file "$OUTPUT"
+          test -s "$OUTPUT"
+
       - name: Upload Linux packages and portable application
         uses: actions/upload-artifact@v4
         with:
@@ -80,5 +120,6 @@ jobs:
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
             desktop/build/outputs/futon-linux-portable.tar.gz
+            desktop/build/outputs/futon-linux-x86_64.AppImage
           if-no-files-found: error
           retention-days: 14
