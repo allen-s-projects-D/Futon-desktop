@@ -2,7 +2,16 @@
 
 ## Linux desktop client
 
-A native Kotlin/JVM + Compose Desktop target is being developed alongside the Android app. The first implementation supports manga source browsing, local CBZ/PDF/EPUB reading, a desktop library, and opt-in encrypted sync of reading history, favorites, and categories with Futon on Android. See [desktop/PORTING_STATUS.md](desktop/PORTING_STATUS.md) for current feature coverage, build instructions, packaging, and known gaps. Linux support is not yet validated on every distribution or CPU architecture.
+A native Kotlin/JVM + Compose Desktop target is being developed alongside the Android app. It supports manga source browsing, local CBZ/PDF/EPUB reading, a desktop library, and opt-in encrypted phone synchronization. Sync uses Futon's existing Android-compatible Argon2id/HKDF/AES-256-GCM protocol, including full-vault snapshots and granular history, favorites, categories, and bookmarks. It includes conflict resolution, tombstones, optional automatic sync while the app is running, master-password rotation, and recovery-kit export.
+
+Build and test the Linux target independently from Android:
+```bash
+./gradlew -p desktop test check
+./gradlew -p desktop run
+./gradlew -p desktop createDistributable packageDeb packageRpm
+```
+
+See [desktop/PORTING_STATUS.md](desktop/PORTING_STATUS.md) for feature coverage, sync behavior, packaging, build instructions, and known gaps. Linux support is not guaranteed on every distribution, CPU architecture, libc version, or desktop environment.
 
 
 **Futon is a free and open-source manga and light novel reader for Android with built-in online content sources.**
