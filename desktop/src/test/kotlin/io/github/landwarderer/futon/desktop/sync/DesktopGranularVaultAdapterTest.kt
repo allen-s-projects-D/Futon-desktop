@@ -104,6 +104,40 @@ class DesktopGranularVaultAdapterTest {
     }
 
     @Test
+    fun favouriteUpsertIsIgnoredWhenItsCategoryWasDeleted() {
+        val initial = baseSnapshot().let { base ->
+            val deletedFavouriteCategory = buildJsonObject {
+                put("category_id", 5)
+                put("created_at", 10L)
+                put("updated_at", 20L)
+                put("deleted_at", 30L)
+                put("title", "Removed")
+                put("sync_id", "removed-category")
+            }
+            JsonObject(base.toMutableMap() + ("categories" to JsonArray(listOf(deletedFavouriteCategory))))
+        }
+        val favourite = buildJsonObject {
+            put("manga_id", 42L)
+            put("category_id", 5L)
+            put("sort_key", 0)
+            put("pinned", false)
+            put("created_at", 40L)
+            put("manga", manga())
+            put("category_sync_id", "removed-category")
+        }
+        val payload = buildJsonObject {
+            put("type", "favourite")
+            put("favourite", favourite)
+            put("category_sync_id", "removed-category")
+            put("deleted_at", 0L)
+        }
+
+        val updated = apply(initial, "favourite:42:removed-category", payload)
+
+        assertTrue(updated["favourites"]!!.jsonArray.isEmpty())
+    }
+
+    @Test
     fun bookmarkTombstoneRemovesOnlyTheMatchingPage() {
         val initial = baseSnapshot().let { base ->
             val bookmarkGroup = buildJsonObject {
