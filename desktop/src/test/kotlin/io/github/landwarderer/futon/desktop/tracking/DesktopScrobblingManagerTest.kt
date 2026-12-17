@@ -62,6 +62,16 @@ class DesktopScrobblingManagerTest {
     }
 
     @Test
+    fun rereadingIsOnlyAvailableWhereAndroidSupportsIt() {
+        assertTrue(DesktopTrackingStatus.RE_READING.supportedServices.contains(DesktopTrackingService.ANILIST))
+        assertTrue(DesktopTrackingStatus.RE_READING.supportedServices.contains(DesktopTrackingService.SHIKIMORI))
+        assertTrue(!DesktopTrackingStatus.RE_READING.supportedServices.contains(DesktopTrackingService.MYANIMELIST))
+        assertTrue(!DesktopTrackingStatus.RE_READING.supportedServices.contains(DesktopTrackingService.KITSU))
+        assertEquals("REPEATING", DesktopTrackingStatus.RE_READING.aniList)
+        assertEquals("rewatching", DesktopTrackingStatus.RE_READING.shikimori)
+    }
+
+    @Test
     fun allFourProvidersAreAvailable() {
         assertEquals(4, DesktopTrackingService.entries.size)
     }

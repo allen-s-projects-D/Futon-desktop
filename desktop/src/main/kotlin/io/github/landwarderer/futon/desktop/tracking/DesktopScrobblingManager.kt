@@ -46,16 +46,25 @@ enum class DesktopTrackingService(val label: String, val supportsOAuth: Boolean)
 
 enum class DesktopTrackingStatus(
     val label: String,
-    val aniList: String,
-    val myAnimeList: String,
-    val kitsu: String,
-    val shikimori: String,
+    val aniList: String?,
+    val myAnimeList: String?,
+    val kitsu: String?,
+    val shikimori: String?,
+    val supportedServices: Set<DesktopTrackingService>,
 ) {
-    READING("Reading", "CURRENT", "reading", "current", "watching"),
-    COMPLETED("Completed", "COMPLETED", "completed", "completed", "completed"),
-    ON_HOLD("On hold", "PAUSED", "on_hold", "on_hold", "on_hold"),
-    DROPPED("Dropped", "DROPPED", "dropped", "dropped", "dropped"),
-    PLANNED("Planned", "PLANNING", "plan_to_read", "planned", "planned"),
+    READING("Reading", "CURRENT", "reading", "current", "watching", DesktopTrackingService.entries.toSet()),
+    RE_READING(
+        "Re-reading",
+        "REPEATING",
+        null,
+        null,
+        "rewatching",
+        setOf(DesktopTrackingService.ANILIST, DesktopTrackingService.SHIKIMORI),
+    ),
+    COMPLETED("Completed", "COMPLETED", "completed", "completed", "completed", DesktopTrackingService.entries.toSet()),
+    ON_HOLD("On hold", "PAUSED", "on_hold", "on_hold", "on_hold", DesktopTrackingService.entries.toSet()),
+    DROPPED("Dropped", "DROPPED", "dropped", "dropped", "dropped", DesktopTrackingService.entries.toSet()),
+    PLANNED("Planned", "PLANNING", "plan_to_read", "planned", "planned", DesktopTrackingService.entries.toSet()),
 }
 
 @Serializable
@@ -406,6 +415,9 @@ class DesktopScrobblingManager(
         score: Int?,
         comment: String?,
     ) {
+        require(service in status.supportedServices) {
+            status.label + " is not supported by " + service.label + "."
+        }
         require(score == null || score in 0..10) { "Tracking score must be between 0 and 10." }
         val normalizedComment = comment?.trim()?.takeIf { it.isNotEmpty() }
         require(normalizedComment == null || normalizedComment.length <= MAX_COMMENT_CHARS) {
@@ -421,7 +433,7 @@ class DesktopScrobblingManager(
                     put("query", "mutation (\$id: Int!, \$status: MediaListStatus, \$scoreRaw: Int, \$notes: String) { SaveMediaListEntry(id: \$id, status: \$status, scoreRaw: \$scoreRaw, notes: \$notes) { id status scoreRaw notes } }")
                     put("variables", buildJsonObject {
                         put("id", entry.entryId.toInt())
-                        put("status", status.aniList)
+                        put("status", status.aniList ?: error("Unsupported AniList status."))
                         score?.let { put("scoreRaw", it * 10) }
                         normalizedComment?.let { put("notes", it) }
                     })
@@ -430,7 +442,7 @@ class DesktopScrobblingManager(
             }
             DesktopTrackingService.MYANIMELIST -> {
                 val body = FormBody.Builder()
-                    .add("status", status.myAnimeList)
+                    .add("status", status.myAnimeList ?: error("Unsupported MyAnimeList status."))
                     .apply {
                         score?.let { add("score", it.toString()) }
                         normalizedComment?.let { add("comments", it) }
@@ -448,8 +460,8 @@ class DesktopScrobblingManager(
                         put("type", "libraryEntries")
                         put("id", entry.entryId)
                         put("attributes", buildJsonObject {
-                            put("status", status.kitsu)
-                            score?.let { put("ratingTwenty", it * 2) }
+                            put("status", status.kitsu ?: error("Unsupported Kitsu status."))
+                            score?.let { put("ratingTwenty", (it * 2).coerceIn(2, 20)) }
                             normalizedComment?.let { put("notes", it) }
                         })
                     })
@@ -465,12 +477,12 @@ class DesktopScrobblingManager(
             DesktopTrackingService.SHIKIMORI -> {
                 val payload = buildJsonObject {
                     put("user_rate", buildJsonObject {
-                        put("status", status.shikimori)
+                        put("status", status.shikimori ?: error("Unsupported Shikimori status."))
                         score?.let { put("score", it) }
                         normalizedComment?.let { put("text", it) }
                     })
                 }
-                putJson(
+                patchJson(
                     "https://shikimori.one/api/v2/user_rates/" + entry.entryId,
                     payload,
                     token,
@@ -528,6 +540,9 @@ class DesktopScrobblingManager(
             }
         }
     }
+
+    fun supportedStatuses(service: DesktopTrackingService): List<DesktopTrackingStatus> =
+        DesktopTrackingStatus.entries.filter { service in it.supportedServices }
 
     fun linkedTitle(service: DesktopTrackingService, sourceKey: String): String? =
         synchronized(links) { links.firstOrNull { it.service == service && it.sourceKey == sourceKey }?.title }

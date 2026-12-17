@@ -3112,7 +3112,7 @@ private fun TrackingScreen(
                                     expanded = trackingStatusMenu,
                                     onDismissRequest = { trackingStatusMenu = false },
                                 ) {
-                                    io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus.entries.forEach { option ->
+                                    manager.supportedStatuses(selectedService).forEach { option ->
                                         DropdownMenuItem(
                                             text = { Text(option.label) },
                                             onClick = {
