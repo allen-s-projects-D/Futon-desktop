@@ -545,8 +545,11 @@ class DesktopSyncRepository(
             as? JsonObject
         if (defaultCategory == null) {
             val now = System.currentTimeMillis()
+            val nextCategoryId = (categories.maxOfOrNull {
+                (it as? JsonObject)?.longValue("category_id")?.toInt() ?: 0
+            } ?: 0) + 1
             defaultCategory = buildJsonObject {
-                put("category_id", 1)
+                put("category_id", nextCategoryId)
                 put("created_at", now)
                 put("sort_key", 0)
                 put("title", "Default")
