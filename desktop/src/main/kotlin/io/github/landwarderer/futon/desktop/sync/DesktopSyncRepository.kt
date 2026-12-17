@@ -18,6 +18,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import io.github.landwarderer.futon.desktop.data.DesktopLibraryCategory
+import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaPage
@@ -739,78 +741,131 @@ class DesktopSyncRepository(
      * Brings locally-read or locally-favorited desktop items into the shared phone snapshot.
      * Existing phone records win unless the desktop copy has a newer timestamp.
      */
-    fun mergeLocalLibrary(items: List<io.github.landwarderer.futon.desktop.data.DesktopLibraryItem>) {
+    fun mergeLocalLibrary(
+        items: List<DesktopLibraryItem>,
+        localCategories: List<DesktopLibraryCategory> = emptyList(),
+    ) {
         var current = snapshot ?: return
         val pushAll = lastLocalPushTimestamp <= 0L
-        val now = System.currentTimeMillis()
-        val categories = current["categories"].asArray().orEmpty().toMutableList()
-        val shouldImportFavorite = items.any { item ->
-            item.isFavorite &&
-                (pushAll || item.addedAt >= lastLocalPushTimestamp) &&
-                item.sourceName != null &&
-                item.url != null
+        val existingCategories = current["categories"].asArray().orEmpty().toMutableList()
+        val categoryIds = existingCategories.mapNotNull { element ->
+            val value = element as? JsonObject ?: return@mapNotNull null
+            value.stringValue("sync_id")?.let { it to value }
+        }.toMap().toMutableMap()
+        var nextCategoryId = (existingCategories.maxOfOrNull {
+            (it as? JsonObject)?.longValue("category_id")?.toInt() ?: 0
+        } ?: 0) + 1
+
+        // Merge the desktop's category definitions first so favorite rows can reference stable sync IDs.
+        for (local in localCategories) {
+            if (!pushAll && local.updatedAt < lastLocalPushTimestamp) continue
+            val old = categoryIds[local.syncId]
+            val categoryId = old?.longValue("category_id")?.toInt() ?: nextCategoryId++
+            val createdAt = old?.longValue("created_at") ?: local.createdAt
+            val updatedAt = maxOf(local.updatedAt, old?.longValue("updated_at") ?: 0L)
+            val replacement = buildJsonObject {
+                put("category_id", categoryId)
+                put("created_at", createdAt)
+                put("sort_key", local.sortKey)
+                put("title", local.title)
+                put("order", local.order)
+                put("track", local.isTrackingEnabled)
+                put("show_in_lib", local.isVisibleInLibrary)
+                put("deleted_at", 0)
+                put("updated_at", updatedAt)
+                put("sync_id", local.syncId)
+            }
+            existingCategories.removeAll {
+                (it as? JsonObject)?.stringValue("sync_id") == local.syncId
+            }
+            existingCategories += replacement
+            categoryIds[local.syncId] = replacement
         }
-        val category = if (shouldImportFavorite) {
-            categories.firstOrNull {
-                (it as? JsonObject)?.stringValue("sync_id") == DEFAULT_CATEGORY_SYNC_ID
-            } as? JsonObject ?: buildJsonObject {
-                put("category_id", 1)
+
+        val changedLocalItems = items.filter { item ->
+            item.sourceName != null && item.url != null &&
+                (pushAll || item.updatedAt >= lastLocalPushTimestamp)
+        }
+        val needsDefaultCategory = changedLocalItems.any { it.isFavorite && it.categorySyncIds.isEmpty() }
+        if (needsDefaultCategory && DEFAULT_CATEGORY_SYNC_ID !in categoryIds) {
+            val now = System.currentTimeMillis()
+            val defaultCategory = buildJsonObject {
+                put("category_id", nextCategoryId++)
                 put("created_at", now)
-                put("sort_key", 0)
-                put("title", "Desktop")
+                put("sort_key", -1)
+                put("title", "Default")
                 put("order", "NEWEST")
                 put("track", true)
                 put("show_in_lib", true)
+                put("deleted_at", 0)
                 put("updated_at", now)
                 put("sync_id", DEFAULT_CATEGORY_SYNC_ID)
-            }.also { categories += it }
-        } else {
-            null
+            }
+            existingCategories += defaultCategory
+            categoryIds[DEFAULT_CATEGORY_SYNC_ID] = defaultCategory
         }
+
         val favourites = current["favourites"].asArray().orEmpty().toMutableList()
         val history = current["history"].asArray().orEmpty().toMutableList()
-        for (item in items) {
-            val source = item.sourceName ?: continue
-            val url = item.url ?: continue
-            val publicUrl = item.publicUrl ?: url
+
+        for (item in changedLocalItems) {
+            val mangaId = remoteId(item.id)
             val manga = localMangaBackup(item)
-            if (item.isFavorite && (pushAll || item.addedAt >= lastLocalPushTimestamp)) {
-                val activeCategory = category ?: continue
-                val favourite = buildJsonObject {
-                    put("manga_id", remoteId(item.id))
-                    put("category_id", activeCategory.longValue("category_id") ?: 1L)
-                    put("sort_key", 0)
-                    put("pinned", false)
-                    put("created_at", item.addedAt)
-                    put("manga", manga)
-                    put("category_sync_id", DEFAULT_CATEGORY_SYNC_ID)
-                }
-                val index = favourites.indexOfFirst {
-                    val old = it as? JsonObject ?: return@indexOfFirst false
-                    old.longValue("manga_id") == remoteId(item.id) && old.categorySyncId() == DEFAULT_CATEGORY_SYNC_ID
-                }
-                if (index < 0) favourites += favourite
-                else if (((favourites[index] as? JsonObject)?.longValue("created_at") ?: 0L) <= item.addedAt) {
-                    favourites[index] = favourite
-                }
+            val targets = if (item.isFavorite) {
+                item.categorySyncIds.ifEmpty { listOf(DEFAULT_CATEGORY_SYNC_ID) }.distinct()
+            } else {
+                emptyList()
             }
-            if (
-                item.lastReadAt > 0L &&
-                (pushAll || item.lastReadAt >= lastLocalPushTimestamp)
-            ) {
+            val existingForManga = favourites.mapNotNull { element ->
+                (element as? JsonObject)?.takeIf { it.longValue("manga_id") == mangaId }
+            }
+            existingForManga.filter { old ->
+                old.categorySyncId() !in targets
+            }.forEach { stale ->
+                val tombstone = DesktopGranularVaultAdapter.favouriteTombstone(stale, item.updatedAt)
+                localTombstones[tombstone.id] = tombstone
+                favourites.removeAll { it == stale }
+            }
+
+            for (categorySyncId in targets) {
+                val category = categoryIds[categorySyncId] ?: continue
+                val categoryId = category.longValue("category_id") ?: continue
+                val oldIndex = favourites.indexOfFirst {
+                    val old = it as? JsonObject ?: return@indexOfFirst false
+                    old.longValue("manga_id") == mangaId && old.categorySyncId() == categorySyncId
+                }
+                val old = favourites.getOrNull(oldIndex) as? JsonObject
+                val favoriteCreatedAt = old?.longValue("created_at") ?: item.addedAt
+                val favorite = buildJsonObject {
+                    put("manga_id", mangaId)
+                    put("category_id", categoryId)
+                    put("sort_key", old?.longValue("sort_key")?.toInt() ?: 0)
+                    put("pinned", item.isPinned)
+                    put("created_at", favoriteCreatedAt)
+                    put("updated_at", maxOf(item.updatedAt, old?.longValue("updated_at") ?: 0L))
+                    put("manga", manga)
+                    put("category_sync_id", categorySyncId)
+                }
+                if (oldIndex < 0) favourites += favorite else favourites[oldIndex] = favorite
+            }
+
+            if (item.lastReadAt > 0L) {
                 val read = buildJsonObject {
-                    put("manga_id", remoteId(item.id))
+                    put("manga_id", mangaId)
                     put("created_at", item.addedAt)
                     put("updated_at", item.lastReadAt)
                     put("chapter_id", item.chapterId)
                     put("page", item.pageIndex)
                     put("scroll", 0f)
-                    put("percent", if (item.pageCount > 0) ((item.pageIndex + 1).toFloat() / item.pageCount).coerceIn(0f, 1f) else 0f)
+                    put(
+                        "percent",
+                        if (item.pageCount > 0) ((item.pageIndex + 1).toFloat() / item.pageCount).coerceIn(0f, 1f) else 0f,
+                    )
                     put("chapters", item.pageCount)
                     put("manga", manga)
                 }
                 val index = history.indexOfFirst {
-                    (it as? JsonObject)?.longValue("manga_id") == remoteId(item.id)
+                    (it as? JsonObject)?.longValue("manga_id") == mangaId
                 }
                 if (index < 0) history += read
                 else if (((history[index] as? JsonObject)?.longValue("updated_at") ?: 0L) <= item.lastReadAt) {
@@ -818,8 +873,9 @@ class DesktopSyncRepository(
                 }
             }
         }
+
         current = current.withArrays(
-            "categories" to JsonArray(categories),
+            "categories" to JsonArray(existingCategories),
             "favourites" to JsonArray(favourites),
             "history" to JsonArray(history),
         )
@@ -828,6 +884,24 @@ class DesktopSyncRepository(
             localChangesPending = true
             persistCache()
         }
+    }
+
+    fun syncedCategories(): List<DesktopLibraryCategory> {
+        val current = snapshot ?: return emptyList()
+        return current["categories"].asArray().orEmpty().mapNotNull { element ->
+            val category = element as? JsonObject ?: return@mapNotNull null
+            val syncId = category.stringValue("sync_id") ?: return@mapNotNull null
+            DesktopLibraryCategory(
+                syncId = syncId,
+                title = category.stringValue("title") ?: return@mapNotNull null,
+                sortKey = category.longValue("sort_key")?.toInt() ?: 0,
+                order = category.stringValue("order") ?: "NEWEST",
+                createdAt = category.longValue("created_at") ?: 0L,
+                updatedAt = category.longValue("updated_at") ?: category.longValue("created_at") ?: 0L,
+                isTrackingEnabled = category["track"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true,
+                isVisibleInLibrary = category["show_in_lib"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true,
+            )
+        }.sortedBy { it.sortKey }
     }
 
     fun syncedManga(): List<DesktopSyncedManga> {

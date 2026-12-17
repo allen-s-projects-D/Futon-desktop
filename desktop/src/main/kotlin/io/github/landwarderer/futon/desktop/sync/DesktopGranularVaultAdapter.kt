@@ -88,7 +88,8 @@ internal object DesktopGranularVaultAdapter {
             primaryKey = "manga_id",
             secondaryKey = "category_sync_id",
             fallbackSecondaryKey = "category_id",
-            timestampKey = "created_at",
+            timestampKey = "updated_at",
+            fallbackTimestampKey = "created_at",
         )
         merged["bookmarks"] = mergeBookmarks(
             remote["bookmarks"].asArray(),
@@ -175,7 +176,8 @@ internal object DesktopGranularVaultAdapter {
                 ?: favourite.longValue("category_id")?.toString()
                 ?: return@forEach
             val createdAt = favourite.longValue("created_at") ?: 0L
-            if (forceAll || createdAt >= lastLocalPushTimestamp) {
+            val updatedAt = maxOf(createdAt, favourite.longValue("updated_at") ?: 0L)
+            if (forceAll || updatedAt >= lastLocalPushTimestamp) {
                 add(
                     id = "favourite:$mangaId:$categorySyncId",
                     payload = buildJsonObject {
@@ -351,8 +353,15 @@ internal object DesktopGranularVaultAdapter {
             val record = it as? JsonObject ?: return@firstOrNull false
             record.longValue("manga_id") == mangaId && record.favouriteCategoryId() == categorySyncId
         } as? JsonObject
-        val oldTime = old?.let { maxOf(it.longValue("created_at") ?: 0L, it.longValue("deleted_at") ?: 0L) } ?: -1L
-        val remoteTime = maxOf(favourite.longValue("created_at") ?: 0L, deletedAt)
+        val oldTime = old?.let {
+            maxOf(it.longValue("created_at") ?: 0L, it.longValue("updated_at") ?: 0L, it.longValue("deleted_at") ?: 0L)
+        } ?: -1L
+        val remoteTime = maxOf(
+            favourite.longValue("created_at") ?: 0L,
+            favourite.longValue("updated_at") ?: 0L,
+            item.updatedAt,
+            deletedAt,
+        )
         if (remoteTime < oldTime) return Applied(snapshot, false)
         val updated = if (deletedAt > 0L) {
             JsonArray(existing.filterNot {

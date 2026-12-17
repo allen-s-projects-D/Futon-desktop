@@ -124,6 +124,31 @@ class DesktopLibraryStore(
     }
 
     @Synchronized
+    fun replaceCategories(categories: List<DesktopLibraryCategory>) {
+        val document = loadDocument()
+        val validIds = categories.mapTo(HashSet()) { it.syncId }
+        val updatedItems = document.items.map { item ->
+            if (item.categorySyncIds.isEmpty()) item
+            else {
+                val retained = item.categorySyncIds.filter { it in validIds }
+                if (retained.size == item.categorySyncIds.size) item
+                else item.copy(
+                    categorySyncIds = retained,
+                    isFavorite = retained.isNotEmpty(),
+                    isPinned = retained.isNotEmpty() && item.isPinned,
+                    updatedAt = System.currentTimeMillis(),
+                )
+            }
+        }
+        saveDocument(
+            document.copy(
+                items = updatedItems,
+                categories = categories.distinctBy { it.syncId }.sortedBy { it.sortKey },
+            ),
+        )
+    }
+
+    @Synchronized
     fun deleteCategory(syncId: String): List<DesktopLibraryItem> {
         val document = loadDocument()
         if (document.categories.none { it.syncId == syncId }) return document.items
