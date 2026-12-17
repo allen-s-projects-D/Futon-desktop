@@ -2,17 +2,14 @@
 
 ## Linux desktop client
 
-A native Kotlin/JVM + Compose Desktop target is being developed alongside the Android app. It supports manga source browsing, local CBZ/PDF/EPUB reading, a desktop library, and opt-in encrypted phone synchronization. Sync uses Futon's existing Android-compatible Argon2id/HKDF/AES-256-GCM protocol, including full-vault snapshots and granular history, favorites, categories, and bookmarks. It includes conflict resolution, tombstones, optional automatic sync while the app is running, master-password rotation, and recovery-kit export.
+Futon Desktop is an in-progress native Kotlin/JVM + Compose Desktop client alongside the Android app. The current subset includes manga discovery through JVM-compatible parsers, a desktop library, reading progress/history, local CBZ/PDF/EPUB reading, bookmarks, and optional encrypted phone sync.
 
-Build and test the Linux target independently from Android:
-```bash
-cd desktop
-../gradlew test check
-../gradlew run
-../gradlew createDistributable packageDeb packageRpm
-```
+**It is not yet feature-complete or a replacement for the Android app.** Android-only source integrations, downloads, reader features, tracking/scrobbling, advanced library tools, and several account/security features remain unported. Linux CI has not yet completed successfully, and there is no stable Linux release package available yet.
 
-See [desktop/PORTING_STATUS.md](desktop/PORTING_STATUS.md) for feature coverage, sync behavior, packaging, build instructions, and known gaps. Linux support is not guaranteed on every distribution, CPU architecture, libc version, or desktop environment.
+- [Linux installation, build, first-run, and user guide](desktop/README.md)
+- [Porting status and remaining Android parity gaps](desktop/PORTING_STATUS.md)
+
+The standalone desktop build can be run from the `desktop/` directory with `../gradlew run`. See the installation guide for Debian, RPM, and portable application build/install instructions and their current verification status.
 
 
 **Futon is a free and open-source manga and light novel reader for Android with built-in online content sources.**
