@@ -37,6 +37,23 @@ internal object DesktopGranularVaultAdapter {
         }
     }
 
+    fun applyLocalTombstones(
+        initialSnapshot: JsonObject,
+        tombstones: Collection<DesktopSyncTombstone>,
+    ): JsonObject {
+        return tombstones.fold(initialSnapshot) { current, tombstone ->
+            val item = DesktopVaultItem(
+                id = tombstone.id,
+                encryptedPayload = "",
+                version = 0L,
+                deletedAt = tombstone.deletedAt,
+                createdAt = tombstone.deletedAt,
+                updatedAt = tombstone.deletedAt,
+            )
+            apply(current, item, tombstone.payload).snapshot
+        }
+    }
+
     fun mergeSnapshots(remote: JsonObject, local: JsonObject): JsonObject {
         val merged = remote.toMutableMap()
         merged["history"] = mergeArray(
