@@ -14,7 +14,7 @@ The desktop app is a separate Kotlin/JVM + Compose Desktop client. Android remai
 | Source authentication | Core flow implemented | Per-source HTTP headers/cookies are shared by manga parsers and novel adapters. Secret Service persistence is used when available. Browser challenge hand-off and all Android source configuration editors remain incomplete. |
 | Extension management | Desktop API implemented | Signed JVM JAR inspect/download/install/trust/uninstall and extension-provided sources. Android APK/DEX Mihon/Tachiyomi extensions cannot run through this API. Extensions are not sandboxed. |
 | Tracking/scrobbling | Core provider flows implemented | AniList, MyAnimeList, Kitsu and Shikimori connection, search/link and chapter progress updates. Android's complete rating/status/comment/editor and provider UI parity is not yet implemented. |
-| Linux packaging | CI pipeline configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are built for x86-64. CI baseline is Ubuntu 24.04; ARM64, 32-bit and musl/Alpine are not targets. |
+| Linux packaging | CI pipeline configured | Debian, RPM, AppImage, Flatpak and portable tar outputs are configured for x86-64 and ARM64 using Ubuntu 24.04 runners. Each architecture still needs a successful workflow run and smoke test. 32-bit and musl/Alpine are not targets. |
 
 ## Manga and novel downloads
 
@@ -56,14 +56,14 @@ Important limitations:
 
 ## Linux packaging and compatibility
 
-The CI job targets Ubuntu 24.04 x86-64 with JDK 17 and builds:
+The CI matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 17 and builds:
 
 - Debian and RPM packages from the jpackage application image.
 - A portable tar.gz with the application image and bundled Java runtime.
-- An x86-64 AppImage.
-- An x86-64 Flatpak bundle using the Freedesktop 26.08 runtime.
+- An architecture-matched AppImage.
+- An architecture-matched Flatpak bundle using the Freedesktop 26.08 runtime.
 
-These portable formats reduce package-manager and distribution-specific dependency friction; they do not remove host kernel, graphics, GPU, filesystem or architecture dependencies. The Flatpak manifest requests home-directory access for local file import/data and Secret Service D-Bus access. ARM64, 32-bit, musl/Alpine and other architectures are not currently included. Each artifact still needs real installation/smoke tests on a user's target distribution before that distribution can be called supported.
+These portable formats reduce package-manager and distribution-specific dependency friction; they do not remove host kernel, graphics, GPU, filesystem or architecture dependencies. The Flatpak manifest requests home-directory access for local file import/data and Secret Service D-Bus access. ARM64 is included in the packaging matrix but remains unverified until its workflow completes. 32-bit and musl/Alpine are not currently included. Each artifact still needs real installation/smoke tests on a user's target distribution before that distribution can be called supported.
 
 ## Remaining Android-only parity work
 

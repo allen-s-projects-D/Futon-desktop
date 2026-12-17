@@ -27,7 +27,7 @@ Desktop extensions are JVM code and execute with the same user permissions as Fu
 
 ## Linux compatibility and packages
 
-The current workflow builds on **Ubuntu 24.04 x86-64** and generates:
+The current workflow matrix is configured to build on **Ubuntu 24.04 x86-64 and Ubuntu 24.04 ARM64** and generate:
 
 - Debian package (.deb).
 - RPM package (.rpm).
@@ -35,7 +35,7 @@ The current workflow builds on **Ubuntu 24.04 x86-64** and generates:
 - Flatpak bundle.
 - Portable tar.gz with the jpackage application image and bundled Java runtime.
 
-These formats broaden distribution coverage: Debian/RPM packages suit their package-manager families, while AppImage and Flatpak are distribution-neutral formats. They do not guarantee compatibility with every kernel, libc, GPU/graphics stack, desktop environment, or filesystem. ARM64, 32-bit, musl/Alpine, and other architectures are not release targets yet.
+These formats broaden distribution coverage: Debian/RPM packages suit their package-manager families, while AppImage and Flatpak are distribution-neutral formats. They do not guarantee compatibility with every kernel, libc, GPU/graphics stack, desktop environment, or filesystem. The matrix is configured for x86-64 and ARM64, but each architecture still requires a successful build and target-machine smoke test. 32-bit and musl/Alpine are not targets.
 
 GitHub Actions artifacts are temporary (currently 14-day retention), not a stable public release. See the [Linux desktop workflow](https://github.com/allen-s-projects-D/Futon-desktop/actions/workflows/linux-desktop.yml) for the latest artifacts after a successful run.
 
@@ -184,7 +184,7 @@ The Flatpak bundle grants home-directory access for desktop file imports and dat
 
 ## Automated verification
 
-The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The current workflow targets Ubuntu 24.04 x86-64 with JDK 17. A successful CI run verifies this build pipeline on that runner, not installation on every Linux distribution.
+The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The workflow matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 17. A successful CI run verifies a build pipeline on the corresponding runner, not installation on every Linux distribution.
 
 ## Remaining Android parity work
 
