@@ -469,9 +469,10 @@ class DesktopSyncRepository(
      * All local sync metadata is cached in an AES-GCM envelope encrypted by the account vault key.
      */
     suspend fun syncNow(
-        localLibrary: List<io.github.landwarderer.futon.desktop.data.DesktopLibraryItem>? = null,
+        localLibrary: List<DesktopLibraryItem>? = null,
+        localCategories: List<DesktopLibraryCategory> = emptyList(),
     ) = syncMutex.withLock {
-        localLibrary?.let(::mergeLocalLibrary)
+        localLibrary?.let { mergeLocalLibrary(it, localCategories) }
         performSync(forceSnapshotOverwrite = false)
     }
 
