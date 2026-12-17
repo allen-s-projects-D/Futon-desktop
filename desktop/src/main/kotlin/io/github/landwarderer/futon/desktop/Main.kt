@@ -3,6 +3,10 @@ package io.github.landwarderer.futon.desktop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +47,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,11 +57,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +96,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
 import okhttp3.Request
 import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -114,6 +132,14 @@ private val AppScheme: ColorScheme = darkColorScheme(
     surfaceVariant = PanelRaised,
     onSurfaceVariant = Muted,
 )
+
+private enum class ReaderDisplayMode(val label: String) {
+    PAGED("Paged"),
+    DOUBLE_PAGE("Two-page"),
+    WEBTOON("Webtoon"),
+}
+
+private data class ReaderPageContent(val image: ImageBitmap? = null, val text: String? = null)
 
 private enum class Destination(val label: String) {
     Home("Home"),
@@ -167,7 +193,11 @@ private fun FutonDesktopApp() {
     var localReaderItem by remember { mutableStateOf<DesktopLibraryItem?>(null) }
     var readerPageIndex by remember { mutableStateOf(0) }
     var readerImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var readerNextImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var readerText by remember { mutableStateOf<String?>(null) }
+    var readerNextText by remember { mutableStateOf<String?>(null) }
+    var readerDisplayMode by remember { mutableStateOf(ReaderDisplayMode.PAGED) }
+    var readerRightToLeft by remember { mutableStateOf(false) }
     var readerLoading by remember { mutableStateOf(false) }
     var searchLoading by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
@@ -430,18 +460,31 @@ private fun FutonDesktopApp() {
         if (destination != Destination.Reader) return@LaunchedEffect
         readerLoading = true
         readerImage = null
+        readerNextImage = null
         readerText = null
+        readerNextText = null
         try {
             val local = localReaderItem
             if (local != null) {
-                val page = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, readerPageIndex) }
-                readerImage = page.image?.toComposeImageBitmap()
-                readerText = page.text
+                val currentPage = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, readerPageIndex) }
+                readerImage = currentPage.image?.toComposeImageBitmap()
+                readerText = currentPage.text
+                if (readerPageIndex + 1 < local.pageCount) {
+                    val nextPage = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, readerPageIndex + 1) }
+                    readerNextImage = nextPage.image?.toComposeImageBitmap()
+                    readerNextText = nextPage.text
+                }
             } else {
                 val imageUrl = remotePageUrls.getOrNull(readerPageIndex)
                 if (imageUrl != null) {
                     readerImage = withContext(Dispatchers.IO) {
                         loadRemoteImage(parserContext, selectedParser, imageUrl)
+                    }
+                }
+                val nextImageUrl = remotePageUrls.getOrNull(readerPageIndex + 1)
+                if (nextImageUrl != null) {
+                    readerNextImage = withContext(Dispatchers.IO) {
+                        loadRemoteImage(parserContext, selectedParser, nextImageUrl)
                     }
                 }
             }
@@ -654,8 +697,28 @@ private fun FutonDesktopApp() {
                         pageIndex = readerPageIndex,
                         pageCount = localReaderItem?.pageCount ?: remotePages.size,
                         image = readerImage,
+                        nextImage = readerNextImage,
                         text = readerText,
+                        nextText = readerNextText,
                         loading = readerLoading,
+                        displayMode = readerDisplayMode,
+                        onDisplayModeChange = { readerDisplayMode = it },
+                        rightToLeft = readerRightToLeft,
+                        onRightToLeftChange = { readerRightToLeft = it },
+                        onLoadPage = { index ->
+                            val local = localReaderItem
+                            if (local != null) {
+                                val page = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, index) }
+                                ReaderPageContent(image = page.image?.toComposeImageBitmap(), text = page.text)
+                            } else {
+                                val imageUrl = remotePageUrls.getOrNull(index)
+                                ReaderPageContent(
+                                    image = if (imageUrl != null) withContext(Dispatchers.IO) {
+                                        loadRemoteImage(parserContext, selectedParser, imageUrl)
+                                    } else null,
+                                )
+                            }
+                        },
                         canBookmark = syncState.enabled && syncState.signedIn && !syncState.isSyncing &&
                             localReaderItem == null && selectedManga != null && selectedChapter != null,
                         onBookmark = {
@@ -1054,47 +1117,160 @@ private fun ReaderScreen(
     pageIndex: Int,
     pageCount: Int,
     image: ImageBitmap?,
+    nextImage: ImageBitmap?,
     text: String?,
+    nextText: String?,
     loading: Boolean,
+    displayMode: ReaderDisplayMode,
+    onDisplayModeChange: (ReaderDisplayMode) -> Unit,
+    rightToLeft: Boolean,
+    onRightToLeftChange: (Boolean) -> Unit,
+    onLoadPage: suspend (Int) -> ReaderPageContent,
     canBookmark: Boolean,
     onBookmark: () -> Unit,
     onPageChange: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val focusRequester = remember { FocusRequester() }
+    val step = if (displayMode == ReaderDisplayMode.DOUBLE_PAGE) 2 else 1
+    val safeLastPage = (pageCount - 1).coerceAtLeast(0)
+    val movePrevious = { onPageChange((pageIndex - step).coerceAtLeast(0)) }
+    val moveNext = { onPageChange((pageIndex + step).coerceAtMost(safeLastPage)) }
+
+    LaunchedEffect(focusRequester) {
+        focusRequester.requestFocus()
+    }
+
+    Column(
+        Modifier.fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        if (rightToLeft) moveNext() else movePrevious()
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (rightToLeft) movePrevious() else moveNext()
+                        true
+                    }
+                    Key.PageUp -> {
+                        movePrevious()
+                        true
+                    }
+                    Key.PageDown, Key.Spacebar -> {
+                        moveNext()
+                        true
+                    }
+                    Key.Escape -> {
+                        onBack()
+                        true
+                    }
+                    else -> false
+                }
+            },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(chapterTitle.orEmpty(), color = Muted, fontSize = 12.sp)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canBookmark) OutlinedButton(onClick = onBookmark, enabled = !loading) { Text("Bookmark page") }
-                OutlinedButton(onClick = onBack) { Text("Close reader") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (canBookmark) OutlinedButton(onClick = onBookmark, enabled = !loading) { Text("Bookmark") }
+                OutlinedButton(onClick = { onRightToLeftChange(!rightToLeft) }, enabled = displayMode != ReaderDisplayMode.WEBTOON) {
+                    Text(if (rightToLeft) "RTL" else "LTR")
+                }
+                OutlinedButton(onClick = onBack) { Text("Close") }
             }
         }
-        Box(
-            Modifier.fillMaxWidth().weight(1f).background(Color(0xFF111110), RoundedCornerShape(10.dp)).padding(12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                loading -> CircularProgressIndicator()
-                image != null -> Image(
-                    bitmap = image,
-                    contentDescription = "Reading page " + (pageIndex + 1),
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
-                text != null -> LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
-                    item {
-                        Text(
-                            text,
-                            modifier = Modifier.padding(24.dp),
-                            fontSize = 17.sp,
-                            lineHeight = 27.sp,
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ReaderDisplayMode.entries.forEach { mode ->
+                if (mode == displayMode) Button(onClick = {}, enabled = false) { Text(mode.label) }
+                else OutlinedButton(onClick = { onDisplayModeChange(mode) }) { Text(mode.label) }
+            }
+        }
+        if (displayMode == ReaderDisplayMode.WEBTOON) {
+            WebtoonReader(
+                pageCount = pageCount,
+                initialPage = pageIndex,
+                onLoadPage = onLoadPage,
+                onPageChange = onPageChange,
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .background(Color(0xFF111110), RoundedCornerShape(10.dp)),
+            )
+        } else {
+            var zoom by remember(title, chapterTitle) { mutableStateOf(1f) }
+            val transformState = rememberTransformableState { zoomChange, _, _ ->
+                zoom = (zoom * zoomChange).coerceIn(1f, 4f)
+            }
+            Box(
+                Modifier.fillMaxWidth().weight(1f)
+                    .background(Color(0xFF111110), RoundedCornerShape(10.dp))
+                    .padding(12.dp)
+                    .transformable(transformState)
+                    .pointerInput(pageIndex, pageCount, rightToLeft, displayMode) {
+                        val centerX = size.width / 2f
+                        detectTapGestures(
+                            onTap = { offset ->
+                                if (offset.x >= centerX) {
+                                    if (rightToLeft) movePrevious() else moveNext()
+                                } else {
+                                    if (rightToLeft) moveNext() else movePrevious()
+                                }
+                            },
+                            onDoubleTap = {
+                                zoom = if (zoom > 1f) 1f else 2f
+                            },
                         )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    loading -> CircularProgressIndicator()
+                    image != null && displayMode == ReaderDisplayMode.DOUBLE_PAGE -> {
+                        Row(
+                            Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val pages = if (rightToLeft) listOf(nextImage, image) else listOf(image, nextImage)
+                            pages.forEachIndexed { index, pageImage ->
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                    if (pageImage != null) {
+                                        Image(
+                                            bitmap = pageImage,
+                                            contentDescription = "Reading page " + (pageIndex + index + 1),
+                                            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom),
+                                            contentScale = ContentScale.Fit,
+                                        )
+                                    } else if (index == 1) {
+                                        Text("End of chapter", color = Muted)
+                                    }
+                                }
+                            }
+                        }
                     }
+                    image != null -> Image(
+                        bitmap = image,
+                        contentDescription = "Reading page " + (pageIndex + 1),
+                        modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom),
+                        contentScale = ContentScale.Fit,
+                    )
+                    text != null -> LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
+                        item {
+                            Text(
+                                text,
+                                modifier = Modifier.padding(24.dp),
+                                fontSize = 17.sp,
+                                lineHeight = 27.sp,
+                            )
+                        }
+                    }
+                    else -> Text("No page content is available.", color = Muted)
                 }
-                else -> Text("No page content is available.", color = Muted)
             }
         }
         Row(
@@ -1102,15 +1278,74 @@ private fun ReaderScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            OutlinedButton(
-                onClick = { onPageChange((pageIndex - 1).coerceAtLeast(0)) },
-                enabled = pageIndex > 0 && !loading,
-            ) { Text("Previous") }
-            Text("  " + (if (pageCount > 0) pageIndex + 1 else 0) + " / " + pageCount + "  ", color = Muted)
-            Button(
-                onClick = { onPageChange((pageIndex + 1).coerceAtMost(pageCount - 1)) },
-                enabled = pageIndex < pageCount - 1 && !loading,
-            ) { Text("Next") }
+            OutlinedButton(onClick = movePrevious, enabled = pageIndex > 0 && !loading) { Text("Previous") }
+            val displayedPage = if (displayMode == ReaderDisplayMode.DOUBLE_PAGE) {
+                (pageIndex + 1).toString() + "–" + (pageIndex + minOf(2, pageCount - pageIndex)).coerceAtLeast(pageIndex + 1)
+            } else (pageIndex + 1).toString()
+            Text("  " + displayedPage + " / " + pageCount + "  ", color = Muted)
+            Button(onClick = moveNext, enabled = pageIndex < pageCount - 1 && !loading) { Text("Next") }
+        }
+    }
+}
+
+@Composable
+private fun WebtoonReader(
+    pageCount: Int,
+    initialPage: Int,
+    onLoadPage: suspend (Int) -> ReaderPageContent,
+    onPageChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect(onPageChange)
+    }
+    LazyColumn(
+        modifier = modifier,
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        items(pageCount, key = { it }) { index ->
+            WebtoonPage(index = index, onLoadPage = onLoadPage)
+        }
+    }
+}
+
+@Composable
+private fun WebtoonPage(
+    index: Int,
+    onLoadPage: suspend (Int) -> ReaderPageContent,
+) {
+    val latestLoader by rememberUpdatedState(onLoadPage)
+    var content by remember(index) { mutableStateOf<ReaderPageContent?>(null) }
+    var failure by remember(index) { mutableStateOf<String?>(null) }
+    LaunchedEffect(index) {
+        try {
+            content = latestLoader(index)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            failure = error.message ?: "Unable to load this page."
+        }
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+        when {
+            content?.image != null -> Image(
+                bitmap = content!!.image!!,
+                contentDescription = "Webtoon page " + (index + 1),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 1200.dp),
+                contentScale = ContentScale.FillWidth,
+            )
+            content?.text != null -> Text(
+                content!!.text.orEmpty(),
+                modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth().padding(24.dp),
+                fontSize = 17.sp,
+                lineHeight = 27.sp,
+            )
+            failure != null -> Text(failure.orEmpty(), color = Color(0xFFFFB4A9))
+            else -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
     }
 }
