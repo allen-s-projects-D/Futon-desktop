@@ -201,6 +201,10 @@ private fun FutonDesktopApp() {
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
     val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
     val installedExtensions by extensionManager.state.collectAsState()
+    val extensionRepositoryManager = remember {
+        io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager()
+    }
+    val extensionRepositoryState by extensionRepositoryManager.state.collectAsState()
     val downloadQueue by downloadManager.state.collectAsState()
     DisposableEffect(downloadManager, extensionManager, novelDownloadManager, speechService) {
         onDispose {
@@ -781,6 +785,8 @@ private fun FutonDesktopApp() {
                     Destination.Extensions -> ExtensionManagementScreen(
                         manager = extensionManager,
                         installed = installedExtensions,
+                        repositoryManager = extensionRepositoryManager,
+                        repositoryState = extensionRepositoryState,
                     )
                     Destination.Tracking -> TrackingScreen(
                         manager = scrobblingManager,
@@ -2579,12 +2585,15 @@ private fun SourceAuthenticationScreen(
 private fun ExtensionManagementScreen(
     manager: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager,
     installed: List<io.github.landwarderer.futon.desktop.extensions.DesktopInstalledExtension>,
+    repositoryManager: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager,
+    repositoryState: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryState,
 ) {
     val scope = rememberCoroutineScope()
     val sources = remember(installed) { manager.sources() }
     var candidate by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var downloadUrl by remember { mutableStateOf("") }
+    var repositoryUrl by remember { mutableStateOf("") }
     var checkingDownload by remember { mutableStateOf(false) }
     var selectedSourceId by remember(sources) { mutableStateOf(sources.firstOrNull()?.id.orEmpty()) }
     var query by remember { mutableStateOf("") }
@@ -2667,6 +2676,122 @@ private fun ExtensionManagementScreen(
                 }
             }
         }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Extension repositories", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Repositories provide signed JAR catalogues. Every download is checksum-checked and still requires explicit publisher trust.",
+                            color = Muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    repositoryManager.refreshAll()
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (failure: Throwable) {
+                                    error = failure.message ?: "Unable to refresh extension repositories."
+                                }
+                            }
+                        },
+                        enabled = !repositoryState.refreshing && repositoryState.repositories.isNotEmpty(),
+                    ) {
+                        if (repositoryState.refreshing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        else Text("Refresh")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = repositoryUrl,
+                        onValueChange = { repositoryUrl = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("HTTPS repository manifest URL") },
+                        singleLine = true,
+                    )
+                    Button(
+                        onClick = {
+                            runCatching {
+                                repositoryManager.addRepository(repositoryUrl)
+                                repositoryUrl = ""
+                            }.onFailure { error = it.message ?: "Unable to add this repository." }
+                        },
+                        enabled = repositoryUrl.isNotBlank(),
+                    ) { Text("Add") }
+                }
+                if (repositoryState.repositories.isEmpty()) {
+                    Text("No extension repositories configured.", color = Muted, fontSize = 11.sp)
+                } else {
+                    repositoryState.repositories.forEach { repository ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(repository.name, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    repository.url + " • " + repository.extensionCount + " extensions",
+                                    color = Muted,
+                                    fontSize = 10.sp,
+                                )
+                                repository.error?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 10.sp) }
+                            }
+                            TextButton(onClick = {
+                                runCatching { repositoryManager.removeRepository(repository.url) }
+                                    .onFailure { error = it.message ?: "Unable to remove this repository." }
+                            }) { Text("Remove") }
+                        }
+                    }
+                }
+                if (repositoryState.extensions.isNotEmpty()) {
+                    Text("Available from repositories", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    LazyColumn(Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(
+                            repositoryState.extensions,
+                            key = { it.repositoryUrl + ":" + it.id },
+                        ) { entry ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(entry.name, fontWeight = FontWeight.Medium)
+                                        Text(entry.id + " • " + entry.version, color = Muted, fontSize = 10.sp)
+                                        Text("Publisher SHA-256: " + entry.signerSha256, color = Muted, fontSize = 9.sp)
+                                        Text("Repository: " + entry.repositoryName, color = Muted, fontSize = 9.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                checkingDownload = true
+                                                error = null
+                                                try {
+                                                    candidate?.let(manager::discard)
+                                                    candidate = repositoryManager.inspectExtension(entry, manager)
+                                                } catch (failure: CancellationException) {
+                                                    throw failure
+                                                } catch (failure: Throwable) {
+                                                    error = failure.message ?: "Unable to verify repository extension."
+                                                } finally {
+                                                    checkingDownload = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !checkingDownload,
+                                    ) {
+                                        if (checkingDownload) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        else Text("Verify and install")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         error?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 12.sp) }
         if (installed.isEmpty()) EmptyState("No desktop extensions are installed.")
         else {
