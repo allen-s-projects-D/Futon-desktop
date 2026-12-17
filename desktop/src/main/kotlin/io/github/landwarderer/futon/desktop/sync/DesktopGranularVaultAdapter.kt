@@ -507,6 +507,7 @@ internal object DesktopGranularVaultAdapter {
         local: JsonArray?,
         primaryKey: String,
         timestampKey: String? = null,
+        fallbackTimestampKey: String? = null,
         secondaryKey: String? = null,
         fallbackPrimaryKey: String? = null,
         fallbackSecondaryKey: String? = null,
@@ -532,8 +533,12 @@ internal object DesktopGranularVaultAdapter {
             if (
                 old == null ||
                 timestampKey == null ||
-                ((element as? JsonObject)?.longValue(timestampKey) ?: 0L) >=
-                ((old as? JsonObject)?.longValue(timestampKey) ?: 0L)
+                ((element as? JsonObject)?.longValue(timestampKey)
+                    ?: fallbackTimestampKey?.let { (element as? JsonObject)?.longValue(it) }
+                    ?: 0L) >=
+                ((old as? JsonObject)?.longValue(timestampKey)
+                    ?: fallbackTimestampKey?.let { (old as? JsonObject)?.longValue(it) }
+                    ?: 0L)
             ) {
                 records[keyValue] = element
             }
