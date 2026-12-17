@@ -164,6 +164,13 @@ private fun FutonDesktopApp() {
     var busyMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    fun refreshLibrary() {
+        library = runCatching { libraryStore.load() }.getOrElse {
+            errorMessage = it.message ?: "Unable to read the local library."
+            emptyList()
+        }
+    }
+
     LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled, syncState.isSyncing) {
         if (!syncState.signedIn || !syncState.autoSyncEnabled || syncState.isSyncing) return@LaunchedEffect
         while (true) {
@@ -176,13 +183,6 @@ private fun FutonDesktopApp() {
             } catch (error: Throwable) {
                 errorMessage = error.message ?: "Automatic phone synchronization failed."
             }
-        }
-    }
-
-    fun refreshLibrary() {
-        library = runCatching { libraryStore.load() }.getOrElse {
-            errorMessage = it.message ?: "Unable to read the local library."
-            emptyList()
         }
     }
 
@@ -1391,7 +1391,7 @@ private suspend fun loadRemoteImage(
     url: String,
 ): ImageBitmap? {
     val builder = Request.Builder().url(url).get()
-    parser?.getRequestHeaders()?.forEach { name, value -> builder.header(name, value) }
+    parser?.getRequestHeaders()?.forEach { (name, value) -> builder.header(name, value) }
     return context.httpClient.newCall(builder.build()).execute().use { response ->
         if (!response.isSuccessful) return@use null
         val bytes = response.body?.bytes() ?: return@use null
