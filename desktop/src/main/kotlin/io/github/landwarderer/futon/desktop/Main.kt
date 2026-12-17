@@ -2839,12 +2839,18 @@ private fun TrackingScreen(
     var password by remember(selectedService) { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingManga>>(emptyList()) }
+    var trackingStatus by remember(selectedService) {
+        mutableStateOf(io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus.READING)
+    }
+    var trackingScore by remember(selectedService, selectedLocalId) { mutableStateOf("") }
+    var trackingComment by remember(selectedService, selectedLocalId) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var authUrl by remember(selectedService) { mutableStateOf<String?>(null) }
     var localMenu by remember { mutableStateOf(false) }
     var serviceMenu by remember { mutableStateOf(false) }
+    var trackingStatusMenu by remember { mutableStateOf(false) }
 
     val user = users[selectedService]
     val localItem = library.firstOrNull { it.id == selectedLocalId }
@@ -2895,7 +2901,7 @@ private fun TrackingScreen(
                                     try {
                                         manager.connectKitsu(username, secret)
                                         password = ""
-                                        message = manager.connectionMessage()
+                                        message = manager.connectionMessage(selectedService)
                                     } catch (error: CancellationException) {
                                         throw error
                                     } catch (error: Throwable) {
@@ -3058,8 +3064,71 @@ private fun TrackingScreen(
                         }
                     }
                     localItem?.let { item ->
-                        manager.linkedTitle(selectedService, item.id)?.let { linked ->
+                        val linked = manager.linkedTitle(selectedService, item.id)
+                        if (linked != null) {
                             Text("Currently linked to: " + linked, color = Gold, fontSize = 12.sp)
+                            Text("Provider list entry", fontWeight = FontWeight.SemiBold)
+                            Box {
+                                OutlinedButton(onClick = { trackingStatusMenu = true }) {
+                                    Text(trackingStatus.label)
+                                }
+                                DropdownMenu(
+                                    expanded = trackingStatusMenu,
+                                    onDismissRequest = { trackingStatusMenu = false },
+                                ) {
+                                    io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.label) },
+                                            onClick = {
+                                                trackingStatus = option
+                                                trackingStatusMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = trackingScore,
+                                onValueChange = { value ->
+                                    if (value.isEmpty() || value.all(Char::isDigit)) trackingScore = value
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Score (0–10, optional)") },
+                                singleLine = true,
+                                isError = trackingScore.toIntOrNull()?.let { it !in 0..10 } == true,
+                            )
+                            OutlinedTextField(
+                                value = trackingComment,
+                                onValueChange = { trackingComment = it.take(2_000) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Comment / notes (optional)") },
+                                minLines = 2,
+                                maxLines = 4,
+                            )
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        busy = true; failure = null
+                                        try {
+                                            manager.updateEntry(
+                                                selectedService,
+                                                item.id,
+                                                trackingStatus,
+                                                trackingScore.toIntOrNull(),
+                                                trackingComment,
+                                            )
+                                            message = "Updated " + linked + " on " + selectedService.label + "."
+                                        } catch (error: CancellationException) {
+                                            throw error
+                                        } catch (error: Throwable) {
+                                            failure = error.message ?: "Unable to update tracking entry."
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                enabled = !busy && (trackingScore.isBlank() || trackingScore.toIntOrNull() in 0..10),
+                            ) { Text("Update provider entry") }
                         }
                     }
                 }
