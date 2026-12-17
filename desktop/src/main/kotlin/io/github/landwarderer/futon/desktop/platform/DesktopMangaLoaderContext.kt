@@ -10,6 +10,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.openjdk.nashorn.api.scripting.ClassFilter
 import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory
+import org.koitharu.kotatsu.parsers.DirectParsersAccess
 import org.koitharu.kotatsu.parsers.MangaLoaderContext
 import org.koitharu.kotatsu.parsers.ParsersBundle
 import org.koitharu.kotatsu.parsers.bitmap.Bitmap
@@ -32,6 +33,7 @@ import javax.imageio.ImageIO
  * JVM implementation of the parser host contract. It deliberately does not disable TLS verification,
  * and Java access is disabled in the JavaScript engine used by source scripts.
  */
+@OptIn(DirectParsersAccess::class)
 class DesktopMangaLoaderContext : MangaLoaderContext() {
 
     override val parsers: ParsersBundle = ParsersBundleImpl
