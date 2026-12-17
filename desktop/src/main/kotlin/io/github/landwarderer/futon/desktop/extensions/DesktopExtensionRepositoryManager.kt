@@ -232,7 +232,7 @@ class DesktopExtensionRepositoryManager(
             require(extension.apiVersion == DesktopExtensionManager.SUPPORTED_API_VERSION) {
                 "Extension " + extension.id + " requires an incompatible desktop API."
             }
-            val downloadUrl = validateHttpsUrl(extension.downloadUrl)
+            val downloadUrl = validateHttpsUrl(extension.downloadUrl).toString()
             require(SHA256_PATTERN.matches(extension.signerSha256)) {
                 "Extension " + extension.id + " has an invalid publisher fingerprint."
             }
