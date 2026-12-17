@@ -135,7 +135,7 @@ class DesktopSyncRepository(
                 serverUrl,
                 DesktopLoginRequest(normalizedEmail, initialKeys.clientAuthKeyBase64),
             )
-            val responseSalt = crypto.validateKdfParams(
+            crypto.validateKdfParams(
                 response.kdfSalt,
                 response.kdfMemoryKb,
                 response.kdfIterations,
@@ -171,7 +171,6 @@ class DesktopSyncRepository(
             )
             pullAfterLogin()
         } finally {
-            responseSalt.fill(0)
             initialKeys.clear()
             extraKeys?.clear()
             unlockedKey?.fill(0)
@@ -190,7 +189,7 @@ class DesktopSyncRepository(
             var version = _state.value.remoteVersion
             var synced = false
 
-            repeat(MAX_CONFLICT_RETRIES) {
+            for (attempt in 0 until MAX_CONFLICT_RETRIES) {
                 val meta = api.vaultMeta(serverUrl, activeToken)
                 val remoteVersion = if (meta.exists) meta.version ?: 0L else 0L
 
@@ -226,7 +225,7 @@ class DesktopSyncRepository(
                         )
                     }
                     synced = true
-                    return@repeat
+                    break
                 }
 
                 if (!localChangesPending && version == 0L && remoteVersion == 0L && !meta.exists) {
@@ -258,7 +257,7 @@ class DesktopSyncRepository(
                                 message = "Phone vault synchronized.",
                             )
                         }
-                        return@repeat
+                        break
                     } catch (error: DesktopSyncException) {
                         if (error.statusCode != 412) throw error
                         // Another device wrote first. Re-fetch and merge before the next compare-and-swap.
@@ -276,7 +275,7 @@ class DesktopSyncRepository(
                         )
                     }
                     synced = true
-                    return@repeat
+                    break
                 }
             }
 
@@ -476,6 +475,8 @@ class DesktopSyncRepository(
 
     private fun mergeSnapshots(local: JsonObject, remote: JsonObject): JsonObject {
         val merged = remote.toMutableMap()
+        // Desktop edits only history, categories, and favourites. Every other phone-owned section
+        // remains untouched so a partial desktop snapshot cannot discard Android-only data.
         merged["history"] = mergeArray(remote["history"].asArray(), local["history"].asArray(), "manga_id", "updated_at")
         merged["categories"] = mergeArray(remote["categories"].asArray(), local["categories"].asArray(), "sync_id", "updated_at")
         merged["favourites"] = mergeArray(
@@ -485,11 +486,6 @@ class DesktopSyncRepository(
             "created_at",
             secondaryKey = "category_sync_id",
         )
-        merged["bookmarks"] = mergeArray(remote["bookmarks"].asArray(), local["bookmarks"].asArray(), "manga")
-        merged["sources"] = mergeArray(remote["sources"].asArray(), local["sources"].asArray(), "source")
-        merged["scrobbling"] = mergeArray(remote["scrobbling"].asArray(), local["scrobbling"].asArray(), "source")
-        merged["statistics"] = mergeArray(remote["statistics"].asArray(), local["statistics"].asArray(), "id")
-        merged["saved_filters"] = mergeArray(remote["saved_filters"].asArray(), local["saved_filters"].asArray(), "id")
         return JsonObject(merged)
     }
 
