@@ -1,0 +1,306 @@
+package io.github.landwarderer.futon.desktop.novel
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+
+data class DesktopNovelSource(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val resultSelector: String,
+    val titleSelector: String,
+    val coverSelector: String,
+    val descriptionSelector: String,
+    val authorSelector: String,
+    val chapterSelector: String,
+    val readerSelector: String,
+) {
+    fun searchUrl(query: String, page: Int = 1): String {
+        val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8)
+        val safePage = page.coerceAtLeast(1)
+        return when (id) {
+            "freewebnovel" -> "$baseUrl/search?keyword=$encoded&page=$safePage"
+            "lnori" -> "$baseUrl/search?query=$encoded&page=$safePage"
+            "royalroad" -> "$baseUrl/fictions/search?title=$encoded&page=$safePage"
+            "scribblehub" -> "$baseUrl/series-finder/?sf=1&sh=$encoded&sort=pageviews&order=desc&pg=$safePage"
+            "ranobes" -> "$baseUrl/search/$encoded/page/$safePage/"
+            "wuxiaworld" -> "$baseUrl/search?query=$encoded&page=$safePage"
+            "lncrawler" -> "$baseUrl/search?query=$encoded&page=$safePage"
+            "novelroll" -> "$baseUrl/book?q=$encoded&page=$safePage"
+            "lightnovelworld" -> "$baseUrl/page/$safePage/?s=$encoded"
+            "novelnuku" -> "$baseUrl/page/$safePage/?s=$encoded"
+            "lunovel" -> "$baseUrl/search?q=$encoded&page=$safePage"
+            "scrollerspub" -> "$baseUrl/api/novels?offset=${(safePage - 1) * 20}&limit=20&search=$encoded&sort_by=views"
+            "katnovels" -> "$baseUrl/page/$safePage/?s=$encoded&post_type=wp-novel"
+            else -> throw IllegalArgumentException("Unknown light novel source: $id")
+        }
+    }
+
+    fun catalogUrl(page: Int = 1): String = when (id) {
+        "freewebnovel" -> "$baseUrl/sort/latest-release/$page"
+        "lnori" -> "$baseUrl/"
+        "royalroad" -> "$baseUrl/fictions/best-rated?page=$page"
+        "scribblehub" -> "$baseUrl/series-finder/?sf=1&sort=pageviews&order=desc&pg=$page"
+        "ranobes" -> "$baseUrl/novels/page/$page/"
+        "wuxiaworld" -> "$baseUrl/browse?sort=popular&page=$page"
+        "lncrawler" -> "$baseUrl/"
+        "novelroll" -> "$baseUrl/book?page=$page"
+        "lightnovelworld" -> "$baseUrl/novel/?order=popular&page=$page"
+        "novelnuku" -> "$baseUrl/series/?page=$page"
+        "lunovel" -> "$baseUrl/browse?page=$page"
+        "scrollerspub" -> "$baseUrl/api/novels?offset=${(page - 1).coerceAtLeast(0) * 20}&limit=20&sort_by=views"
+        "katnovels" -> "$baseUrl/all-series/"
+        else -> baseUrl
+    }
+
+    fun resolve(rawUrl: String): String {
+        val resolved = URI(baseUrl).resolve(rawUrl.trim()).normalize()
+        val host = resolved.host?.lowercase(Locale.ROOT)
+        val allowedHost = URI(baseUrl).host.lowercase(Locale.ROOT)
+        require(resolved.scheme.equals("https", ignoreCase = true) || resolved.scheme.equals("http", ignoreCase = true)) {
+            "The source returned a non-web URL."
+        }
+        require(host == allowedHost || host?.endsWith(".$allowedHost") == true) {
+            "The source returned a link outside its own website."
+        }
+        return resolved.toString()
+    }
+}
+
+data class DesktopNovel(
+    val id: String,
+    val sourceId: String,
+    val sourceName: String,
+    val title: String,
+    val url: String,
+    val coverUrl: String? = null,
+    val description: String? = null,
+    val author: String? = null,
+)
+
+data class DesktopNovelChapter(
+    val id: String,
+    val title: String,
+    val url: String,
+    val index: Int,
+)
+
+data class DesktopNovelDetails(
+    val novel: DesktopNovel,
+    val chapters: List<DesktopNovelChapter>,
+)
+
+data class DesktopNovelContent(
+    val html: String,
+    val text: String,
+)
+
+/**
+ * Desktop-native light novel catalogue and reader adapter.
+ *
+ * The Android app has site-specific parser code. This desktop module ports those catalogue hosts
+ * into a common JVM adapter; sources that depend on Android WebView challenges or private APIs
+ * can still fail independently when a site changes.
+ */
+class DesktopNovelService(
+    private val httpClient: OkHttpClient,
+) {
+    val sources: List<DesktopNovelSource> = DesktopNovelCatalog.sources
+
+    suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
+        val source = source(sourceId)
+        val url = if (query.isBlank()) source.catalogUrl(page) else source.searchUrl(query, page)
+        val body = fetchText(url, source)
+        if (source.id == "scrollerspub" && body.trimStart().startsWith("{")) {
+            return parseScrollerSearch(source, body)
+        }
+        val document = Jsoup.parse(body, url)
+        val cards = document.select(source.resultSelector).ifEmpty {
+            document.select("a[href*='/novel/'], a[href*='/series/'], a[href*='/fiction/']")
+        }
+        val result = LinkedHashMap<String, DesktopNovel>()
+        cards.forEach { card ->
+            val titleElement = if (card.tagName() == "a") card else card.selectFirst(source.titleSelector)
+            val title = titleElement?.attr("title")?.trim().orEmpty()
+                .ifEmpty { titleElement?.text()?.trim().orEmpty() }
+            val href = titleElement?.let { element ->
+                element.absUrl("href").ifEmpty { element.attr("href") }
+            }.orEmpty()
+            if (title.length < 2 || href.isBlank()) return@forEach
+            val absolute = runCatching { source.resolve(href) }.getOrNull() ?: return@forEach
+            val coverElement = card.selectFirst(source.coverSelector)
+            val cover = coverElement?.let {
+                it.absUrl("data-src").ifEmpty { it.absUrl("src") }.ifEmpty {
+                    it.attr("data-src").ifEmpty { it.attr("src") }
+                }
+            }?.takeIf { it.isNotBlank() }?.let { raw -> runCatching { source.resolve(raw) }.getOrNull() }
+            val description = card.selectFirst(source.descriptionSelector)?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val author = card.selectFirst(source.authorSelector)?.text()?.trim()?.takeIf { it.isNotBlank() }
+            val novel = DesktopNovel(
+                id = absolute,
+                sourceId = source.id,
+                sourceName = source.name,
+                title = title,
+                url = absolute,
+                coverUrl = cover,
+                description = description,
+                author = author,
+            )
+            result.putIfAbsent(novel.id, novel)
+        }
+        return result.values.take(100)
+    }
+
+    suspend fun details(novel: DesktopNovel): DesktopNovelDetails {
+        val source = source(novel.sourceId)
+        val url = source.resolve(novel.url)
+        val document = Jsoup.parse(fetchText(url, source), url)
+        val title = document.selectFirst("h1, .series-title, .post-title h1")?.text()?.trim()
+            ?.takeIf { it.isNotBlank() } ?: novel.title
+        val coverElement = document.selectFirst(source.coverSelector)
+            ?: document.selectFirst("meta[property='og:image']")
+        val coverRaw = coverElement?.let {
+            if (it.tagName() == "meta") it.attr("content")
+            else it.absUrl("data-src").ifEmpty { it.absUrl("src") }.ifEmpty {
+                it.attr("data-src").ifEmpty { it.attr("src") }
+            }
+        }.orEmpty()
+        val cover = coverRaw.takeIf { it.isNotBlank() }?.let { runCatching { source.resolve(it) }.getOrNull() }
+            ?: novel.coverUrl
+        val description = document.selectFirst(source.descriptionSelector)?.text()?.trim()
+            ?.takeIf { it.isNotBlank() } ?: novel.description
+        val author = document.selectFirst(source.authorSelector)?.text()?.trim()
+            ?.takeIf { it.isNotBlank() } ?: novel.author
+        val links = document.select(source.chapterSelector).ifEmpty {
+            document.select("a[href*='chapter'], a[href*='/book/']")
+        }
+        val chapters = LinkedHashMap<String, DesktopNovelChapter>()
+        links.forEach { element ->
+            val anchor = if (element.tagName() == "a") element else element.selectFirst("a[href]")
+            val rawUrl = anchor?.absUrl("href").orEmpty().ifEmpty { anchor?.attr("href").orEmpty() }
+            if (rawUrl.isBlank()) return@forEach
+            val chapterUrl = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@forEach
+            if (chapterUrl == url || chapterUrl == novel.url) return@forEach
+            val chapterTitle = anchor?.attr("title")?.trim().orEmpty()
+                .ifEmpty { anchor?.text()?.trim().orEmpty() }
+                .ifEmpty { "Chapter ${chapters.size + 1}" }
+            val chapter = DesktopNovelChapter(
+                id = chapterUrl,
+                title = chapterTitle,
+                url = chapterUrl,
+                index = chapters.size,
+            )
+            chapters.putIfAbsent(chapter.id, chapter)
+        }
+        val updatedNovel = novel.copy(title = title, coverUrl = cover, description = description, author = author)
+        return DesktopNovelDetails(updatedNovel, chapters.values.toList())
+    }
+
+    suspend fun read(chapter: DesktopNovelChapter, sourceId: String): DesktopNovelContent {
+        val source = source(sourceId)
+        val url = source.resolve(chapter.url)
+        val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
+        val content = document.selectFirst(source.readerSelector)
+            ?: document.selectFirst("article, main, #content, .entry-content")
+            ?: document.body()
+        content.select("script, style, iframe, nav, header, footer, noscript, form, button, .ad, .ads, .advertisement, .comments").remove()
+        val html = content.html().take(MAX_CHAPTER_HTML_CHARS)
+        val paragraphText = content.select("p, h1, h2, h3, blockquote").map { it.text().trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
+        val text = paragraphText.ifEmpty { content.text().trim() }.take(MAX_CHAPTER_TEXT_CHARS)
+        require(text.isNotBlank()) { "No readable chapter text was found on this page." }
+        return DesktopNovelContent(html = html, text = text)
+    }
+
+    private suspend fun fetchText(url: String, source: DesktopNovelSource, referer: String? = null): String =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.8")
+                .header("Referer", referer ?: "${source.baseUrl}/")
+                .apply {
+                    if (source.id == "scribblehub") header("Cookie", "toc_show=10000; toc_sorder=asc")
+                }
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code} while contacting ${source.name}.")
+                val body = response.body ?: throw IOException("${source.name} returned an empty response.")
+                require(body.contentLength() < 0L || body.contentLength() <= MAX_RESPONSE_BYTES) {
+                    "${source.name} returned a page larger than the desktop limit."
+                }
+                body.string().also { require(it.length <= MAX_RESPONSE_BYTES) { "${source.name} returned a page larger than the desktop limit." } }
+            }
+        }
+
+    private fun parseScrollerSearch(source: DesktopNovelSource, body: String): List<DesktopNovel> {
+        val root = Json.parseToJsonElement(body).jsonObject
+        val items = root["items"]?.jsonArray ?: return emptyList()
+        return items.mapNotNull { item ->
+            val value = item.jsonObject
+            val title = value["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val slug = value["slug"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val id = value["id"]?.jsonPrimitive?.contentOrNull.orEmpty().ifEmpty { slug }
+            if (title.isBlank() || id.isBlank()) return@mapNotNull null
+            val href = value["url"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                ?: "${source.baseUrl}/novel/$slug"
+            val coverFile = value["cover_file"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val cover = value["cover_url"]?.jsonPrimitive?.contentOrNull
+                ?: coverFile.takeIf { it.isNotBlank() }?.let { "${source.baseUrl}/static/$it" }
+            DesktopNovel(
+                id = id,
+                sourceId = source.id,
+                sourceName = source.name,
+                title = title,
+                url = source.resolve(href),
+                coverUrl = cover?.let { runCatching { source.resolve(it) }.getOrNull() },
+                description = value["synopsis"]?.jsonPrimitive?.contentOrNull,
+            )
+        }
+    }
+
+    private fun source(id: String): DesktopNovelSource =
+        sources.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown light novel source: $id")
+
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 16L * 1024L * 1024L
+        private const val MAX_CHAPTER_HTML_CHARS = 8_000_000
+        private const val MAX_CHAPTER_TEXT_CHARS = 4_000_000
+        private const val USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36"
+    }
+}
+
+internal object DesktopNovelCatalog {
+    val sources = listOf(
+        DesktopNovelSource("freewebnovel", "FreeWebNovel", "https://freewebnovel.com", "div.li-row", "h3.tit a, .tit a", "div.pic img, .pic img", ".desc, .inner", "a[href*='/author/']", "#idData li a, ul.ul-list5 li a", "#article, div#article"),
+        DesktopNovelSource("lnori", "Lnori", "https://lnori.com", "article.card", ".card-title, h2, h3", "img", ".popup-description, .series-synopsis", ".popup-author, .series-author", "a[href*='/book/']", "article.content-body, article.reader-content"),
+        DesktopNovelSource("royalroad", "Royal Road", "https://www.royalroad.com", ".fiction-list-item", "h2.fiction-title a", "img", ".fiction-description, .description", "span.author, a[href*='/profile/']", "#chapters tbody tr a[href]", ".chapter-content"),
+        DesktopNovelSource("scribblehub", "Scribble Hub", "https://www.scribblehub.com", ".search_main_box", ".search_title a", ".search_img img", ".search_body, .wi_fic_desc", "span[title='Author'] a, .auth_name_fic", ".toc_ol li a.toc_a, .toc_ol li a, .wi_fic_table.toc a", "#chp_raw, .chp_raw"),
+        DesktopNovelSource("ranobes", "Ranobes", "https://ranobes.net", ".rank-story, article.story, .shortstory, .story_line", "h3.title a, .title a, h2 a, a[href]", "img[src]", ".story, .description, .moreless__full", "a[href*='/authors/'], a[href*='/author/']", ".cat_block a, .cat_line a, #chapters-list a, .chapters-list a, a.chapter-item", "#article, #arrticle, .entry-content"),
+        DesktopNovelSource("wuxiaworld", "Wuxiaworld", "https://www.wuxiaworld.com", "div[class*='grid'] > div, .grid > div", "a[href*='/novel/'], h3, h4, strong", "img[src*='covers'], img", ".synopsis, .description, div[class*='synopsis']", "span[class*='author'], div[class*='author']", "a[href*='/chapter/'], a[href*='chapter-'], a[href*='snd-']", ".chapter-body, .fr-view, .chapter-content, #chapter-content"),
+        DesktopNovelSource("lncrawler", "LNCrawler", "https://lncrawler.monster", "article, .novel-item, .book-item", "h2 a, h3 a, a[href*='/novel/']", "img[src]", ".description, .summary", ".author", "a[href*='chapter']", ".chapter-content, .reader-content, article"),
+        DesktopNovelSource("novelroll", "NovelRoll", "https://novelroll.com", "section.flex.relative.flex-col, div.card, a[data-card-link-type='poster']", "a[data-card-link-type='title'], h3 a, a[title]", "img[src*='posters'], img", "div.prose, p", ".author", "ul#chapters_list li.list-row a[href*='/chapter-'], a[href*='/chapter-']", "article.prose, article.chapter-section"),
+        DesktopNovelSource("lightnovelworld", "Light Novel World", "https://lightnovelworld.net", "article.maindet, .listupd article", "h2[itemprop=headline] a, h2 a, a.tip", ".mdthumb img, img.ts-post-image, img", ".contexcerpt p, .contexcerpt, .entry-content", ".serl", ".eplister ul li a, .eplisterfull ul li a, #chapterlist li a", ".epcontent.entry-content, .epcontent"),
+        DesktopNovelSource("novelnuku", "NovelNuku", "https://novelnuku.com", "article.maindet, .listupd article", "h2[itemprop=headline] a, h2 a, a.tip", ".mdthumb img, img.ts-post-image, img", ".contexcerpt p, .contexcerpt, .entry-content", ".serl", ".eplister ul li a, .eplisterfull ul li a, #chapterlist li a", ".epcontent.entry-content, .epcontent"),
+        DesktopNovelSource("lunovel", "LuNovel", "https://lunovel.me", "article", "h3 a, a[href^='/novel/']", "img", "p, .synopsis", "a[href*='/author/']", "a[href*='/chapters/']", "article, #article"),
+        DesktopNovelSource("scrollerspub", "ScrollersPub", "https://www.scrollerspub.com", "article, .novel-card", "a[href*='/novel/'], h2 a, h3 a", "img", ".synopsis, .description", ".author", "a[href*='chapter']", "article, #chapter-content"),
+        DesktopNovelSource("katnovels", "KatNovels", "https://www.katnovels.com", ".search-lists .novel__item, .novel__item", ".post-title h2 a, .post-title a", ".novel__thumb img, .novel__thumb_item img, img", ".novel-excerpt, .summary__content", ".author-content", ".wp-novel-chapter a[href], a[href*='/chapter/']", "#cr-reading-content, .reading-content, article.cr-content-area"),
+    )
+}
