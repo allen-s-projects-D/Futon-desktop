@@ -49,7 +49,7 @@ jobs:
       - name: Install Linux package tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot imagemagick
+          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder
 
       - name: Run desktop tests and checks
         working-directory: desktop
@@ -71,6 +71,36 @@ jobs:
           test -d "$APP_ROOT"
           mkdir -p desktop/build/outputs
           tar -C "$APP_ROOT" -czf desktop/build/outputs/futon-linux-portable.tar.gz .
+
+      - name: Install Flatpak build runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub \
+            https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            org.freedesktop.Platform//26.08 \
+            org.freedesktop.Sdk//26.08
+
+      - name: Build a portable Flatpak bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build/outputs
+          flatpak-builder \
+            --user \
+            --force-clean \
+            --disable-rofiles-fuse \
+            --repo=desktop/build/flatpak/repo \
+            desktop/build/flatpak/build \
+            desktop/flatpak/io.github.landwarderer.futon.yml
+          flatpak build-bundle \
+            --arch=x86_64 \
+            desktop/build/flatpak/repo \
+            desktop/build/outputs/futon-linux-x86_64.flatpak \
+            io.github.landwarderer.futon \
+            stable
+          test -s desktop/build/outputs/futon-linux-x86_64.flatpak
 
       - name: Build a portable AppImage
         shell: bash
@@ -120,6 +150,7 @@ jobs:
             desktop/build/compose/binaries/main/deb/*.deb
             desktop/build/compose/binaries/main/rpm/*.rpm
             desktop/build/outputs/futon-linux-portable.tar.gz
+            desktop/build/outputs/futon-linux-x86_64.flatpak
             desktop/build/outputs/futon-linux-x86_64.AppImage
           if-no-files-found: error
           retention-days: 14

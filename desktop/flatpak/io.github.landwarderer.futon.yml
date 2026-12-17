@@ -1,0 +1,37 @@
+app-id: io.github.landwarderer.futon
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: futon
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=home
+  - --talk-name=org.freedesktop.secrets
+
+modules:
+  - name: futon
+    buildsystem: simple
+    build-commands:
+      - install -d /app/lib/futon /app/bin /app/share/applications /app/share/icons/hicolor/scalable/apps
+      - cp -a . /app/lib/futon/
+      - |
+        cat > /app/bin/futon <<'EOF'
+        #!/bin/sh
+        exec /app/lib/futon/bin/futon "$@"
+        EOF
+      - chmod 0755 /app/bin/futon
+      - install -Dm0644 futon.desktop /app/share/applications/io.github.landwarderer.futon.desktop
+      - install -Dm0644 futon.svg /app/share/icons/hicolor/scalable/apps/io.github.landwarderer.futon.svg
+    sources:
+      - type: dir
+        path: ../build/compose/binaries/main/app
+      - type: file
+        path: futon.desktop
+      - type: file
+        path: futon.svg
