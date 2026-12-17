@@ -93,6 +93,8 @@ import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadM
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadItem
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
+import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncState
@@ -187,6 +189,8 @@ private fun FutonDesktopApp() {
     val parserContext = remember { DesktopMangaLoaderContext() }
     val novelService = remember { DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions) }
     val libraryStore = remember { DesktopLibraryStore() }
+    val readerSettingsStore = remember { DesktopReaderSettingsStore() }
+    val savedReaderSettings = remember { readerSettingsStore.load() }
     val novelDownloadManager = remember { DesktopNovelDownloadManager(novelService, libraryStore) }
     val novelDownloadTasks by novelDownloadManager.state.collectAsState()
     val speechService = remember { io.github.landwarderer.futon.desktop.reader.DesktopSpeechService() }
@@ -228,8 +232,13 @@ private fun FutonDesktopApp() {
     var readerNextImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var readerText by remember { mutableStateOf<String?>(null) }
     var readerNextText by remember { mutableStateOf<String?>(null) }
-    var readerDisplayMode by remember { mutableStateOf(ReaderDisplayMode.PAGED) }
-    var readerRightToLeft by remember { mutableStateOf(false) }
+    var readerDisplayMode by remember {
+        mutableStateOf(runCatching { ReaderDisplayMode.valueOf(savedReaderSettings.displayMode) }.getOrDefault(ReaderDisplayMode.PAGED))
+    }
+    var readerRightToLeft by remember { mutableStateOf(savedReaderSettings.rightToLeft) }
+    var readerPalette by remember {
+        mutableStateOf(runCatching { ReaderPalette.valueOf(savedReaderSettings.palette) }.getOrDefault(ReaderPalette.DARK))
+    }
     var readerLoading by remember { mutableStateOf(false) }
     var searchLoading by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
@@ -243,6 +252,16 @@ private fun FutonDesktopApp() {
             errorMessage = it.message ?: "Unable to read the local library."
             emptyList()
         }
+    }
+
+    LaunchedEffect(readerDisplayMode, readerRightToLeft, readerPalette) {
+        readerSettingsStore.save(
+            DesktopReaderSettings(
+                displayMode = readerDisplayMode.name,
+                rightToLeft = readerRightToLeft,
+                palette = readerPalette.name,
+            ),
+        )
     }
 
     LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled) {
@@ -818,6 +837,8 @@ private fun FutonDesktopApp() {
                         onDisplayModeChange = { readerDisplayMode = it },
                         rightToLeft = readerRightToLeft,
                         onRightToLeftChange = { readerRightToLeft = it },
+                        palette = readerPalette,
+                        onPaletteChange = { readerPalette = it },
                         onLoadPage = { index ->
                             val local = localReaderItem
                             if (local != null) {
@@ -1282,6 +1303,8 @@ private fun ReaderScreen(
     onDisplayModeChange: (ReaderDisplayMode) -> Unit,
     rightToLeft: Boolean,
     onRightToLeftChange: (Boolean) -> Unit,
+    palette: ReaderPalette,
+    onPaletteChange: (ReaderPalette) -> Unit,
     onLoadPage: suspend (Int) -> ReaderPageContent,
     canBookmark: Boolean,
     onBookmark: () -> Unit,
@@ -1289,7 +1312,6 @@ private fun ReaderScreen(
     onBack: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
-    var readerPalette by remember(title, chapterTitle) { mutableStateOf(ReaderPalette.DARK) }
     var paletteMenuExpanded by remember { mutableStateOf(false) }
     val readerBackground = when (readerPalette) {
         ReaderPalette.LIGHT -> Color(0xFFF5F0E6)
@@ -1359,7 +1381,7 @@ private fun ReaderScreen(
                         ReaderPalette.entries.forEach { palette ->
                             DropdownMenuItem(
                                 text = { Text(palette.label) },
-                                onClick = { readerPalette = palette; paletteMenuExpanded = false },
+                                onClick = { onPaletteChange(palette); paletteMenuExpanded = false },
                             )
                         }
                     }
