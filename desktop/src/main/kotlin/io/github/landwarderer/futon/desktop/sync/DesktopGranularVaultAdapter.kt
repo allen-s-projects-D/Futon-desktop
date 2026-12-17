@@ -334,6 +334,15 @@ internal object DesktopGranularVaultAdapter {
             ?: favourite.stringValue("category_sync_id")
             ?: item.id.substringAfterLast(':')
         if (categorySyncId.isBlank()) return Applied(snapshot, false)
+        if (deletedAt == 0L) {
+            val hasActiveCategory = snapshot["categories"].asArray().orEmpty().any { element ->
+                val category = element as? JsonObject ?: return@any false
+                val categoryId = category.stringValue("sync_id")
+                    ?: category.longValue("category_id")?.toString()
+                categoryId == categorySyncId && (category.longValue("deleted_at") ?: 0L) == 0L
+            }
+            if (!hasActiveCategory) return Applied(snapshot, false)
+        }
         val normalized = if (favourite.stringValue("category_sync_id") == null) {
             JsonObject(favourite.toMutableMap() + ("category_sync_id" to JsonPrimitive(categorySyncId)))
         } else favourite
