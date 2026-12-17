@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,6 +63,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadItem
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
@@ -139,6 +143,11 @@ private fun FutonDesktopApp() {
     val parserContext = remember { DesktopMangaLoaderContext() }
     val libraryStore = remember { DesktopLibraryStore() }
     val syncRepository = remember { DesktopSyncRepository() }
+    val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
+    val downloadQueue by downloadManager.state.collectAsState()
+    DisposableEffect(downloadManager) {
+        onDispose { downloadManager.close() }
+    }
     val scope = rememberCoroutineScope()
     val syncState by syncRepository.state.collectAsState()
 
@@ -507,8 +516,13 @@ private fun FutonDesktopApp() {
                     )
                     Destination.Downloads -> DownloadsScreen(
                         entries = library.filter { it.format == "cbz" },
+                        tasks = downloadQueue,
                         onOpen = ::openLocalItem,
                         onImport = ::importLocalMedia,
+                        onPause = downloadManager::pause,
+                        onResume = downloadManager::resume,
+                        onRetry = downloadManager::retry,
+                        onRemove = downloadManager::remove,
                     )
                     Destination.History -> HistoryScreen(
                         entries = library.filter { it.lastReadAt > 0L },
@@ -623,6 +637,11 @@ private fun FutonDesktopApp() {
                                     val parser = selectedParser
                                     if (parser != null) openRemoteChapter(manga, parser, chapter)
                                     else errorMessage = "This manga source is no longer available."
+                                },
+                                onDownload = { chapter ->
+                                    downloadManager.enqueue(manga, chapter)
+                                    busyMessage = "Added chapter to the offline download queue."
+                                    destination = Destination.Downloads
                                 },
                             )
                         }
@@ -853,6 +872,7 @@ private fun DetailsScreen(
     onBack: () -> Unit,
     onFavorite: () -> Unit,
     onRead: (MangaChapter) -> Unit,
+    onDownload: (MangaChapter) -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -883,7 +903,10 @@ private fun DetailsScreen(
                             Text(chapter.name, fontWeight = FontWeight.Medium)
                             Text(chapter.scanlator.orEmpty(), fontSize = 11.sp, color = Muted)
                         }
-                        Text("Read", color = Gold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onDownload(chapter) }) { Text("Download") }
+                            Text("Read", color = Gold)
+                        }
                     }
                 }
             }
@@ -937,8 +960,13 @@ private fun LibraryScreen(
 @Composable
 private fun DownloadsScreen(
     entries: List<DesktopLibraryItem>,
+    tasks: List<DesktopDownloadItem>,
     onOpen: (DesktopLibraryItem) -> Unit,
     onImport: () -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    onRemove: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -948,8 +976,27 @@ private fun DownloadsScreen(
             }
             OutlinedButton(onClick = onImport) { Text("Import") }
         }
-        if (entries.isEmpty()) EmptyState("Imported CBZ archives will appear here.")
+        if (tasks.isEmpty() && entries.isEmpty()) EmptyState("Queue a chapter from manga details, or import a local CBZ archive.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(tasks, key = { it.id }) { task ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(task.mangaTitle, fontWeight = FontWeight.Medium)
+                        Text(task.chapterTitle, color = Muted, fontSize = 12.sp)
+                        Text(task.status.label + if (task.totalPages > 0) " • ${task.downloadedPages}/${task.totalPages} pages" else "", color = Muted, fontSize = 11.sp)
+                        if (task.error != null) Text(task.error, color = Color(0xFFFFB4A9), fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            when (task.status) {
+                                DesktopDownloadStatus.QUEUED, DesktopDownloadStatus.DOWNLOADING -> OutlinedButton(onClick = { onPause(task.id) }) { Text("Pause") }
+                                DesktopDownloadStatus.PAUSED -> Button(onClick = { onResume(task.id) }) { Text("Resume") }
+                                DesktopDownloadStatus.FAILED -> Button(onClick = { onRetry(task.id) }) { Text("Retry") }
+                                DesktopDownloadStatus.COMPLETED -> Unit
+                            }
+                            TextButton(onClick = { onRemove(task.id) }) { Text("Remove") }
+                        }
+                    }
+                }
+            }
             items(entries, key = { it.id }) { item -> LibraryRow(item, onClick = { onOpen(item) }) }
         }
     }
