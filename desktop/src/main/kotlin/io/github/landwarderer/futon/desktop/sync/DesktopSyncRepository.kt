@@ -398,7 +398,7 @@ class DesktopSyncRepository(
                     val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
                         ?: throw IllegalStateException("The phone does not have a vault snapshot to merge.")
                     val local = snapshot ?: emptyVaultSnapshot()
-                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local)
+                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local, lastLocalPushTimestamp)
                     snapshotVersion = remote.first.version
                     localChangesPending = true
                     persistCache()
@@ -787,7 +787,7 @@ class DesktopSyncRepository(
                     val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
                         ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
                     workingSnapshot = if (localChangesPending) {
-                        DesktopGranularVaultAdapter.mergeSnapshots(remote.second, workingSnapshot)
+                        DesktopGranularVaultAdapter.mergeSnapshots(remote.second, workingSnapshot, lastLocalPushTimestamp)
                     } else {
                         remote.second
                     }
@@ -1113,7 +1113,7 @@ class DesktopSyncRepository(
                     ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
                 val previous = snapshot
                 snapshot = if (cacheIsDirty && previous != null) {
-                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous)
+                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous, lastLocalPushTimestamp)
                 } else {
                     remote.second
                 }
