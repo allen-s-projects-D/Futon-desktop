@@ -477,6 +477,19 @@ class DesktopSyncRepository(
         val group = groups[groupIndex] as? JsonObject ?: return
         val pages = group["bookmarks"].asArray().orEmpty()
         if (pages.none { (it as? JsonObject)?.longValue("page_id") == pageId }) return
+        val deletedAt = System.currentTimeMillis()
+        val tombstonePayload = buildJsonObject {
+            put("type", "bookmark_tombstone")
+            put("manga_id", mangaId)
+            put("page_id", pageId)
+            put("deleted_at", deletedAt)
+        }
+        val tombstoneId = DesktopGranularVaultAdapter.bookmarkId(mangaId, pageId)
+        localTombstones[tombstoneId] = DesktopSyncTombstone(
+            id = tombstoneId,
+            deletedAt = deletedAt,
+            payload = tombstonePayload,
+        )
         val remaining = pages.filterNot { (it as? JsonObject)?.longValue("page_id") == pageId }
         if (remaining.isEmpty()) groups.removeAt(groupIndex)
         else groups[groupIndex] = JsonObject(group.toMutableMap() + ("bookmarks" to JsonArray(remaining)))
@@ -528,7 +541,7 @@ class DesktopSyncRepository(
                     old.longValue("manga_id") == remoteId(item.id) && old.categorySyncId() == DEFAULT_CATEGORY_SYNC_ID
                 }
                 if (index < 0) favourites += favourite
-                else if ((favourites[index] as? JsonObject)?.longValue("created_at") ?: 0L <= item.addedAt) {
+                else if (((favourites[index] as? JsonObject)?.longValue("created_at") ?: 0L) <= item.addedAt) {
                     favourites[index] = favourite
                 }
             }
@@ -657,6 +670,8 @@ class DesktopSyncRepository(
                     accountId = activeUser,
                     key = activeKey,
                     startingSnapshot = workingSnapshot,
+                    pullRemoteItems = !(forceSnapshotOverwrite && attempt == 0),
+                    forceAllLocalRecords = forceSnapshotOverwrite && attempt == 0,
                 )
                 workingSnapshot = granular.snapshot
                 granularSinceTimestamp = granular.itemsSinceTimestamp
@@ -667,6 +682,10 @@ class DesktopSyncRepository(
                 localTombstones.clear()
                 localTombstones.putAll(granular.remainingTombstones)
                 localChangesPending = localChangesPending || granular.remoteChangesApplied
+                workingSnapshot = DesktopGranularVaultAdapter.applyLocalTombstones(
+                    workingSnapshot,
+                    localTombstones.values,
+                )
 
                 // The phone's syncAll flow uploads the full 11-section backup after granular deltas.
                 // Desktop does the same so settings, sources, scrobbling, bookmarks and statistics
@@ -708,7 +727,10 @@ class DesktopSyncRepository(
                 snapshotVersion = upload.version
                 lastSyncTimestamp = System.currentTimeMillis()
                 localChangesPending = false
-                persistCache()
+                localTombstones.clear()
+                check(persistCache()) {
+                    "The remote vault was uploaded, but the encrypted local sync cache could not be saved."
+                }
                 _state.update {
                     it.copy(
                         remoteVersion = snapshotVersion,
@@ -766,27 +788,31 @@ class DesktopSyncRepository(
         accountId: String,
         key: ByteArray,
         startingSnapshot: JsonObject,
+        pullRemoteItems: Boolean = true,
+        forceAllLocalRecords: Boolean = false,
     ): GranularResult {
         var nextCursor: String? = null
         var serverTimestamp = granularSinceTimestamp
         var pages = 0
         val pulledItems = ArrayList<DesktopVaultItem>()
 
-        do {
-            val page = api.getItems(
-                baseUrl = serverUrl,
-                token = accessToken,
-                sinceTimestampMs = granularSinceTimestamp.takeIf { it > 0L },
-                cursor = nextCursor,
-            )
-            pulledItems += page.items
-            serverTimestamp = maxOf(serverTimestamp, page.serverTimestamp)
-            pages++
-            check(pages <= MAX_GRANULAR_PULL_PAGES) {
-                "Exceeded the maximum number of phone sync pages ($MAX_GRANULAR_PULL_PAGES)."
-            }
-            nextCursor = page.nextCursor.takeIf { page.hasMore && !it.isNullOrBlank() }
-        } while (nextCursor != null)
+        if (pullRemoteItems) {
+            do {
+                val page = api.getItems(
+                    baseUrl = serverUrl,
+                    token = accessToken,
+                    sinceTimestampMs = granularSinceTimestamp.takeIf { it > 0L },
+                    cursor = nextCursor,
+                )
+                pulledItems += page.items
+                serverTimestamp = maxOf(serverTimestamp, page.serverTimestamp)
+                pages++
+                check(pages <= MAX_GRANULAR_PULL_PAGES) {
+                    "Exceeded the maximum number of phone sync pages ($MAX_GRANULAR_PULL_PAGES)."
+                }
+                nextCursor = page.nextCursor.takeIf { page.hasMore && !it.isNullOrBlank() }
+            } while (nextCursor != null)
+        }
 
         val updatedFailures = decryptFailures.toMutableMap()
         val decodedItems = ArrayList<Pair<DesktopVaultItem, JsonObject>>(pulledItems.size)
@@ -869,14 +895,15 @@ class DesktopSyncRepository(
             vaultKey = key,
             crypto = crypto,
             lastLocalPushTimestamp = lastLocalPushTimestamp,
-            forceAll = lastLocalPushTimestamp == 0L,
+            forceAll = forceAllLocalRecords || lastLocalPushTimestamp == 0L,
             tombstones = pendingTombstones.values.toList(),
             knownBookmarkIds = knownBookmarkIds,
         )
+        // Keep tombstones queued until the consolidated snapshot is successfully uploaded too.
+        // A 412 after granular upload must not resurrect a deleted record during snapshot merge.
         val remainingTombstones = pendingTombstones.toMutableMap()
         for (batch in chunkGranularUpserts(outgoing)) {
-            val result = api.postItems(serverUrl, accessToken, DesktopPostItemsRequest(batch))
-            result.synced.forEach { remainingTombstones.remove(it.id) }
+            api.postItems(serverUrl, accessToken, DesktopPostItemsRequest(batch))
         }
 
         return GranularResult(
@@ -1051,11 +1078,11 @@ class DesktopSyncRepository(
         }
     }
 
-    private fun persistCache() {
-        val accountId = userId ?: return
-        val key = vaultKey ?: return
-        val currentSnapshot = snapshot ?: return
-        try {
+    private fun persistCache(): Boolean {
+        val accountId = userId ?: return true
+        val key = vaultKey ?: return true
+        val currentSnapshot = snapshot ?: return true
+        return try {
             cacheStore.save(
                 DesktopSyncCache(
                     userId = accountId,
@@ -1075,8 +1102,10 @@ class DesktopSyncRepository(
                 vaultKey = key,
                 crypto = crypto,
             )
+            true
         } catch (error: Throwable) {
             _state.update { it.copy(error = "Unable to save the encrypted local sync cache: ${error.message}") }
+            false
         }
     }
 
