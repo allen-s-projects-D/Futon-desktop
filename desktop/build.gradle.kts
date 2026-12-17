@@ -43,7 +43,6 @@ compose.desktop {
             packageVersion = "10.0.0"
             description = "Futon manga and light novel reader"
             vendor = "Futon"
-            licenseFile.set(rootProject.file("LICENSE"))
             includeAllModules = true
         }
     }
