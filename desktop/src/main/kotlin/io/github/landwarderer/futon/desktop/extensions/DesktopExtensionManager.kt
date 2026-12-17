@@ -149,7 +149,16 @@ class DesktopExtensionManager(
             Files.copy(candidate.sourceFile, temporary, StandardCopyOption.REPLACE_EXISTING)
             restrictPermissions(temporary, FILE_PERMISSIONS)
             val checkedCopy = inspect(temporary)
-            require(checkedCopy.id == candidate.id && checkedCopy.signerSha256 == candidate.signerSha256) {
+            val inspectedDigest = sha256(Files.readAllBytes(candidate.sourceFile))
+            val copiedDigest = sha256(Files.readAllBytes(temporary))
+            require(
+                checkedCopy.id == candidate.id &&
+                    checkedCopy.name == candidate.name &&
+                    checkedCopy.version == candidate.version &&
+                    checkedCopy.apiVersion == candidate.apiVersion &&
+                    checkedCopy.signerSha256 == candidate.signerSha256 &&
+                    inspectedDigest == copiedDigest,
+            ) {
                 "The extension changed after it was inspected."
             }
             try {
