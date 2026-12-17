@@ -182,6 +182,8 @@ private fun FutonDesktopApp() {
     val libraryStore = remember { DesktopLibraryStore() }
     val novelDownloadManager = remember { DesktopNovelDownloadManager(novelService, libraryStore) }
     val novelDownloadTasks by novelDownloadManager.state.collectAsState()
+    val speechService = remember { io.github.landwarderer.futon.desktop.reader.DesktopSpeechService() }
+    val speechAvailable = remember { speechService.availableEngine() != null }
     val syncRepository = remember { DesktopSyncRepository() }
     val scrobblingManager = remember { io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager(httpClient = parserContext.httpClient) }
     val trackingUsers by scrobblingManager.state.collectAsState()
@@ -189,11 +191,12 @@ private fun FutonDesktopApp() {
     val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
     val installedExtensions by extensionManager.state.collectAsState()
     val downloadQueue by downloadManager.state.collectAsState()
-    DisposableEffect(downloadManager, extensionManager, novelDownloadManager) {
+    DisposableEffect(downloadManager, extensionManager, novelDownloadManager, speechService) {
         onDispose {
             downloadManager.close()
             extensionManager.close()
             novelDownloadManager.close()
+            speechService.close()
         }
     }
     val scope = rememberCoroutineScope()
@@ -1654,6 +1657,8 @@ private fun NovelWorkspace(
             loading = isLoading,
             hasPrevious = chapterIndex!! > 0,
             hasNext = chapterIndex < details.chapters.lastIndex,
+            speechService = speechService,
+            speechAvailable = speechAvailable,
             onBack = { activeChapterIndex = null; chapterContent = null; errorMessage = null },
             onPrevious = { openChapter(chapterIndex - 1) },
             onNext = { openChapter(chapterIndex + 1) },
@@ -1824,6 +1829,13 @@ private fun NovelDetailsScreen(
     }
 }
 
+private enum class NovelReadingTheme(val label: String) {
+    LIGHT("Light"),
+    SEPIA("Sepia"),
+    DARK("Dark"),
+    AMOLED("AMOLED"),
+}
+
 @Composable
 private fun NovelReaderScreen(
     novelTitle: String,
@@ -1832,11 +1844,27 @@ private fun NovelReaderScreen(
     loading: Boolean,
     hasPrevious: Boolean,
     hasNext: Boolean,
+    speechService: io.github.landwarderer.futon.desktop.reader.DesktopSpeechService,
+    speechAvailable: Boolean,
     onBack: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
 ) {
     var fontSize by remember(chapter.id) { mutableStateOf(18f) }
+    var readingTheme by remember(chapter.id) { mutableStateOf(NovelReadingTheme.DARK) }
+    var themeMenuExpanded by remember { mutableStateOf(false) }
+    var speechError by remember { mutableStateOf<String?>(null) }
+    val readerBackground = when (readingTheme) {
+        NovelReadingTheme.LIGHT -> Color(0xFFF5F0E6)
+        NovelReadingTheme.SEPIA -> Color(0xFFE8D8B5)
+        NovelReadingTheme.DARK -> Color(0xFF242320)
+        NovelReadingTheme.AMOLED -> Color(0xFF000000)
+    }
+    val readerForeground = when (readingTheme) {
+        NovelReadingTheme.LIGHT -> Color(0xFF26231E)
+        NovelReadingTheme.SEPIA -> Color(0xFF3B2D1F)
+        NovelReadingTheme.DARK, NovelReadingTheme.AMOLED -> Color(0xFFECE7DE)
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1845,9 +1873,31 @@ private fun NovelReaderScreen(
             }
             TextButton(onClick = { fontSize = (fontSize - 1f).coerceAtLeast(13f) }) { Text("A−") }
             TextButton(onClick = { fontSize = (fontSize + 1f).coerceAtMost(30f) }) { Text("A+") }
+            Box {
+                OutlinedButton(onClick = { themeMenuExpanded = true }) { Text(readingTheme.label) }
+                DropdownMenu(expanded = themeMenuExpanded, onDismissRequest = { themeMenuExpanded = false }) {
+                    NovelReadingTheme.entries.forEach { theme ->
+                        DropdownMenuItem(
+                            text = { Text(theme.label) },
+                            onClick = { readingTheme = theme; themeMenuExpanded = false },
+                        )
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    speechError = null
+                    runCatching { speechService.speak(content) }
+                        .onFailure { speechError = it.message ?: "Unable to start text-to-speech." }
+                },
+                enabled = speechAvailable && !loading,
+            ) { Text("Speak") }
+            OutlinedButton(onClick = speechService::stop) { Text("Stop voice") }
             OutlinedButton(onClick = onBack) { Text("Close") }
         }
-        Box(Modifier.fillMaxWidth().weight(1f).background(Panel, RoundedCornerShape(10.dp)).padding(16.dp)) {
+        if (speechError != null) Text(speechError.orEmpty(), color = Color(0xFFFFB4A9), fontSize = 11.sp)
+        if (!speechAvailable) Text("Install espeak-ng or espeak to enable text-to-speech.", color = Muted, fontSize = 11.sp)
+        Box(Modifier.fillMaxWidth().weight(1f).background(readerBackground, RoundedCornerShape(10.dp)).padding(16.dp)) {
             when {
                 loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 else -> SelectionContainer {
@@ -1858,6 +1908,7 @@ private fun NovelReaderScreen(
                                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
                                 fontSize = fontSize.sp,
                                 lineHeight = (fontSize * 1.65f).sp,
+                                color = readerForeground,
                             )
                         }
                     }
