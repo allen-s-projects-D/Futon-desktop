@@ -36,6 +36,8 @@ class DesktopSyncCacheStoreTest {
             snapshotVersion = 8,
             itemsSinceTimestamp = 1000,
             lastLocalPushTimestamp = 900,
+            lastSnapshotUploadTimestamp = 800,
+            mayUploadInitialSnapshot = true,
             lastSyncTimestamp = 1100,
             localChangesPending = true,
             autoSyncEnabled = true,
