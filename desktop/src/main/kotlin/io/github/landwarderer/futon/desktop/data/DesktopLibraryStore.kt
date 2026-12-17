@@ -55,6 +55,7 @@ private data class DesktopLibraryDocument(
     @SerialName("schema_version") val schemaVersion: Int = 2,
     val items: List<DesktopLibraryItem> = emptyList(),
     val categories: List<DesktopLibraryCategory> = emptyList(),
+    val deletedCategorySyncIds: List<String> = emptyList(),
 )
 
 /**
@@ -77,6 +78,9 @@ class DesktopLibraryStore(
 
     @Synchronized
     fun categories(): List<DesktopLibraryCategory> = loadDocument().categories.sortedBy { it.sortKey }
+
+    @Synchronized
+    fun deletedCategorySyncIds(): List<String> = loadDocument().deletedCategorySyncIds
 
     @Synchronized
     fun save(items: List<DesktopLibraryItem>) {
@@ -126,7 +130,9 @@ class DesktopLibraryStore(
     @Synchronized
     fun replaceCategories(categories: List<DesktopLibraryCategory>) {
         val document = loadDocument()
-        val validIds = categories.mapTo(HashSet()) { it.syncId }
+        val deletedIds = document.deletedCategorySyncIds.toSet()
+        val activeCategories = categories.filterNot { it.syncId in deletedIds }
+        val validIds = activeCategories.mapTo(HashSet()) { it.syncId }
         val updatedItems = document.items.map { item ->
             if (item.categorySyncIds.isEmpty()) item
             else {
@@ -143,22 +149,25 @@ class DesktopLibraryStore(
         saveDocument(
             document.copy(
                 items = updatedItems,
-                categories = categories.distinctBy { it.syncId }.sortedBy { it.sortKey },
+                categories = activeCategories.distinctBy { it.syncId }.sortedBy { it.sortKey },
             ),
         )
     }
 
     @Synchronized
+    @Synchronized
     fun deleteCategory(syncId: String): List<DesktopLibraryItem> {
         val document = loadDocument()
-        if (document.categories.none { it.syncId == syncId }) return document.items
+        val category = document.categories.firstOrNull { it.syncId == syncId } ?: return document.items
+        val now = System.currentTimeMillis()
         val updatedItems = document.items.map { item ->
             if (syncId in item.categorySyncIds) {
+                val remaining = item.categorySyncIds - syncId
                 item.copy(
-                            categorySyncIds = item.categorySyncIds - syncId,
-                    isFavorite = (item.categorySyncIds - syncId).isNotEmpty(),
-                    isPinned = if ((item.categorySyncIds - syncId).isNotEmpty()) item.isPinned else false,
-                    updatedAt = System.currentTimeMillis(),
+                    categorySyncIds = remaining,
+                    isFavorite = remaining.isNotEmpty(),
+                    isPinned = remaining.isNotEmpty() && item.isPinned,
+                    updatedAt = now,
                 )
             } else item
         }
@@ -166,6 +175,7 @@ class DesktopLibraryStore(
             document.copy(
                 items = updatedItems,
                 categories = document.categories.filterNot { it.syncId == syncId },
+                deletedCategorySyncIds = (document.deletedCategorySyncIds + category.syncId).distinct(),
             ),
         )
         return updatedItems
@@ -235,6 +245,7 @@ class DesktopLibraryStore(
             schemaVersion = 2,
             items = document.items.distinctBy { it.id },
             categories = document.categories.distinctBy { it.syncId }.sortedBy { it.sortKey },
+            deletedCategorySyncIds = document.deletedCategorySyncIds.distinct(),
         )
         val bytes = json.encodeToString(DesktopLibraryDocument.serializer(), normalized).toByteArray(Charsets.UTF_8)
         val temporary = Files.createTempFile(dataDirectory, ".library-", ".tmp")

@@ -89,6 +89,7 @@ class DesktopLibraryStoreTest {
         assertTrue(!restored.isFavorite)
         assertTrue(restored.categorySyncIds.isEmpty())
         assertTrue(store.categories().isEmpty())
+        assertEquals(listOf(category.syncId), store.deletedCategorySyncIds())
     }
 
     @Test
