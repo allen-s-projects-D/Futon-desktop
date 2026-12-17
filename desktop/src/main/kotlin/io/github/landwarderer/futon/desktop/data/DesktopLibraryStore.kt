@@ -28,6 +28,7 @@ data class DesktopLibraryItem(
     val isFavorite: Boolean = true,
     val lastReadAt: Long = 0L,
     val chapterTitle: String? = null,
+    val chapterId: Long = 0L,
     val pageIndex: Int = 0,
     val pageCount: Int = 0,
 )
@@ -136,6 +137,7 @@ class DesktopLibraryStore(
             addedAt = previous?.addedAt ?: System.currentTimeMillis(),
             lastReadAt = previous?.lastReadAt ?: 0L,
             chapterTitle = previous?.chapterTitle,
+            chapterId = previous?.chapterId ?: 0L,
             pageIndex = previous?.pageIndex ?: 0,
             pageCount = previous?.pageCount ?: 0,
         )
@@ -170,12 +172,19 @@ class DesktopLibraryStore(
     }
 
     @Synchronized
-    fun updateProgress(id: String, chapterTitle: String?, pageIndex: Int, pageCount: Int): List<DesktopLibraryItem> {
+    fun updateProgress(
+        id: String,
+        chapterTitle: String?,
+        pageIndex: Int,
+        pageCount: Int,
+        chapterId: Long = 0L,
+    ): List<DesktopLibraryItem> {
         val current = load().map {
             if (it.id == id) {
                 it.copy(
                     lastReadAt = System.currentTimeMillis(),
                     chapterTitle = chapterTitle,
+                    chapterId = chapterId,
                     pageIndex = pageIndex.coerceAtLeast(0),
                     pageCount = pageCount.coerceAtLeast(0),
                 )
