@@ -44,6 +44,20 @@ enum class DesktopTrackingService(val label: String, val supportsOAuth: Boolean)
     SHIKIMORI("Shikimori", true),
 }
 
+enum class DesktopTrackingStatus(
+    val label: String,
+    val aniList: String,
+    val myAnimeList: String,
+    val kitsu: String,
+    val shikimori: String,
+) {
+    READING("Reading", "CURRENT", "reading", "current", "watching"),
+    COMPLETED("Completed", "COMPLETED", "completed", "completed", "completed"),
+    ON_HOLD("On hold", "PAUSED", "on_hold", "on_hold", "on_hold"),
+    DROPPED("Dropped", "DROPPED", "dropped", "dropped", "dropped"),
+    PLANNED("Planned", "PLANNING", "plan_to_read", "planned", "planned"),
+}
+
 @Serializable
 data class DesktopTrackingUser(
     val id: String,
@@ -105,6 +119,7 @@ class DesktopScrobblingManager(
 ) {
     private val credentials = ConcurrentHashMap<DesktopTrackingService, DesktopTrackingCredentials>()
     private val pendingOAuth = ConcurrentHashMap<DesktopTrackingService, PendingOAuth>()
+    private val persistedServices = ConcurrentHashMap.newKeySet<DesktopTrackingService>()
     private val linksFile = dataDirectory.resolve("tracking-links.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val links = mutableListOf<DesktopTrackingLink>()
@@ -116,7 +131,10 @@ class DesktopScrobblingManager(
         DesktopTrackingService.entries.forEach { service ->
             secretStore.get(secretKey(service))?.let { raw ->
                 runCatching { json.decodeFromString<DesktopTrackingCredentials>(raw) }
-                    .onSuccess { credentials[service] = it }
+                    .onSuccess {
+                        credentials[service] = it
+                        persistedServices += service
+                    }
             }
         }
         mutableState.value = DesktopTrackingService.entries.associateWith { credentials[it]?.user }
@@ -377,6 +395,90 @@ class DesktopScrobblingManager(
         return entryId
     }
 
+    /**
+     * Updates a linked provider entry. Scores use a common 0–10 scale and are converted to the
+     * provider's own scale. Blank score/comment values leave those fields unchanged.
+     */
+    suspend fun updateEntry(
+        service: DesktopTrackingService,
+        sourceKey: String,
+        status: DesktopTrackingStatus,
+        score: Int?,
+        comment: String?,
+    ) {
+        require(score == null || score in 0..10) { "Tracking score must be between 0 and 10." }
+        val normalizedComment = comment?.trim()?.takeIf { it.isNotEmpty() }
+        require(normalizedComment == null || normalizedComment.length <= MAX_COMMENT_CHARS) {
+            "Tracking comment is too long."
+        }
+        val entry = synchronized(links) {
+            links.firstOrNull { it.sourceKey == sourceKey && it.service == service }
+        } ?: throw IllegalStateException("Link this manga to \${service.label} before editing its tracking entry.")
+        val token = ensureAccessToken(service)
+        when (service) {
+            DesktopTrackingService.ANILIST -> {
+                val payload = buildJsonObject {
+                    put("query", "mutation (\\$id: Int!, \\$status: MediaListStatus, \\$scoreRaw: Int, \\$notes: String) { SaveMediaListEntry(id: \\$id, status: \\$status, scoreRaw: \\$scoreRaw, notes: \\$notes) { id status scoreRaw notes } }")
+                    put("variables", buildJsonObject {
+                        put("id", entry.entryId.toInt())
+                        put("status", status.aniList)
+                        score?.let { put("scoreRaw", it * 10) }
+                        normalizedComment?.let { put("notes", it) }
+                    })
+                }
+                postJson("https://graphql.anilist.co", payload, token)
+            }
+            DesktopTrackingService.MYANIMELIST -> {
+                val body = FormBody.Builder()
+                    .add("status", status.myAnimeList)
+                    .apply {
+                        score?.let { add("score", it.toString()) }
+                        normalizedComment?.let { add("comments", it) }
+                    }
+                    .build()
+                putForm(
+                    "https://api.myanimelist.net/v2/manga/" + entry.externalMangaId + "/my_list_status",
+                    body,
+                    token,
+                )
+            }
+            DesktopTrackingService.KITSU -> {
+                val payload = buildJsonObject {
+                    put("data", buildJsonObject {
+                        put("type", "libraryEntries")
+                        put("id", entry.entryId)
+                        put("attributes", buildJsonObject {
+                            put("status", status.kitsu)
+                            score?.let { put("ratingTwenty", it * 2) }
+                            normalizedComment?.let { put("notes", it) }
+                        })
+                    })
+                }
+                patchJson(
+                    "https://kitsu.app/api/edge/library-entries/" + entry.entryId,
+                    payload,
+                    token,
+                    contentType = KITSU_MEDIA_TYPE,
+                    accept = KITSU_MEDIA_TYPE,
+                )
+            }
+            DesktopTrackingService.SHIKIMORI -> {
+                val payload = buildJsonObject {
+                    put("user_rate", buildJsonObject {
+                        put("status", status.shikimori)
+                        score?.let { put("score", it) }
+                        normalizedComment?.let { put("text", it) }
+                    })
+                }
+                putJson(
+                    "https://shikimori.one/api/v2/user_rates/" + entry.entryId,
+                    payload,
+                    token,
+                )
+            }
+        }
+    }
+
     suspend fun updateProgress(sourceKey: String, chapterNumber: Int) {
         if (chapterNumber <= 0) return
         val linked = synchronized(links) { links.filter { it.sourceKey == sourceKey } }
@@ -433,13 +535,19 @@ class DesktopScrobblingManager(
     fun disconnect(service: DesktopTrackingService) {
         credentials.remove(service)
         pendingOAuth.remove(service)
+        persistedServices -= service
         secretStore.delete(secretKey(service))
         publishState()
     }
 
-    fun connectionMessage(): String =
-        if (secretStore.isAvailable()) "Credentials are stored in the Linux Secret Service."
-        else "No Secret Service keyring is available. Credentials will remain in memory until Futon closes."
+    fun connectionMessage(service: DesktopTrackingService? = null): String {
+        val persisted = service?.let { it in persistedServices } ?: persistedServices.isNotEmpty()
+        return if (persisted) {
+            "Credentials are stored in the Linux Secret Service."
+        } else {
+            "No saved keyring credential is available. Credentials will remain in memory until Futon closes."
+        }
+    }
 
     private suspend fun loadUser(service: DesktopTrackingService): DesktopTrackingUser {
         val token = ensureAccessToken(service)
@@ -516,6 +624,18 @@ class DesktopScrobblingManager(
         val body = json.encodeToString(JsonObject.serializer(), payload)
             .toRequestBody(contentType.toMediaType())
         return requestJsonObject(url, token, accept) { builder -> builder.patch(body) }
+    }
+
+    private suspend fun putJson(
+        url: String,
+        payload: JsonObject,
+        token: String,
+        contentType: String = JSON_MEDIA_TYPE,
+        accept: String = JSON_MEDIA_TYPE,
+    ): JsonObject {
+        val body = json.encodeToString(JsonObject.serializer(), payload)
+            .toRequestBody(contentType.toMediaType())
+        return requestJsonObject(url, token, accept) { builder -> builder.put(body) }
     }
 
     private suspend fun requestJson(
@@ -631,9 +751,9 @@ class DesktopScrobblingManager(
 
     private fun saveCredentials(service: DesktopTrackingService, value: DesktopTrackingCredentials) {
         credentials[service] = value
-        if (secretStore.isAvailable()) {
+        val persisted = secretStore.isAvailable() &&
             secretStore.put(secretKey(service), json.encodeToString(value))
-        }
+        if (persisted) persistedServices += service else persistedServices -= service
     }
 
     private fun publishState() {
@@ -712,6 +832,7 @@ class DesktopScrobblingManager(
         const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
         const val KITSU_MEDIA_TYPE = "application/vnd.api+json"
         const val TOKEN_REFRESH_SKEW_MS = 60_000L
+        const val MAX_COMMENT_CHARS = 2_000
 
         val DIRECTORY_PERMISSIONS = setOf(
             PosixFilePermission.OWNER_READ,
