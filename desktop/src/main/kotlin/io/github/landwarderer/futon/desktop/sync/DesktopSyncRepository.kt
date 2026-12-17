@@ -471,8 +471,9 @@ class DesktopSyncRepository(
     suspend fun syncNow(
         localLibrary: List<DesktopLibraryItem>? = null,
         localCategories: List<DesktopLibraryCategory> = emptyList(),
+        localDeletedCategorySyncIds: Collection<String> = emptyList(),
     ) = syncMutex.withLock {
-        localLibrary?.let { mergeLocalLibrary(it, localCategories) }
+        localLibrary?.let { mergeLocalLibrary(it, localCategories, localDeletedCategorySyncIds) }
         performSync(forceSnapshotOverwrite = false)
     }
 
@@ -745,8 +746,18 @@ class DesktopSyncRepository(
     fun mergeLocalLibrary(
         items: List<DesktopLibraryItem>,
         localCategories: List<DesktopLibraryCategory> = emptyList(),
+        localDeletedCategorySyncIds: Collection<String> = emptyList(),
     ) {
         var current = snapshot ?: return
+        for (syncId in localDeletedCategorySyncIds.distinct()) {
+            val isPresent = current["categories"].asArray().orEmpty().any {
+                (it as? JsonObject)?.stringValue("sync_id") == syncId
+            }
+            if (isPresent) {
+                removeCategory(syncId)
+                current = snapshot ?: current
+            }
+        }
         val pushAll = lastLocalPushTimestamp <= 0L
         val existingCategories = current["categories"].asArray().orEmpty().toMutableList()
         val categoryIds = existingCategories.mapNotNull { element ->
