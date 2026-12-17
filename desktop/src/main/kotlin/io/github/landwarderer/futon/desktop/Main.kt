@@ -727,6 +727,8 @@ private fun FutonDesktopApp() {
                         libraryStore = libraryStore,
                         downloadManager = novelDownloadManager,
                         downloadToOpen = pendingOfflineNovel,
+                        speechService = speechService,
+                        speechAvailable = speechAvailable,
                         onDownloadedNovelOpened = { pendingOfflineNovel = null },
                         onLibraryChanged = ::refreshLibrary,
                     )
@@ -1533,6 +1535,8 @@ private fun NovelWorkspace(
     libraryStore: DesktopLibraryStore,
     downloadManager: DesktopNovelDownloadManager,
     downloadToOpen: DesktopNovelDownloadItem?,
+    speechService: io.github.landwarderer.futon.desktop.reader.DesktopSpeechService,
+    speechAvailable: Boolean,
     onDownloadedNovelOpened: () -> Unit,
     onLibraryChanged: () -> Unit,
 ) {
