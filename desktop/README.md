@@ -168,7 +168,7 @@ The desktop uses the Android-compatible Argon2id, HKDF, AES-256-GCM, and compres
 
 Important limitations:
 
-- The desktop sync access token is process-scoped; sign in again after restarting. It is not yet persisted through Secret Service.
+- When Linux Secret Service is available and unlocked, the desktop stores the bearer token and vault key in the OS keyring and restores the session after you enable phone sync. The master password is never stored. If Secret Service is unavailable or locked, sign in again after restarting.
 - Downloaded CBZ/EPUB file bytes and download queues do not sync.
 - Android-only snapshot sections are preserved by full snapshot merges but are not editable from desktop.
 - Full recovery-kit restore UI is not available; recovery export is supported.

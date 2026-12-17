@@ -36,7 +36,7 @@ class DesktopSyncRememberedSessionStoreTest {
         assertEquals("reader@example.org", restored?.email)
         assertEquals("account-123", restored?.userId)
         assertEquals("test-access-token", restored?.accessToken)
-        assertContentEquals(key, restored?.vaultKey)
+        assertContentEquals(key, checkNotNull(restored).vaultKey)
 
         restored?.vaultKey?.fill(0)
         key.fill(0)

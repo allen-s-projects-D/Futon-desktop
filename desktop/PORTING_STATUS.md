@@ -48,7 +48,7 @@ The desktop implements the Android account's zero-knowledge format:
 Important limitations:
 
 - Live device-to-device interoperability with a real Android account/server still needs a dedicated end-to-end test.
-- The desktop access token is process-scoped; users sign in again after restarting. Sync tokens are not persisted in Secret Service.
+- When Linux Secret Service is available and unlocked, the bearer token and vault key are stored in the OS keyring and can restore the session after phone sync is enabled. The master password is never stored. Without Secret Service, the user must sign in again after restarting.
 - Android-only snapshot sections are preserved in merges but not editable from desktop.
 - Downloaded chapter bytes, local documents and download queues do not sync.
 - Automatic sync runs only while the app is open.
@@ -73,6 +73,6 @@ These portable formats reduce package-manager and distribution-specific dependen
 - Tracking provider status/rating/comment controls and complete provider metadata UI.
 - Recommendations, updates feed/map, push notifications, backups/restore, cross-source migration, advanced filters/sorts, app lock/biometrics, widgets and Android OS integration.
 - Background sync and tasks while the desktop app is closed.
-- Full recovery-kit restore screen and persistent sync session-token storage.
+- Full recovery-kit restore screen and persistent session restoration through Linux Secret Service when available.
 
 See README.md for the user installation and usage guide.
