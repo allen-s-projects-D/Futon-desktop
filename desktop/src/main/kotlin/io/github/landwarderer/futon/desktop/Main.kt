@@ -1486,6 +1486,9 @@ private fun WebtoonPage(
 private fun NovelWorkspace(
     service: DesktopNovelService,
     libraryStore: DesktopLibraryStore,
+    downloadManager: DesktopNovelDownloadManager,
+    downloadToOpen: DesktopNovelDownloadItem?,
+    onDownloadedNovelOpened: () -> Unit,
     onLibraryChanged: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1545,8 +1548,13 @@ private fun NovelWorkspace(
             activeChapterIndex = index
             chapterContent = ""
             try {
-                val content = service.read(chapter, details.novel.sourceId)
-                chapterContent = content.text
+                val chapterPath = runCatching { Path.of(chapter.url) }.getOrNull()
+                val contentText = if (chapterPath != null && Files.isRegularFile(chapterPath)) {
+                    withContext(Dispatchers.IO) { Files.readString(chapterPath) }
+                } else {
+                    service.read(chapter, details.novel.sourceId).text
+                }
+                chapterContent = contentText
                 libraryStore.trackNovel(details.novel)
                 libraryStore.updateProgress(
                     id = "novel:${details.novel.sourceId}:${details.novel.id}",
@@ -1564,6 +1572,73 @@ private fun NovelWorkspace(
                 errorMessage = error.message ?: "Unable to load this chapter."
             } finally {
                 isLoading = false
+            }
+        }
+    }
+
+    fun openOfflineNovel(item: DesktopLibraryItem) {
+        val localPath = item.filePath ?: return
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            try {
+                val sourceName = item.sourceName ?: "Offline novel"
+                val source = service.sources.firstOrNull { it.name == sourceName }
+                val novel = DesktopNovel(
+                    id = item.id,
+                    sourceId = source?.id ?: sourceName,
+                    sourceName = sourceName,
+                    title = item.title,
+                    url = item.url.orEmpty(),
+                    coverUrl = item.coverUrl,
+                )
+                val chapter = DesktopNovelChapter(
+                    id = item.chapterId.toString(),
+                    title = item.chapterTitle ?: "Downloaded chapter",
+                    url = localPath,
+                    index = 0,
+                )
+                selectedDetails = DesktopNovelDetails(novel, listOf(chapter))
+                activeChapterIndex = 0
+                chapterContent = withContext(Dispatchers.IO) { Files.readString(Path.of(localPath)) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to open the downloaded novel chapter."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(downloadToOpen?.id, downloadToOpen?.status) {
+        val task = downloadToOpen
+        if (task != null && task.status == DesktopNovelDownloadStatus.COMPLETED && !task.savedPath.isNullOrBlank()) {
+            try {
+                val novel = DesktopNovel(
+                    id = task.novelId,
+                    sourceId = task.sourceId,
+                    sourceName = task.sourceName,
+                    title = task.novelTitle,
+                    url = task.novelUrl,
+                    coverUrl = task.coverUrl,
+                )
+                val chapter = DesktopNovelChapter(
+                    id = task.chapterId,
+                    title = task.chapterTitle,
+                    url = task.savedPath,
+                    index = task.chapterIndex,
+                )
+                selectedDetails = DesktopNovelDetails(novel, listOf(chapter))
+                activeChapterIndex = 0
+                chapterContent = withContext(Dispatchers.IO) { Files.readString(Path.of(task.savedPath)) }
+                errorMessage = null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to read the completed novel download."
+            } finally {
+                onDownloadedNovelOpened()
             }
         }
     }
@@ -1589,6 +1664,16 @@ private fun NovelWorkspace(
             error = errorMessage,
             onBack = { selectedDetails = null; errorMessage = null },
             onRead = ::openChapter,
+            onDownload = { index ->
+                details.chapters.getOrNull(index)?.let { chapter ->
+                    downloadManager.enqueue(details.novel, chapter)
+                    errorMessage = null
+                }
+            },
+            onDownloadAll = {
+                details.chapters.forEach { chapter -> downloadManager.enqueue(details.novel, chapter) }
+                errorMessage = null
+            },
         )
         else -> NovelBrowseScreen(
             sources = service.sources,
@@ -1597,26 +1682,30 @@ private fun NovelWorkspace(
             results = results,
             loading = isLoading,
             error = errorMessage,
-            recent = libraryStore.load().filter { it.format == "novel" }.take(6),
+            recent = libraryStore.load().filter { it.format == "novel" || it.format == "novel-offline" }.take(6),
             onSourceChanged = { sourceId = it; results = emptyList(); errorMessage = null },
             onQueryChanged = { query = it },
             onSearch = ::search,
             onOpen = ::openNovel,
             onResume = { item ->
-                val source = service.sources.firstOrNull { it.name == item.sourceName }
-                if (source == null || item.url.isNullOrBlank()) {
-                    errorMessage = "This saved novel source is no longer available."
+                if (item.format == "novel-offline" && item.filePath != null) {
+                    openOfflineNovel(item)
                 } else {
-                    openNovel(
-                        DesktopNovel(
-                            id = item.url,
-                            sourceId = source.id,
-                            sourceName = source.name,
-                            title = item.title,
-                            url = item.url,
-                            coverUrl = item.coverUrl,
-                        ),
-                    )
+                    val source = service.sources.firstOrNull { it.name == item.sourceName }
+                    if (source == null || item.url.isNullOrBlank()) {
+                        errorMessage = "This saved novel source is no longer available."
+                    } else {
+                        openNovel(
+                            DesktopNovel(
+                                id = item.url,
+                                sourceId = source.id,
+                                sourceName = source.name,
+                                title = item.title,
+                                url = item.url,
+                                coverUrl = item.coverUrl,
+                            ),
+                        )
+                    }
                 }
             },
         )
@@ -1704,6 +1793,8 @@ private fun NovelDetailsScreen(
     error: String?,
     onBack: () -> Unit,
     onRead: (Int) -> Unit,
+    onDownload: (Int) -> Unit,
+    onDownloadAll: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1712,6 +1803,7 @@ private fun NovelDetailsScreen(
                 Text(details.novel.author ?: details.novel.sourceName, color = Muted, fontSize = 12.sp)
             }
             OutlinedButton(onClick = onBack) { Text("Back") }
+            Button(onClick = onDownloadAll, enabled = !loading && details.chapters.isNotEmpty()) { Text("Download all") }
         }
         details.novel.description?.let { Text(it, color = Muted, maxLines = 5, overflow = TextOverflow.Ellipsis) }
         if (error != null) Text(error, color = Color(0xFFFFB4A9))
@@ -1724,7 +1816,8 @@ private fun NovelDetailsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(chapter.title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("Read", color = Gold, fontSize = 12.sp)
+                    TextButton(onClick = { onDownload(chapter.index) }, enabled = !loading) { Text("Download") }
+                    TextButton(onClick = { onRead(chapter.index) }, enabled = !loading) { Text("Read") }
                 }
             }
         }
