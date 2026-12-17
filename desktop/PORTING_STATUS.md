@@ -1,5 +1,9 @@
 # Linux desktop port status
 
+**Status: incomplete development port; not a release.** This document records implementation scope, not a claim of full Android parity or verified cross-distribution compatibility.
+
+Read [desktop/README.md](README.md) for end-user instructions, build steps, installation methods, first-run usage, data locations, and troubleshooting.
+
 The desktop app is a separate JVM/Compose Desktop target. Android remains unchanged as the mobile client. The desktop project has its own Gradle settings so Linux builds do not have to resolve Android Gradle plugins or install the Android SDK.
 
 ## Encrypted phone synchronization
@@ -32,7 +36,7 @@ A pre-existing account with no full-vault snapshot is treated specially: desktop
 - Futon's JVM-compatible manga parser bundle for source discovery, search, manga details, chapters, and remote page loading.
 - Local CBZ, PDF, and EPUB reading.
 - XDG data-directory library persistence and owner-only permissions where supported.
-- Linux CI and packaging for Debian, RPM, and a self-contained portable application archive.
+- A Linux CI workflow configured to run tests/checks and generate Debian, RPM, and self-contained portable application artifacts. The workflow is not yet green on the current branch; no Linux package or portable archive should be treated as a verified release.
 
 ## Remaining sync limitations
 
@@ -55,6 +59,6 @@ A pre-existing account with no full-vault snapshot is treated specially: desktop
 
 ## Linux compatibility and packaging
 
-The desktop build targets Linux x86-64 on the CI baseline and produces Debian, RPM, and self-contained portable application artifacts. Debian and RPM packages cover their respective package-manager families. The portable archive avoids a package-manager requirement, but it still depends on a compatible CPU architecture and the system's graphics/windowing libraries. No binary can be guaranteed to run on every Linux distribution, libc version, architecture, or desktop environment.
+The desktop build currently targets Linux x86-64 on an Ubuntu 24.04 CI baseline. The workflow is configured to build Debian, RPM, and self-contained portable application artifacts, but Linux CI has not passed on the current branch, so those packages have not yet been validated. Debian and RPM packages target their respective package-manager families. The portable archive avoids a package-manager requirement, but it still depends on a compatible CPU architecture and the system's graphics/windowing libraries. No binary can be guaranteed to run on every Linux distribution, libc version, architecture, or desktop environment.
 
 Flatpak/AppImage packaging and an ARM64 release matrix remain follow-up work. The mobile app remains the source of truth for features that have not yet been ported.
