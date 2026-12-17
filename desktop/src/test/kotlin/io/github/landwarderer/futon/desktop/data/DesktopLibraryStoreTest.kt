@@ -103,4 +103,30 @@ class DesktopLibraryStoreTest {
         }
     }
 
+    @Test
+    fun assigningFirstCategoryPromotesRemoteMangaToFavoriteAndRemovingLastDemotesIt() {
+        val store = DesktopLibraryStore(temporaryDirectory)
+        val item = DesktopLibraryItem(
+            id = "remote:source:17",
+            title = "Example",
+            sourceName = "source",
+            url = "/manga/17",
+            isFavorite = false,
+        )
+        store.save(listOf(item))
+        val category = store.createCategory("Reading")
+
+        store.setCategoryAssignment(item.id, category.syncId, assigned = true)
+        val assigned = store.load().single()
+        assertTrue(assigned.isFavorite)
+        assertEquals(listOf(category.syncId), assigned.categorySyncIds)
+
+        store.setCategoryAssignment(item.id, category.syncId, assigned = false)
+        val removed = store.load().single()
+        assertTrue(!removed.isFavorite)
+        assertTrue(removed.categorySyncIds.isEmpty())
+        assertTrue(!removed.isPinned)
+    }
+
+
 }

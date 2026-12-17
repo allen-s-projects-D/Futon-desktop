@@ -182,6 +182,12 @@ class DesktopLibraryStore(
             if (ids == item.categorySyncIds.toSet()) item
             else item.copy(
                 categorySyncIds = ids.toList().sorted(),
+                isFavorite = when {
+                    assigned && item.sourceName != null && item.url != null -> true
+                    !assigned && ids.isEmpty() -> false
+                    else -> item.isFavorite
+                },
+                isPinned = if (!assigned && ids.isEmpty()) false else item.isPinned,
                 updatedAt = System.currentTimeMillis(),
             )
         }
@@ -269,6 +275,7 @@ class DesktopLibraryStore(
             publicUrl = manga.publicUrl,
             coverUrl = manga.coverUrl,
             isFavorite = true,
+            updatedAt = System.currentTimeMillis(),
         )
         if (existing >= 0) current[existing] = current[existing].copy(
             title = updated.title,
