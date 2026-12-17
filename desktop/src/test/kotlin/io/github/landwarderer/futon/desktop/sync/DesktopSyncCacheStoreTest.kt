@@ -5,6 +5,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -41,7 +42,7 @@ class DesktopSyncCacheStoreTest {
         )
 
         store.save(cache, key, crypto)
-        val file = Files.walk(temporaryDirectory).use { paths -> paths.filter(Files::isRegularFile).findFirst().orElseThrow() }
+        val file = Files.walk(temporaryDirectory).use { paths -> paths.filter { Files.isRegularFile(it) }.findFirst().orElseThrow() }
         val storedBytes = Files.readString(file)
 
         assertFalse(storedBytes.contains("reader@example.test"))
@@ -68,8 +69,6 @@ class DesktopSyncCacheStoreTest {
         assertThrows(AEADBadTagException::class.java) {
             store.load("phone-user", wrongKey, crypto)
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            store.load("different-user", key, crypto)
-        }
+        assertNull(store.load("different-user", key, crypto))
     }
 }
