@@ -149,6 +149,7 @@ private enum class Destination(val label: String) {
     Home("Home"),
     Explore("Discover"),
     Novels("Light novels"),
+    Sources("Sources & extensions"),
     Library("Library"),
     Downloads("Downloads"),
     History("History"),
@@ -208,6 +209,8 @@ private fun FutonDesktopApp() {
     var searchLoading by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var sourceTestRunning by remember { mutableStateOf(false) }
+    var sourceTestMessage by remember { mutableStateOf<String?>(null) }
 
     fun refreshLibrary() {
         library = runCatching { libraryStore.load() }.getOrElse {
@@ -672,6 +675,32 @@ private fun FutonDesktopApp() {
                         libraryStore = libraryStore,
                         onLibraryChanged = ::refreshLibrary,
                     )
+                    Destination.Sources -> SourceAuthenticationScreen(
+                        sources = sources,
+                        sessionManager = parserContext.sourceSessions,
+                        onTest = { source ->
+                            scope.launch {
+                                sourceTestMessage = null
+                                sourceTestRunning = true
+                                try {
+                                    val count = withContext(Dispatchers.IO) {
+                                        val parser = parserContext.newParserInstance(source)
+                                        val sort = parser.availableSortOrders.firstOrNull() ?: SortOrder.UPDATED
+                                        parser.getList(0, sort, MangaListFilter(query = null)).size
+                                    }
+                                    sourceTestMessage = "Connection succeeded. " + count + " titles returned."
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Throwable) {
+                                    sourceTestMessage = error.message ?: "Source test failed."
+                                } finally {
+                                    sourceTestRunning = false
+                                }
+                            }
+                        },
+                        testing = sourceTestRunning,
+                        testMessage = sourceTestMessage,
+                    )
                     Destination.Settings -> SettingsScreen(
                         sourceCount = sources.size,
                         libraryPath = libraryPathDescription(),
@@ -767,6 +796,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
             Destination.Home,
             Destination.Explore,
             Destination.Novels,
+            Destination.Sources,
             Destination.Library,
             Destination.Downloads,
             Destination.History,
@@ -2075,3 +2105,107 @@ private fun saveRecoveryKit(destination: Path, contents: String) {
 }
 
 private const val AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L
+
+
+@Composable
+private fun SourceAuthenticationScreen(
+    sources: List<ParserMangaSource>,
+    sessionManager: io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager,
+    onTest: (ParserMangaSource) -> Unit,
+    testing: Boolean,
+    testMessage: String?,
+) {
+    var selectedSourceName by remember(sources) { mutableStateOf(sources.firstOrNull()?.name.orEmpty()) }
+    val selectedSource = sources.firstOrNull { it.name == selectedSourceName }
+    val savedSession = remember(selectedSourceName) { sessionManager.load(selectedSourceName) }
+    var headers by remember(selectedSourceName) {
+        mutableStateOf(savedSession.headers.entries.joinToString("\n") { entry -> entry.key + ": " + entry.value })
+    }
+    var cookies by remember(selectedSourceName) { mutableStateOf(savedSession.cookieHeader) }
+    var message by remember(selectedSourceName) { mutableStateOf<String?>(null) }
+    var persisted by remember(selectedSourceName) { mutableStateOf(sessionManager.isPersisted(selectedSourceName)) }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Source authentication", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Configure HTTP headers and browser cookies for sources that require an account or a browser challenge. " +
+                "Only enter credentials for sites you are permitted to access.",
+            color = Muted,
+            fontSize = 12.sp,
+        )
+        Box {
+            OutlinedButton(onClick = { menuExpanded = true }, enabled = sources.isNotEmpty()) {
+                Text(selectedSource?.title ?: "No parser sources")
+            }
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                sources.forEach { source ->
+                    DropdownMenuItem(
+                        text = { Text(source.title) },
+                        onClick = { selectedSourceName = source.name; menuExpanded = false },
+                    )
+                }
+            }
+        }
+        if (selectedSource != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Custom HTTP headers", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = headers,
+                        onValueChange = { headers = it; message = null },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 90.dp),
+                        label = { Text("One header per line") },
+                        placeholder = { Text("Authorization: Bearer …\nX-Api-Key: …") },
+                        minLines = 3,
+                    )
+                    Text("Browser cookies", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = cookies,
+                        onValueChange = { cookies = it; message = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Cookie header") },
+                        placeholder = { Text("session=…; cf_clearance=…") },
+                        singleLine = true,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (persisted) "Saved in Linux Secret Service" else "Not saved to the keyring")
+                            Text(
+                                "Futon does not write these secrets to JSON files. Without an unlocked Secret Service, " +
+                                    "the session remains in memory until Futon closes.",
+                                color = Muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        OutlinedButton(onClick = {
+                            val result = runCatching {
+                                sessionManager.save(selectedSourceName, headers, cookies)
+                            }.getOrElse {
+                                message = it.message ?: "Unable to save source settings."
+                                return@OutlinedButton
+                            }
+                            persisted = result.persistedToKeyring
+                            message = result.message
+                        }) { Text("Save session") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onTest(selectedSource) }, enabled = !testing) {
+                            if (testing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            else Text("Test source")
+                        }
+                        OutlinedButton(onClick = {
+                            sessionManager.clear(selectedSourceName)
+                            headers = ""
+                            cookies = ""
+                            persisted = false
+                            message = "Saved credentials cleared."
+                        }) { Text("Clear credentials") }
+                    }
+                    message?.let { Text(it, color = Gold, fontSize = 12.sp) }
+                    testMessage?.let { Text(it, color = Muted, fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}

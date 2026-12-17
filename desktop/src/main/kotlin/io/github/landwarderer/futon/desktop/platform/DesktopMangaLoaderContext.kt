@@ -19,6 +19,7 @@ import org.koitharu.kotatsu.parsers.config.ConfigKey
 import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.MangaSource
+import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
 import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.requireBody
 import java.awt.Desktop
@@ -36,16 +37,24 @@ import javax.imageio.ImageIO
 @OptIn(DirectParsersAccess::class)
 class DesktopMangaLoaderContext : MangaLoaderContext() {
 
+    val sourceSessions = DesktopSourceSessionManager()
+
     override val parsers: ParsersBundle = ParsersBundleImpl
     override val cookieJar: CookieJar = DesktopCookieJar()
 
     override val httpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
         .addInterceptor { chain ->
-            val request = chain.request().newBuilder()
+            val original = chain.request()
+            val builder = original.newBuilder()
                 .header("User-Agent", UserAgents.FIREFOX_DESKTOP)
-                .build()
-            chain.proceed(request)
+            val sourceName = original.tag(MangaSource::class.java)?.name
+            if (!sourceName.isNullOrBlank()) {
+                val session = sourceSessions.load(sourceName)
+                session.headers.forEach { (name, value) -> builder.header(name, value) }
+                if (session.cookieHeader.isNotBlank()) builder.header("Cookie", session.cookieHeader)
+            }
+            chain.proceed(builder.build())
         }
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
