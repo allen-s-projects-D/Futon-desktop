@@ -2506,7 +2506,7 @@ private fun SourceAuthenticationScreen(
                         }
                         OutlinedButton(onClick = {
                             val result = runCatching {
-                                sessionManager.save(selectedSourceName, headers, cookies)
+                                sessionManager.save(sessionName, headers, cookies)
                             }.getOrElse {
                                 message = it.message ?: "Unable to save source settings."
                                 return@OutlinedButton
@@ -2523,7 +2523,7 @@ private fun SourceAuthenticationScreen(
                             }
                         }
                         OutlinedButton(onClick = {
-                            sessionManager.clear(selectedSourceName)
+                            sessionManager.clear(sessionName)
                             headers = ""
                             cookies = ""
                             persisted = false

@@ -294,6 +294,39 @@ class DesktopNovelDownloadManager(
     }
 
 
+    private fun isDownloading(id: String): Boolean =
+        mutableState.value.any { it.id == id && it.status == DesktopNovelDownloadStatus.DOWNLOADING }
+
+    private fun update(id: String, transform: (DesktopNovelDownloadItem) -> DesktopNovelDownloadItem) {
+        synchronized(lock) { updateLocked { items -> items.map { if (it.id == id) transform(it) else it } } }
+    }
+
+    private fun updateLocked(transform: (List<DesktopNovelDownloadItem>) -> List<DesktopNovelDownloadItem>) {
+        val updated = transform(mutableState.value)
+        mutableState.value = updated
+        store.save(updated)
+    }
+
+    override fun close() {
+        scope.cancel()
+    }
+
+    private class PausedException : Exception()
+
+    private fun restrictPermissions(path: Path) {
+        runCatching {
+            Files.setPosixFilePermissions(
+                path,
+                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+            )
+        }
+    }
+
+    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+    companion object {
     internal fun createEpub(destination: Path, title: String, text: String) {
         require(text.isNotBlank() && text.length <= MAX_CHAPTER_TEXT_CHARS) {
             "Novel chapter is empty or exceeds the offline storage limit."
@@ -362,39 +395,6 @@ class DesktopNovelDownloadManager(
         }
     }
 
-    private fun isDownloading(id: String): Boolean =
-        mutableState.value.any { it.id == id && it.status == DesktopNovelDownloadStatus.DOWNLOADING }
-
-    private fun update(id: String, transform: (DesktopNovelDownloadItem) -> DesktopNovelDownloadItem) {
-        synchronized(lock) { updateLocked { items -> items.map { if (it.id == id) transform(it) else it } } }
-    }
-
-    private fun updateLocked(transform: (List<DesktopNovelDownloadItem>) -> List<DesktopNovelDownloadItem>) {
-        val updated = transform(mutableState.value)
-        mutableState.value = updated
-        store.save(updated)
-    }
-
-    override fun close() {
-        scope.cancel()
-    }
-
-    private class PausedException : Exception()
-
-    private fun restrictPermissions(path: Path) {
-        runCatching {
-            Files.setPosixFilePermissions(
-                path,
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-        }
-    }
-
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
-
-    companion object {
         const val MAX_CHAPTER_TEXT_CHARS = 4_000_000
 
         private fun defaultDataDirectory(): Path {
