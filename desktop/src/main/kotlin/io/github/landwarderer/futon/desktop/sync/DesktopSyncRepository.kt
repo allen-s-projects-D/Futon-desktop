@@ -225,7 +225,12 @@ class DesktopSyncRepository(
                 unlockedVaultKey = key.copyOf(),
             )
             restoreLocalCache(response.userId, key, serverUrl, normalizedEmail)
-            pullAfterLogin()
+            try {
+                pullAfterLogin()
+            } catch (error: DesktopSyncException) {
+                handleSessionExpiry(error)
+                throw error
+            }
         } finally {
             initialKeys.clear()
             additionalKeys?.clear()
@@ -399,7 +404,13 @@ class DesktopSyncRepository(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            _state.update { it.copy(error = error.message ?: "Unable to resolve the sync conflict.", message = null) }
+            if (error is DesktopSyncException) handleSessionExpiry(error)
+            val message = if (error is DesktopSyncException && error.statusCode == 401) {
+                "Session expired. Sign in again to continue phone synchronization."
+            } else {
+                error.message ?: "Unable to resolve the sync conflict."
+            }
+            _state.update { it.copy(error = message, message = null) }
             throw error
         } finally {
             _state.update { it.copy(isSyncing = false) }
@@ -815,6 +826,11 @@ class DesktopSyncRepository(
                     workingSnapshot,
                     localTombstones.values,
                 )
+                snapshot = workingSnapshot
+                snapshotVersion = version
+                check(persistCache()) {
+                    "The merged phone data could not be saved to the encrypted local cache."
+                }
 
                 // An existing phone account may have granular records before its first full snapshot.
                 // Desktop cannot reconstruct Android-only settings/tracking data from /api/items, so it
@@ -919,7 +935,12 @@ class DesktopSyncRepository(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            val message = error.message ?: "Synchronization failed."
+            if (error is DesktopSyncException) handleSessionExpiry(error)
+            val message = if (error is DesktopSyncException && error.statusCode == 401) {
+                "Session expired. Sign in again to continue phone synchronization."
+            } else {
+                error.message ?: "Synchronization failed."
+            }
             _state.update { it.copy(error = message, message = null) }
             throw error
         } finally {
@@ -1268,6 +1289,21 @@ class DesktopSyncRepository(
         } catch (error: Throwable) {
             _state.update { it.copy(error = "Unable to save the encrypted local sync cache: ${error.message}") }
             false
+        }
+    }
+
+    private fun handleSessionExpiry(error: DesktopSyncException) {
+        if (error.statusCode != 401) return
+        clearSyncMemory()
+        _state.update {
+            it.copy(
+                signedIn = false,
+                email = null,
+                isSyncing = false,
+                conflict = null,
+                message = null,
+                error = "Session expired. Sign in again to continue phone synchronization.",
+            )
         }
     }
 
