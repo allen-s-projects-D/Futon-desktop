@@ -24,6 +24,8 @@ The desktop does not invent another encryption layer or upload readable user dat
 
 A tombstone stays queued until both the granular item upload and the subsequent full snapshot upload have completed. When the snapshot version changes concurrently, the desktop retries against the latest remote version and retains pending deletions. If the retry limit is reached, the user must explicitly choose a conflict resolution.
 
+A pre-existing account with no full-vault snapshot is treated specially: desktop can synchronize its encrypted granular records, but it will not upload a new empty 11-section snapshot. Only an account registered from desktop can initialize its first snapshot there; otherwise the phone must publish its first full snapshot first. Snapshot merge baselines are tracked separately from granular push cursors, so pending desktop changes are retained without reintroducing old local rows that the phone deleted.
+
 ## Other desktop functionality already ported
 
 - Compose Desktop app shell with Home, Discover, Library, Downloads, History, Bookmarks, Phone Sync, and Settings views.
