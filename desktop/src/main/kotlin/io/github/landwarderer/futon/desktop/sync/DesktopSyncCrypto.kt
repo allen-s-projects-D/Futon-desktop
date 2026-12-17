@@ -1,6 +1,11 @@
 package io.github.landwarderer.futon.desktop.sync
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.withContext
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.params.Argon2Parameters
@@ -8,6 +13,7 @@ import java.nio.CharBuffer
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -21,6 +27,16 @@ import javax.crypto.spec.SecretKeySpec
  * Snapshot bytes are FSK1 + 12-byte IV + encrypted Zstandard payload.
  */
 class DesktopSyncCrypto {
+    @Serializable
+    data class RecoveryKitDocument(
+        @SerialName("version") val version: Int = 1,
+        @SerialName("email") val email: String,
+        @SerialName("user_id") val userId: String,
+        @SerialName("sync_url") val syncUrl: String,
+        @SerialName("encrypted_vault_key") val encryptedVaultKey: String,
+        @SerialName("created_at") val createdAt: Long,
+    )
+
     data class DerivedKeys(
         val clientAuthKeyBase64: String,
         val wrappingKey: ByteArray,
@@ -31,6 +47,7 @@ class DesktopSyncCrypto {
     }
 
     private val random = SecureRandom()
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     fun normalizeEmail(email: String): String = email.trim().lowercase(java.util.Locale.ROOT)
 
@@ -163,9 +180,73 @@ class DesktopSyncCrypto {
         }
     }
 
+    fun generateRecoveryCode(): Pair<String, ByteArray> {
+        val key = generateVaultKey()
+        val hex = key.joinToString(separator = "") { byte -> "%02X".format(Locale.ROOT, byte) }
+        return hex.chunked(4).joinToString("-") to key
+    }
+
+    fun parseRecoveryCode(code: String): ByteArray {
+        val normalized = code.trim().replace("-", "").replace(" ", "").uppercase(Locale.ROOT)
+        require(normalized.length == KEY_BYTES * 2 && normalized.all { it in '0'..'9' || it in 'A'..'F' }) {
+            "Invalid recovery code. Enter the 64 hexadecimal characters from the Futon recovery kit."
+        }
+        return ByteArray(KEY_BYTES) { index ->
+            normalized.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    fun exportRecoveryKit(
+        email: String,
+        userId: String,
+        syncUrl: String,
+        vaultKey: ByteArray,
+        recoveryKey: ByteArray,
+    ): String {
+        require(vaultKey.size == KEY_BYTES && recoveryKey.size == KEY_BYTES) {
+            "The Futon recovery kit requires 256-bit keys."
+        }
+        val document = RecoveryKitDocument(
+            email = normalizeEmail(email),
+            userId = userId,
+            syncUrl = syncUrl,
+            encryptedVaultKey = encryptEnvelope(
+                recoveryKey,
+                vaultKey,
+                aadForRecoveryKit(userId),
+            ),
+            createdAt = System.currentTimeMillis(),
+        )
+        return json.encodeToString(document)
+    }
+
+    fun importRecoveryKit(
+        recoveryKitJson: String,
+        recoveryKey: ByteArray,
+    ): Pair<RecoveryKitDocument, ByteArray> {
+        require(recoveryKey.size == KEY_BYTES) { "Recovery code must decode to 32 bytes." }
+        val document = json.decodeFromString<RecoveryKitDocument>(recoveryKitJson)
+        require(document.version == 1) { "Unsupported Futon recovery kit version: ${document.version}" }
+        require(document.userId.isNotBlank() && document.email.contains('@')) {
+            "The recovery kit is missing its account identity."
+        }
+        val recoveredVaultKey = decryptEnvelope(
+            recoveryKey,
+            document.encryptedVaultKey,
+            aadForRecoveryKit(document.userId),
+        )
+        require(recoveredVaultKey.size == KEY_BYTES) {
+            recoveredVaultKey.fill(0)
+            "The recovery kit contains an invalid vault key."
+        }
+        return document to recoveredVaultKey
+    }
+
     fun aadForWrappedVaultKey(subject: String): String = "auth:vault_key:$subject"
 
     fun aadForSnapshot(userId: String): String = "snapshot:v1:$userId"
+
+    fun aadForRecoveryKit(userId: String): String = "recovery:vault_key:$userId"
 
     private fun hkdfSha256(
         inputKeyMaterial: ByteArray,
