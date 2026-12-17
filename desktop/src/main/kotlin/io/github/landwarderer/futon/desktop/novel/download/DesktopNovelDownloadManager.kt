@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +57,7 @@ data class DesktopNovelDownloadItem(
     val error: String? = null,
 )
 
-private class DesktopNovelDownloadQueueStore(
+internal class DesktopNovelDownloadQueueStore(
     private val file: Path,
 ) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
@@ -203,7 +204,7 @@ class DesktopNovelDownloadManager(
         }
     }
 
-    private fun CoroutineScope.launchWorker(): Job = kotlinx.coroutines.launch {
+    private fun CoroutineScope.launchWorker(): Job = launch {
         while (true) {
             currentCoroutineContext().ensureActive()
             val next = mutableState.value.firstOrNull { it.status == DesktopNovelDownloadStatus.QUEUED } ?: return@launch
