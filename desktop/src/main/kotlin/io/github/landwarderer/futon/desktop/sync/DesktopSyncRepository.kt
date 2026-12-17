@@ -77,6 +77,7 @@ class DesktopSyncRepository(
     private val api: DesktopSyncApi = DesktopSyncApi(),
     private val crypto: DesktopSyncCrypto = DesktopSyncCrypto(),
     private val cacheStore: DesktopSyncCacheStore = DesktopSyncCacheStore(),
+    private val rememberedSessionStore: DesktopSyncRememberedSessionStore = DesktopSyncRememberedSessionStore(),
 ) {
     private val syncMutex = Mutex()
     private val json = Json {
@@ -235,6 +236,80 @@ class DesktopSyncRepository(
             initialKeys.clear()
             additionalKeys?.clear()
             unlockedKey?.fill(0)
+        }
+    }
+
+    /**
+     * Restores a previously authenticated session from Linux Secret Service. The server validates
+     * the bearer token before the cached vault key is unlocked. The master password is never saved.
+     */
+    suspend fun restoreRememberedSession(): Boolean {
+        check(_state.value.enabled) { "Enable phone synchronization before restoring a saved session." }
+        if (_state.value.signedIn) return true
+        val remembered = try {
+            rememberedSessionStore.load()
+        } catch (error: Throwable) {
+            _state.update { it.copy(error = error.message ?: "Unable to read the saved phone-sync session.") }
+            return false
+        } ?: return false
+
+        val key = remembered.vaultKey
+        try {
+            val normalizedServer = api.normalizeBaseUrl(remembered.serverUrl)
+            val account = api.me(normalizedServer, remembered.accessToken)
+            require(account.userId == remembered.userId) {
+                "The saved phone-sync token belongs to a different account. Sign in again."
+            }
+            require(crypto.normalizeEmail(account.email) == crypto.normalizeEmail(remembered.email)) {
+                "The saved phone-sync token email does not match the account. Sign in again."
+            }
+            clearSyncMemory()
+            establishSession(
+                serverUrl = normalizedServer,
+                email = account.email,
+                id = account.userId,
+                accessToken = remembered.accessToken,
+                unlockedVaultKey = key.copyOf(),
+            )
+            restoreLocalCache(account.userId, key, normalizedServer, account.email)
+            try {
+                pullAfterLogin()
+                _state.update {
+                    it.copy(message = "Restored the encrypted phone-sync session from Linux Secret Service.")
+                }
+            } catch (error: DesktopSyncException) {
+                if (error.statusCode == 401) {
+                    handleSessionExpiry(error)
+                    return false
+                }
+                _state.update { it.copy(error = error.message ?: "Unable to refresh the phone vault.") }
+            } catch (error: Throwable) {
+                _state.update { it.copy(error = error.message ?: "Unable to refresh the phone vault.") }
+            }
+            true
+        } catch (error: DesktopSyncException) {
+            if (error.statusCode == 401) {
+                rememberedSessionStore.clear()
+            }
+            _state.update {
+                it.copy(
+                    signedIn = false,
+                    email = null,
+                    error = if (error.statusCode == 401) {
+                        "The saved phone-sync session expired. Sign in again."
+                    } else {
+                        error.message ?: "Unable to restore the saved phone-sync session."
+                    },
+                )
+            }
+            false
+        } catch (error: Throwable) {
+            _state.update {
+                it.copy(error = error.message ?: "Unable to restore the saved phone-sync session.")
+            }
+            false
+        } finally {
+            key.fill(0)
         }
     }
 
@@ -764,6 +839,7 @@ class DesktopSyncRepository(
     }
 
     fun signOut() {
+        rememberedSessionStore.clear()
         clearSyncMemory()
         _state.update { previous ->
             DesktopSyncState(
@@ -1286,18 +1362,32 @@ class DesktopSyncRepository(
         token = accessToken
         userId = id
         vaultKey = unlockedVaultKey
+        val normalizedServer = api.normalizeBaseUrl(serverUrl)
+        val remembered = runCatching {
+            rememberedSessionStore.save(
+                serverUrl = normalizedServer,
+                email = email,
+                userId = id,
+                accessToken = accessToken,
+                vaultKey = unlockedVaultKey,
+            )
+        }.getOrDefault(false)
         _state.update {
             it.copy(
                 signedIn = true,
                 email = email,
-                serverUrl = api.normalizeBaseUrl(serverUrl),
+                serverUrl = normalizedServer,
                 remoteVersion = snapshotVersion,
                 itemsSinceTimestamp = granularSinceTimestamp,
                 lastSyncedAt = lastSyncTimestamp,
                 autoSyncEnabled = autoSyncEnabled,
                 conflict = null,
                 error = null,
-                message = "Signed in to the Futon sync account.",
+                message = if (remembered) {
+                    "Signed in. Your session is saved in Linux Secret Service on this device."
+                } else {
+                    "Signed in. Secret Service is unavailable, so you will sign in again after restarting Futon."
+                },
             )
         }
     }
@@ -1337,6 +1427,7 @@ class DesktopSyncRepository(
 
     private fun handleSessionExpiry(error: DesktopSyncException) {
         if (error.statusCode != 401) return
+        rememberedSessionStore.clear()
         clearSyncMemory()
         _state.update {
             it.copy(

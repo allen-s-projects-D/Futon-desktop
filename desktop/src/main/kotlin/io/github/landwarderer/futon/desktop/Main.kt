@@ -268,6 +268,20 @@ private fun FutonDesktopApp() {
         )
     }
 
+    LaunchedEffect(syncState.enabled) {
+        if (!syncState.enabled || syncState.signedIn) return@LaunchedEffect
+        try {
+            if (syncRepository.restoreRememberedSession()) {
+                syncRepository.mergeLocalLibrary(libraryStore.load())
+                refreshLibrary()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            errorMessage = error.message ?: "Unable to restore the saved phone-sync session."
+        }
+    }
+
     LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled) {
         if (!syncState.signedIn || !syncState.autoSyncEnabled) return@LaunchedEffect
         while (true) {
