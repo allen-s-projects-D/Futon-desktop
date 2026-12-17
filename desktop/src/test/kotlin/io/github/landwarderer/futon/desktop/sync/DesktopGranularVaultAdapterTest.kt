@@ -215,6 +215,54 @@ class DesktopGranularVaultAdapterTest {
     }
 
     @Test
+    fun snapshotMergeDoesNotResurrectStaleLocalRecordsAfterPhoneDeletion() {
+        val phone = buildJsonObject {
+            put("history", JsonArray(emptyList()))
+            put("categories", JsonArray(emptyList()))
+            put("favourites", JsonArray(emptyList()))
+            put("bookmarks", JsonArray(emptyList()))
+        }
+        val desktop = buildJsonObject {
+            put("history", JsonArray(listOf(
+                buildJsonObject { put("manga_id", 10L); put("updated_at", 99L) },
+                buildJsonObject { put("manga_id", 11L); put("updated_at", 120L) },
+            )))
+            put("categories", JsonArray(listOf(
+                buildJsonObject { put("sync_id", "old"); put("created_at", 20L); put("updated_at", 30L) },
+                buildJsonObject { put("sync_id", "new"); put("created_at", 110L); put("updated_at", 130L) },
+            )))
+            put("favourites", JsonArray(listOf(
+                buildJsonObject { put("manga_id", 10L); put("category_sync_id", "cat"); put("created_at", 30L) },
+                buildJsonObject { put("manga_id", 11L); put("category_sync_id", "cat"); put("created_at", 130L) },
+            )))
+            put("bookmarks", JsonArray(listOf(
+                buildJsonObject {
+                    put("manga", manga())
+                    put("tags", JsonArray(emptyList()))
+                    put("bookmarks", JsonArray(listOf(
+                        buildJsonObject { put("page_id", 5L); put("created_at", 20L) },
+                        buildJsonObject { put("page_id", 6L); put("created_at", 120L) },
+                    )))
+                },
+            )))
+        }
+
+        val merged = DesktopGranularVaultAdapter.mergeSnapshots(
+            remote = phone,
+            local = desktop,
+            localChangesSinceTimestamp = 100L,
+        )
+
+        assertEquals(listOf(11L), merged["history"]!!.jsonArray.map { it.jsonObject.number("manga_id") })
+        assertEquals(listOf("new"), merged["categories"]!!.jsonArray.map { it.jsonObject.string("sync_id") })
+        assertEquals(listOf(11L), merged["favourites"]!!.jsonArray.map { it.jsonObject.number("manga_id") })
+        assertEquals(
+            listOf(6L),
+            merged["bookmarks"]!!.jsonArray.single().jsonObject["bookmarks"]!!.jsonArray.map { it.jsonObject.number("page_id") },
+        )
+    }
+
+    @Test
     fun mergeKeepsPhoneOnlySectionsAndCombinesBookmarks() {
         val phone = buildJsonObject {
             put("schema_version", 1)
