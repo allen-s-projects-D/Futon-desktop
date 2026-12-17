@@ -36,6 +36,16 @@ class DesktopSourceSessionManagerTest {
     }
 
     @Test
+    fun sourceCredentialsAreLimitedToTheSourceHostAndItsSubdomains() {
+        assertTrue(isSourceHostOrSubdomain("example.org", "example.org"))
+        assertTrue(isSourceHostOrSubdomain("example.org", "www.example.org"))
+        assertTrue(isSourceHostOrSubdomain("example.org", "api.reader.example.org"))
+        assertFalse(isSourceHostOrSubdomain("example.org", "attacker-example.org"))
+        assertFalse(isSourceHostOrSubdomain("example.org", "example.org.attacker.net"))
+        assertFalse(isSourceHostOrSubdomain("example.org", "attacker.net"))
+    }
+
+    @Test
     fun clearingAHostRemovesInMemoryAndKeyringSession() {
         val secrets = InMemoryDesktopSecretStore()
         val manager = DesktopSourceSessionManager(secrets)

@@ -413,12 +413,12 @@ class DesktopScrobblingManager(
         }
         val entry = synchronized(links) {
             links.firstOrNull { it.sourceKey == sourceKey && it.service == service }
-        } ?: throw IllegalStateException("Link this manga to \${service.label} before editing its tracking entry.")
+        } ?: throw IllegalStateException("Link this manga to " + service.label + " before editing its tracking entry.")
         val token = ensureAccessToken(service)
         when (service) {
             DesktopTrackingService.ANILIST -> {
                 val payload = buildJsonObject {
-                    put("query", "mutation (\\$id: Int!, \\$status: MediaListStatus, \\$scoreRaw: Int, \\$notes: String) { SaveMediaListEntry(id: \\$id, status: \\$status, scoreRaw: \\$scoreRaw, notes: \\$notes) { id status scoreRaw notes } }")
+                    put("query", "mutation (\$id: Int!, \$status: MediaListStatus, \$scoreRaw: Int, \$notes: String) { SaveMediaListEntry(id: \$id, status: \$status, scoreRaw: \$scoreRaw, notes: \$notes) { id status scoreRaw notes } }")
                     put("variables", buildJsonObject {
                         put("id", entry.entryId.toInt())
                         put("status", status.aniList)
@@ -523,7 +523,7 @@ class DesktopScrobblingManager(
                     val payload = buildJsonObject {
                         put("user_rate", buildJsonObject { put("chapters", chapterNumber) })
                     }
-                    patchJson("https://shikimori.one/api/v2/user_rates/" + entry.entryId, payload, token)
+                    putJson("https://shikimori.one/api/v2/user_rates/" + entry.entryId, payload, token)
                 }
             }
         }

@@ -44,6 +44,24 @@ class DesktopScrobblingManagerTest {
     }
 
     @Test
+    fun trackingStatesMapToProviderSpecificValues() {
+        assertEquals("CURRENT", DesktopTrackingStatus.READING.aniList)
+        assertEquals("reading", DesktopTrackingStatus.READING.myAnimeList)
+        assertEquals("current", DesktopTrackingStatus.READING.kitsu)
+        assertEquals("watching", DesktopTrackingStatus.READING.shikimori)
+
+        assertEquals("PAUSED", DesktopTrackingStatus.ON_HOLD.aniList)
+        assertEquals("on_hold", DesktopTrackingStatus.ON_HOLD.myAnimeList)
+        assertEquals("on_hold", DesktopTrackingStatus.ON_HOLD.kitsu)
+        assertEquals("on_hold", DesktopTrackingStatus.ON_HOLD.shikimori)
+
+        assertEquals("PLANNING", DesktopTrackingStatus.PLANNED.aniList)
+        assertEquals("plan_to_read", DesktopTrackingStatus.PLANNED.myAnimeList)
+        assertEquals("planned", DesktopTrackingStatus.PLANNED.kitsu)
+        assertEquals("planned", DesktopTrackingStatus.PLANNED.shikimori)
+    }
+
+    @Test
     fun allFourProvidersAreAvailable() {
         assertEquals(4, DesktopTrackingService.entries.size)
     }

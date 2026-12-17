@@ -3127,7 +3127,7 @@ private fun TrackingScreen(
                                         }
                                     }
                                 },
-                                enabled = !busy && (trackingScore.isBlank() || trackingScore.toIntOrNull() in 0..10),
+                                enabled = !busy && (trackingScore.isBlank() || trackingScore.toIntOrNull()?.let { it in 0..10 } == true),
                             ) { Text("Update provider entry") }
                         }
                     }

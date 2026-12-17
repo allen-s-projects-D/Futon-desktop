@@ -230,7 +230,16 @@ class DesktopNovelService(
 
     private suspend fun fetchText(url: String, source: DesktopNovelSource, referer: String? = null): String =
         withContext(Dispatchers.IO) {
-            val session = sourceSessions.load(source.name)
+            val requestUri = URI(url)
+            val sourceHost = URI(source.baseUrl).host
+                ?: throw IllegalArgumentException("The configured light-novel source has an invalid base URL.")
+            val requestHost = requestUri.host
+                ?: throw IllegalArgumentException("The light-novel request has an invalid host.")
+            val session = if (io.github.landwarderer.futon.desktop.source.isSourceHostOrSubdomain(sourceHost, requestHost)) {
+                sourceSessions.load(source.name)
+            } else {
+                io.github.landwarderer.futon.desktop.source.DesktopSourceSession()
+            }
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)

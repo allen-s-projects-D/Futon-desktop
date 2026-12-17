@@ -20,6 +20,7 @@ import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
+import io.github.landwarderer.futon.desktop.source.isSourceHostOrSubdomain
 import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.requireBody
 import java.awt.Desktop
@@ -44,15 +45,25 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
 
     override val httpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
-        .addInterceptor { chain ->
+        .addNetworkInterceptor { chain ->
             val original = chain.request()
             val builder = original.newBuilder()
                 .header("User-Agent", UserAgents.FIREFOX_DESKTOP)
-            val sourceName = original.tag(MangaSource::class.java)?.name
-            if (!sourceName.isNullOrBlank()) {
-                val session = sourceSessions.load(sourceName)
+            val source = original.tag(MangaSource::class.java)
+            val sourceDomain = source?.domain?.lowercase()?.trimStart('.')?.trimEnd('.')
+            val requestHost = original.url.host.lowercase()
+            val credentialsBelongToSource = !sourceDomain.isNullOrBlank() &&
+                isSourceHostOrSubdomain(sourceDomain, requestHost)
+            if (source != null && credentialsBelongToSource) {
+                val session = sourceSessions.load(source.name)
                 session.headers.forEach { (name, value) -> builder.header(name, value) }
-                if (session.cookieHeader.isNotBlank()) builder.header("Cookie", session.cookieHeader)
+                if (session.cookieHeader.isNotBlank()) {
+                    val existingCookies = original.header("Cookie").orEmpty()
+                    val mergedCookies = listOf(existingCookies, session.cookieHeader)
+                        .filter { it.isNotBlank() }
+                        .joinToString("; ")
+                    builder.header("Cookie", mergedCookies)
+                }
             }
             chain.proceed(builder.build())
         }

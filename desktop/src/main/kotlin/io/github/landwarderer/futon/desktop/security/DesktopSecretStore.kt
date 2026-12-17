@@ -16,8 +16,13 @@ class LinuxSecretService(
     private val executable: String = "secret-tool",
 ) : DesktopSecretStore {
     override fun isAvailable(): Boolean = runCatching {
-        val process = ProcessBuilder("sh", "-c", "command -v \"$executable\" >/dev/null 2>&1").start()
-        process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() == 0
+        val process = ProcessBuilder(executable, "--help")
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        val completed = process.waitFor(3, TimeUnit.SECONDS)
+        if (!completed) process.destroyForcibly()
+        completed && process.exitValue() == 0
     }.getOrDefault(false)
 
     override fun put(key: String, value: String): Boolean {

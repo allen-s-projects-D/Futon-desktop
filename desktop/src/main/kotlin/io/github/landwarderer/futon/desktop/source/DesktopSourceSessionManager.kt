@@ -22,6 +22,13 @@ data class DesktopSourceSessionSaveResult(
     val message: String,
 )
 
+internal fun isSourceHostOrSubdomain(sourceDomain: String, requestHost: String): Boolean {
+    val expected = sourceDomain.trim().trim('.').lowercase()
+    val actual = requestHost.trim().trim('.').lowercase()
+    return expected.isNotEmpty() && (actual == expected || actual.endsWith("." + expected))
+}
+
+
 /** Stores per-source cookies and custom headers in Linux Secret Service, never in JSON files. */
 class DesktopSourceSessionManager(
     private val secretStore: DesktopSecretStore = LinuxSecretService(),
