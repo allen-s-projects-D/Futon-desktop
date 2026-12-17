@@ -94,6 +94,8 @@ class DesktopSyncRepository(
     private var snapshotVersion = 0L
     private var granularSinceTimestamp = 0L
     private var lastLocalPushTimestamp = 0L
+    private var lastSnapshotUploadTimestamp = 0L
+    private var mayUploadInitialSnapshot = false
     private var lastSyncTimestamp = 0L
     private var localChangesPending = false
     private var autoSyncEnabled = false
@@ -148,6 +150,7 @@ class DesktopSyncRepository(
             )
             snapshot = emptyVaultSnapshot()
             localChangesPending = true
+            mayUploadInitialSnapshot = true
             persistCache()
             _state.update {
                 it.copy(message = "Account created. Run Sync now to initialize your encrypted phone vault.")
@@ -369,27 +372,11 @@ class DesktopSyncRepository(
                     granularSinceTimestamp = 0L
                     lastLocalPushTimestamp = System.currentTimeMillis()
                     knownBookmarkIds = DesktopGranularVaultAdapter.knownBookmarkIds(remote.second)
-                    val phoneItems = syncGranularItems(
-                        serverUrl = serverUrl,
-                        accessToken = activeToken,
-                        accountId = activeUser,
-                        key = activeKey,
-                        startingSnapshot = remote.second,
-                        pullRemoteItems = true,
-                        forceAllLocalRecords = false,
-                    )
-                    snapshot = phoneItems.snapshot
-                    granularSinceTimestamp = phoneItems.itemsSinceTimestamp
-                    lastLocalPushTimestamp = phoneItems.lastLocalPushTimestamp
-                    knownBookmarkIds = phoneItems.knownBookmarkIds
-                    decryptFailures.clear()
-                    decryptFailures.putAll(phoneItems.decryptFailures)
-                    persistCache()
+                    lastSnapshotUploadTimestamp = System.currentTimeMillis()
+                    mayUploadInitialSnapshot = true
+                    performSync(forceSnapshotOverwrite = false)
                     _state.update {
                         it.copy(
-                            remoteVersion = snapshotVersion,
-                            itemsSinceTimestamp = granularSinceTimestamp,
-                            lastSyncedAt = System.currentTimeMillis(),
                             conflict = null,
                             message = "Phone vault restored to this desktop.",
                         )
@@ -780,6 +767,9 @@ class DesktopSyncRepository(
                 val remoteVersion = if (meta.exists) meta.version ?: 0L else 0L
                 conflictVersion = remoteVersion
 
+                if (meta.exists) mayUploadInitialSnapshot = true
+                if (forceSnapshotOverwrite && attempt == 0) mayUploadInitialSnapshot = true
+
                 if (
                     !(forceSnapshotOverwrite && attempt == 0) &&
                     meta.exists &&
@@ -788,7 +778,7 @@ class DesktopSyncRepository(
                     val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
                         ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
                     workingSnapshot = if (localChangesPending) {
-                        DesktopGranularVaultAdapter.mergeSnapshots(remote.second, workingSnapshot, lastLocalPushTimestamp)
+                        DesktopGranularVaultAdapter.mergeSnapshots(remote.second, workingSnapshot, lastSnapshotUploadTimestamp)
                     } else {
                         remote.second
                     }
@@ -823,9 +813,34 @@ class DesktopSyncRepository(
                     localTombstones.values,
                 )
 
+                // An existing phone account may have granular records before its first full snapshot.
+                // Desktop cannot reconstruct Android-only settings/tracking data from /api/items, so it
+                // must not initialize that snapshot with empty defaults unless this desktop created
+                // the account or the user explicitly chose Keep desktop.
+                if (!meta.exists && version == 0L && !mayUploadInitialSnapshot && !forceSnapshotOverwrite) {
+                    snapshot = workingSnapshot
+                    lastSyncTimestamp = System.currentTimeMillis()
+                    localChangesPending = true
+                    check(persistCache()) {
+                        "Granular sync completed, but the encrypted local sync cache could not be saved."
+                    }
+                    _state.update {
+                        it.copy(
+                            remoteVersion = 0L,
+                            itemsSinceTimestamp = granularSinceTimestamp,
+                            lastSyncedAt = lastSyncTimestamp,
+                            conflict = null,
+                            error = null,
+                            message = "Encrypted library records synchronized. Waiting for the phone's first full-vault snapshot; phone-only settings and tracking were not overwritten.",
+                        )
+                    }
+                    succeeded = true
+                    break
+                }
+
                 // The phone's syncAll flow uploads the full 11-section backup after granular deltas.
-                // Desktop does the same so settings, sources, scrobbling, bookmarks and statistics
-                // remain part of one versioned vault instead of living only on the phone.
+                // Desktop uploads a consolidated snapshot only when a phone snapshot already exists
+                // or this desktop created the account, preserving Android-only data on first sync.
                 val snapshotBytes = json.encodeToString(JsonObject.serializer(), workingSnapshot)
                     .toByteArray(Charsets.UTF_8)
                 val encrypted = try {
@@ -862,6 +877,8 @@ class DesktopSyncRepository(
                 snapshot = workingSnapshot
                 snapshotVersion = upload.version
                 lastSyncTimestamp = System.currentTimeMillis()
+                lastSnapshotUploadTimestamp = lastSyncTimestamp
+                mayUploadInitialSnapshot = false
                 localChangesPending = false
                 localTombstones.clear()
                 check(persistCache()) {
@@ -1114,7 +1131,7 @@ class DesktopSyncRepository(
                     ?: throw IllegalStateException("The sync server reported a vault but returned no snapshot.")
                 val previous = snapshot
                 snapshot = if (cacheIsDirty && previous != null) {
-                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous, lastLocalPushTimestamp)
+                    DesktopGranularVaultAdapter.mergeSnapshots(remote.second, previous, lastSnapshotUploadTimestamp)
                 } else {
                     remote.second
                 }
@@ -1136,10 +1153,10 @@ class DesktopSyncRepository(
                 itemsSinceTimestamp = granularSinceTimestamp,
                 lastSyncedAt = lastSyncTimestamp,
                 autoSyncEnabled = autoSyncEnabled,
-                message = if (meta.exists) {
-                    "Connected to the phone vault. Run Sync to exchange the latest changes."
-                } else {
-                    "Account connected. Run Sync to initialize the shared vault."
+                message = when {
+                    meta.exists -> "Connected to the phone vault. Run Sync to exchange the latest changes."
+                    mayUploadInitialSnapshot -> "New desktop account. Run Sync to initialize its encrypted full vault."
+                    else -> "Connected. The phone must create its first full-vault snapshot before desktop can upload phone-wide settings and tracking safely."
                 },
                 error = null,
             )
@@ -1153,6 +1170,8 @@ class DesktopSyncRepository(
             snapshotVersion = 0L
             granularSinceTimestamp = 0L
             lastLocalPushTimestamp = 0L
+            lastSnapshotUploadTimestamp = 0L
+            mayUploadInitialSnapshot = false
             lastSyncTimestamp = 0L
             localChangesPending = false
             autoSyncEnabled = false
@@ -1165,6 +1184,8 @@ class DesktopSyncRepository(
         snapshotVersion = cache.snapshotVersion
         granularSinceTimestamp = cache.itemsSinceTimestamp
         lastLocalPushTimestamp = cache.lastLocalPushTimestamp
+        lastSnapshotUploadTimestamp = cache.lastSnapshotUploadTimestamp
+        mayUploadInitialSnapshot = cache.mayUploadInitialSnapshot
         lastSyncTimestamp = cache.lastSyncTimestamp
         localChangesPending = cache.localChangesPending
         autoSyncEnabled = cache.autoSyncEnabled
@@ -1228,6 +1249,8 @@ class DesktopSyncRepository(
                     snapshotVersion = snapshotVersion,
                     itemsSinceTimestamp = granularSinceTimestamp,
                     lastLocalPushTimestamp = lastLocalPushTimestamp,
+                    lastSnapshotUploadTimestamp = lastSnapshotUploadTimestamp,
+                    mayUploadInitialSnapshot = mayUploadInitialSnapshot,
                     lastSyncTimestamp = lastSyncTimestamp,
                     localChangesPending = localChangesPending,
                     autoSyncEnabled = autoSyncEnabled,
@@ -1254,6 +1277,8 @@ class DesktopSyncRepository(
         snapshotVersion = 0L
         granularSinceTimestamp = 0L
         lastLocalPushTimestamp = 0L
+        lastSnapshotUploadTimestamp = 0L
+        mayUploadInitialSnapshot = false
         lastSyncTimestamp = 0L
         localChangesPending = false
         knownBookmarkIds = emptySet()
