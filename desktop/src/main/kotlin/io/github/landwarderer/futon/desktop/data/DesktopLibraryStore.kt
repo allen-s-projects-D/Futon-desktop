@@ -52,7 +52,7 @@ data class DesktopLibraryCategory(
 
 @Serializable
 private data class DesktopLibraryDocument(
-    @SerialName("schema_version") val schemaVersion: Int = 2,
+    @SerialName("schema_version") val schemaVersion: Int = 3,
     val items: List<DesktopLibraryItem> = emptyList(),
     val categories: List<DesktopLibraryCategory> = emptyList(),
     val deletedCategorySyncIds: List<String> = emptyList(),
@@ -155,7 +155,6 @@ class DesktopLibraryStore(
     }
 
     @Synchronized
-    @Synchronized
     fun deleteCategory(syncId: String): List<DesktopLibraryItem> {
         val document = loadDocument()
         val category = document.categories.firstOrNull { it.syncId == syncId } ?: return document.items
@@ -242,7 +241,7 @@ class DesktopLibraryStore(
         Files.createDirectories(dataDirectory)
         restrictPermissions(dataDirectory, DIRECTORY_PERMISSIONS)
         val normalized = document.copy(
-            schemaVersion = 2,
+            schemaVersion = 3,
             items = document.items.distinctBy { it.id },
             categories = document.categories.distinctBy { it.syncId }.sortedBy { it.sortKey },
             deletedCategorySyncIds = document.deletedCategorySyncIds.distinct(),
