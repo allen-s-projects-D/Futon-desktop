@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.github.landwarderer.futon.desktop.data.DesktopLibraryCategory
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadItem
@@ -224,6 +226,9 @@ private fun FutonDesktopApp() {
     var selectedSource by remember { mutableStateOf(sources.firstOrNull()) }
     var destination by remember { mutableStateOf(Destination.Home) }
     var library by remember { mutableStateOf(runCatching { libraryStore.load() }.getOrDefault(emptyList())) }
+    var libraryCategories by remember {
+        mutableStateOf(runCatching { libraryStore.categories() }.getOrDefault(emptyList()))
+    }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
     var selectedManga by remember { mutableStateOf<Manga?>(null) }
@@ -260,6 +265,23 @@ private fun FutonDesktopApp() {
             errorMessage = it.message ?: "Unable to read the local library."
             emptyList()
         }
+        libraryCategories = runCatching { libraryStore.categories() }.getOrElse {
+            errorMessage = it.message ?: "Unable to read local library categories."
+            emptyList()
+        }
+    }
+
+    fun refreshCategoriesFromSync() {
+        if (!syncState.enabled || !syncState.signedIn) return
+        runCatching { libraryStore.replaceCategories(syncRepository.syncedCategories()) }
+            .onFailure { errorMessage = it.message ?: "Unable to refresh synchronized categories." }
+        libraryCategories = runCatching { libraryStore.categories() }.getOrDefault(emptyList())
+    }
+
+    fun mergeLibraryIntoPhoneVault() {
+        if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
+            syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+        }
     }
 
     LaunchedEffect(readerDisplayMode, readerRightToLeft, readerPalette, readerSettingsLoadError) {
@@ -277,7 +299,7 @@ private fun FutonDesktopApp() {
         if (!syncState.enabled || syncState.signedIn) return@LaunchedEffect
         try {
             if (syncRepository.restoreRememberedSession()) {
-                syncRepository.mergeLocalLibrary(libraryStore.load())
+                syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
                 refreshLibrary()
             }
         } catch (error: CancellationException) {
@@ -293,7 +315,8 @@ private fun FutonDesktopApp() {
             delay(AUTO_SYNC_INTERVAL_MS)
             if (syncRepository.state.value.isSyncing) continue
             try {
-                syncRepository.syncNow(libraryStore.load())
+                syncRepository.syncNow(libraryStore.load(), libraryStore.categories())
+                refreshCategoriesFromSync()
                 refreshLibrary()
             } catch (error: CancellationException) {
                 throw error
@@ -647,9 +670,60 @@ private fun FutonDesktopApp() {
                     Destination.Library -> LibraryScreen(
                         entries = library,
                         synced = syncRepository.syncedManga(),
+                        categories = libraryCategories,
                         onOpenItem = ::openLibraryItem,
                         onOpenSynced = ::openSyncedManga,
                         onImport = ::importLocalMedia,
+                        onCreateCategory = { title ->
+                            runCatching { libraryStore.createCategory(title) }
+                                .onFailure { errorMessage = it.message ?: "Unable to create category." }
+                                .onSuccess {
+                                    refreshLibrary()
+                                    mergeLibraryIntoPhoneVault()
+                                }
+                        },
+                        onRenameCategory = { syncId, title ->
+                            runCatching { libraryStore.updateCategory(syncId, title) }
+                                .onFailure { errorMessage = it.message ?: "Unable to rename category." }
+                                .onSuccess {
+                                    refreshLibrary()
+                                    mergeLibraryIntoPhoneVault()
+                                }
+                        },
+                        onDeleteCategory = { syncId ->
+                            runCatching {
+                                libraryStore.deleteCategory(syncId)
+                                if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
+                                    syncRepository.removeCategory(syncId)
+                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
+                                }
+                            }.onFailure { errorMessage = it.message ?: "Unable to delete category." }
+                            refreshLibrary()
+                        },
+                        onToggleCategory = { itemId, syncId, assigned ->
+                            runCatching { libraryStore.setCategoryAssignment(itemId, syncId, !assigned) }
+                                .onFailure { errorMessage = it.message ?: "Unable to update category assignment." }
+                                .onSuccess {
+                                    refreshLibrary()
+                                    mergeLibraryIntoPhoneVault()
+                                }
+                        },
+                        onTogglePinned = { itemId, pinned ->
+                            runCatching { libraryStore.setPinned(itemId, pinned) }
+                                .onFailure { errorMessage = it.message ?: "Unable to update pinned status." }
+                                .onSuccess {
+                                    refreshLibrary()
+                                    mergeLibraryIntoPhoneVault()
+                                }
+                        },
+                        onRemoveFavorite = { itemId ->
+                            runCatching { libraryStore.removeFavorite(itemId) }
+                                .onFailure { errorMessage = it.message ?: "Unable to remove favorite." }
+                                .onSuccess {
+                                    refreshLibrary()
+                                    mergeLibraryIntoPhoneVault()
+                                }
+                        },
                     )
                     Destination.Downloads -> DownloadsScreen(
                         entries = library.filter { it.format == "cbz" },
@@ -709,6 +783,7 @@ private fun FutonDesktopApp() {
                             scope.launch {
                                 try {
                                     syncRepository.resolveConflict(resolution)
+                                    refreshCategoriesFromSync()
                                     errorMessage = null
                                     refreshLibrary()
                                 } catch (error: CancellationException) {
@@ -723,7 +798,7 @@ private fun FutonDesktopApp() {
                                 val secret = password.toCharArray()
                                 try {
                                     syncRepository.signIn(url, email, secret)
-                                    syncRepository.mergeLocalLibrary(libraryStore.load())
+                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
                                     errorMessage = null
                                     busyMessage = "Connected to your phone vault."
                                 } catch (error: Throwable) {
@@ -739,7 +814,7 @@ private fun FutonDesktopApp() {
                                 val secret = password.toCharArray()
                                 try {
                                     syncRepository.register(url, email, secret)
-                                    syncRepository.mergeLocalLibrary(libraryStore.load())
+                                    syncRepository.mergeLocalLibrary(libraryStore.load(), libraryStore.categories())
                                     errorMessage = null
                                     busyMessage = "Account created. Run Sync now to initialize the vault."
                                 } catch (error: Throwable) {
@@ -753,7 +828,8 @@ private fun FutonDesktopApp() {
                         onSync = {
                             scope.launch {
                                 try {
-                                    syncRepository.syncNow(libraryStore.load())
+                                    syncRepository.syncNow(libraryStore.load(), libraryStore.categories())
+                                    refreshCategoriesFromSync()
                                     errorMessage = null
                                     refreshLibrary()
                                 } catch (error: Throwable) {
