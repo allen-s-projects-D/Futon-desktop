@@ -89,6 +89,9 @@ import io.github.landwarderer.futon.desktop.novel.DesktopNovel
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
+import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
+import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadItem
+import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
@@ -177,6 +180,8 @@ private fun FutonDesktopApp() {
     val parserContext = remember { DesktopMangaLoaderContext() }
     val novelService = remember { DesktopNovelService(parserContext.httpClient) }
     val libraryStore = remember { DesktopLibraryStore() }
+    val novelDownloadManager = remember { DesktopNovelDownloadManager(novelService, libraryStore) }
+    val novelDownloadTasks by novelDownloadManager.state.collectAsState()
     val syncRepository = remember { DesktopSyncRepository() }
     val scrobblingManager = remember { io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager(httpClient = parserContext.httpClient) }
     val trackingUsers by scrobblingManager.state.collectAsState()
@@ -184,10 +189,11 @@ private fun FutonDesktopApp() {
     val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
     val installedExtensions by extensionManager.state.collectAsState()
     val downloadQueue by downloadManager.state.collectAsState()
-    DisposableEffect(downloadManager, extensionManager) {
+    DisposableEffect(downloadManager, extensionManager, novelDownloadManager) {
         onDispose {
             downloadManager.close()
             extensionManager.close()
+            novelDownloadManager.close()
         }
     }
     val scope = rememberCoroutineScope()
@@ -220,6 +226,7 @@ private fun FutonDesktopApp() {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var sourceTestRunning by remember { mutableStateOf(false) }
     var sourceTestMessage by remember { mutableStateOf<String?>(null) }
+    var pendingOfflineNovel by remember { mutableStateOf<DesktopNovelDownloadItem?>(null) }
 
     fun refreshLibrary() {
         library = runCatching { libraryStore.load() }.getOrElse {
@@ -595,12 +602,21 @@ private fun FutonDesktopApp() {
                     Destination.Downloads -> DownloadsScreen(
                         entries = library.filter { it.format == "cbz" },
                         tasks = downloadQueue,
+                        novelTasks = novelDownloadTasks,
                         onOpen = ::openLocalItem,
                         onImport = ::importLocalMedia,
                         onPause = downloadManager::pause,
                         onResume = downloadManager::resume,
                         onRetry = downloadManager::retry,
                         onRemove = downloadManager::remove,
+                        onPauseNovel = novelDownloadManager::pause,
+                        onResumeNovel = novelDownloadManager::resume,
+                        onRetryNovel = novelDownloadManager::retry,
+                        onRemoveNovel = novelDownloadManager::remove,
+                        onOpenNovel = { task ->
+                            pendingOfflineNovel = task
+                            destination = Destination.Novels
+                        },
                     )
                     Destination.History -> HistoryScreen(
                         entries = library.filter { it.lastReadAt > 0L },
@@ -699,6 +715,9 @@ private fun FutonDesktopApp() {
                     Destination.Novels -> NovelWorkspace(
                         service = novelService,
                         libraryStore = libraryStore,
+                        downloadManager = novelDownloadManager,
+                        downloadToOpen = pendingOfflineNovel,
+                        onDownloadedNovelOpened = { pendingOfflineNovel = null },
                         onLibraryChanged = ::refreshLibrary,
                     )
                     Destination.Sources -> SourceAuthenticationScreen(
@@ -1103,22 +1122,28 @@ private fun LibraryScreen(
 private fun DownloadsScreen(
     entries: List<DesktopLibraryItem>,
     tasks: List<DesktopDownloadItem>,
+    novelTasks: List<DesktopNovelDownloadItem>,
     onOpen: (DesktopLibraryItem) -> Unit,
     onImport: () -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onRetry: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onPauseNovel: (String) -> Unit,
+    onResumeNovel: (String) -> Unit,
+    onRetryNovel: (String) -> Unit,
+    onRemoveNovel: (String) -> Unit,
+    onOpenNovel: (DesktopNovelDownloadItem) -> Unit,
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Offline files", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text("Locally stored CBZ archives", color = Muted, fontSize = 12.sp)
+                Text("Manga and novel chapter queues, plus imported offline files", color = Muted, fontSize = 12.sp)
             }
             OutlinedButton(onClick = onImport) { Text("Import") }
         }
-        if (tasks.isEmpty() && entries.isEmpty()) EmptyState("Queue a chapter from manga details, or import a local CBZ archive.")
+        if (tasks.isEmpty() && novelTasks.isEmpty() && entries.isEmpty()) EmptyState("Queue manga or novel chapters for offline reading, or import a local CBZ archive.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(tasks, key = { it.id }) { task ->
                 Card(Modifier.fillMaxWidth()) {
@@ -1135,6 +1160,33 @@ private fun DownloadsScreen(
                                 DesktopDownloadStatus.COMPLETED -> Unit
                             }
                             TextButton(onClick = { onRemove(task.id) }) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+            items(novelTasks, key = { "novel:" + it.id }) { task ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(task.novelTitle, fontWeight = FontWeight.Medium)
+                        Text(task.chapterTitle + " • " + task.sourceName, color = Muted, fontSize = 12.sp)
+                        Text(
+                            task.status.label,
+                            color = if (task.status == DesktopNovelDownloadStatus.FAILED) Color(0xFFFFB4A9) else Muted,
+                            fontSize = 11.sp,
+                        )
+                        if (task.error != null) Text(task.error, color = Color(0xFFFFB4A9), fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            when (task.status) {
+                                DesktopNovelDownloadStatus.QUEUED, DesktopNovelDownloadStatus.DOWNLOADING ->
+                                    OutlinedButton(onClick = { onPauseNovel(task.id) }) { Text("Pause") }
+                                DesktopNovelDownloadStatus.PAUSED ->
+                                    Button(onClick = { onResumeNovel(task.id) }) { Text("Resume") }
+                                DesktopNovelDownloadStatus.FAILED ->
+                                    Button(onClick = { onRetryNovel(task.id) }) { Text("Retry") }
+                                DesktopNovelDownloadStatus.COMPLETED ->
+                                    Button(onClick = { onOpenNovel(task) }) { Text("Read offline") }
+                            }
+                            TextButton(onClick = { onRemoveNovel(task.id) }) { Text("Remove") }
                         }
                     }
                 }
