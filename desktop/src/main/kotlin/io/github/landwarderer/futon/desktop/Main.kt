@@ -64,9 +64,13 @@ import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
+import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncState
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncedManga
+import io.github.landwarderer.futon.desktop.sync.DesktopSyncedBookmark
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -106,6 +110,7 @@ private enum class Destination(val label: String) {
     Library("Library"),
     Downloads("Downloads"),
     History("History"),
+    Bookmarks("Bookmarks"),
     Sync("Phone sync"),
     Settings("Settings"),
     Details("Manga details"),
@@ -151,6 +156,22 @@ private fun FutonDesktopApp() {
     var searchLoading by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled) {
+        if (!syncState.signedIn || !syncState.autoSyncEnabled) return@LaunchedEffect
+        while (true) {
+            delay(AUTO_SYNC_INTERVAL_MS)
+            try {
+                syncRepository.mergeLocalLibrary(libraryStore.load())
+                syncRepository.syncNow()
+                refreshLibrary()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Automatic phone synchronization failed."
+            }
+        }
+    }
 
     fun refreshLibrary() {
         library = runCatching { libraryStore.load() }.getOrElse {
@@ -270,6 +291,7 @@ private fun FutonDesktopApp() {
                     chapterTitle = chapter.name,
                     pageIndex = 0,
                     pageCount = result.first.size,
+                    chapterId = chapter.id,
                 )
                 if (syncState.enabled && syncState.signedIn && result.first.isNotEmpty()) {
                     syncRepository.recordReadingProgress(manga, chapter, 0, result.first.size)
@@ -377,6 +399,7 @@ private fun FutonDesktopApp() {
                     chapterTitle = chapter.name,
                     pageIndex = pageIndex,
                     pageCount = remotePages.size,
+                    chapterId = chapter.id,
                 )
                 if (syncState.enabled && syncState.signedIn) {
                     syncRepository.recordReadingProgress(manga, chapter, pageIndex, remotePages.size)
@@ -482,14 +505,36 @@ private fun FutonDesktopApp() {
                         entries = library.filter { it.lastReadAt > 0L },
                         onOpenItem = ::openLibraryItem,
                     )
+                    Destination.Bookmarks -> BookmarksScreen(
+                        bookmarks = syncRepository.syncedBookmarks(),
+                        onRemove = { mangaId, pageId ->
+                            syncRepository.removeBookmark(mangaId, pageId)
+                            busyMessage = "Bookmark removal queued for the next sync."
+                        },
+                    )
                     Destination.Sync -> SyncScreen(
                         state = syncState,
                         onToggleEnabled = syncRepository::setEnabled,
+                        onToggleAutoSync = syncRepository::setAutoSyncEnabled,
+                        onResolveConflict = { resolution ->
+                            scope.launch {
+                                try {
+                                    syncRepository.resolveConflict(resolution)
+                                    errorMessage = null
+                                    refreshLibrary()
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Throwable) {
+                                    errorMessage = error.message ?: "Unable to resolve sync conflict."
+                                }
+                            }
+                        },
                         onSignIn = { url, email, password ->
                             scope.launch {
                                 val secret = password.toCharArray()
                                 try {
                                     syncRepository.signIn(url, email, secret)
+                                    syncRepository.mergeLocalLibrary(libraryStore.load())
                                     errorMessage = null
                                     busyMessage = "Connected to your phone vault."
                                 } catch (error: Throwable) {
@@ -505,6 +550,7 @@ private fun FutonDesktopApp() {
                                 val secret = password.toCharArray()
                                 try {
                                     syncRepository.register(url, email, secret)
+                                    syncRepository.mergeLocalLibrary(libraryStore.load())
                                     errorMessage = null
                                     busyMessage = "Account created. Run Sync now to initialize the vault."
                                 } catch (error: Throwable) {
@@ -518,6 +564,7 @@ private fun FutonDesktopApp() {
                         onSync = {
                             scope.launch {
                                 try {
+                                    syncRepository.mergeLocalLibrary(libraryStore.load())
                                     syncRepository.syncNow()
                                     errorMessage = null
                                     refreshLibrary()
@@ -562,6 +609,17 @@ private fun FutonDesktopApp() {
                         image = readerImage,
                         text = readerText,
                         loading = readerLoading,
+                        canBookmark = syncState.enabled && syncState.signedIn && localReaderItem == null && selectedManga != null && selectedChapter != null,
+                        onBookmark = {
+                            val manga = selectedManga
+                            val chapter = selectedChapter
+                            val page = remotePages.getOrNull(readerPageIndex)
+                            val pageUrl = remotePageUrls.getOrNull(readerPageIndex)
+                            if (manga != null && chapter != null && page != null && pageUrl != null) {
+                                syncRepository.addBookmark(manga, chapter, page, readerPageIndex, remotePages.size, pageUrl)
+                                busyMessage = "Bookmark saved for the next phone sync."
+                            }
+                        },
                         onPageChange = ::saveReaderProgress,
                         onBack = {
                             if (localReaderItem != null) destination = Destination.Library
@@ -589,6 +647,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
             Destination.Library,
             Destination.Downloads,
             Destination.History,
+            Destination.Bookmarks,
             Destination.Sync,
             Destination.Settings,
         ).forEach { item ->
@@ -921,6 +980,8 @@ private fun ReaderScreen(
     image: ImageBitmap?,
     text: String?,
     loading: Boolean,
+    canBookmark: Boolean,
+    onBookmark: () -> Unit,
     onPageChange: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -930,7 +991,10 @@ private fun ReaderScreen(
                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(chapterTitle.orEmpty(), color = Muted, fontSize = 12.sp)
             }
-            OutlinedButton(onClick = onBack) { Text("Close reader") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canBookmark) OutlinedButton(onClick = onBookmark, enabled = !loading) { Text("Bookmark page") }
+                OutlinedButton(onClick = onBack) { Text("Close reader") }
+            }
         }
         Box(
             Modifier.fillMaxWidth().weight(1f).background(Color(0xFF111110), RoundedCornerShape(10.dp)).padding(12.dp),
@@ -979,6 +1043,8 @@ private fun ReaderScreen(
 private fun SyncScreen(
     state: DesktopSyncState,
     onToggleEnabled: (Boolean) -> Unit,
+    onToggleAutoSync: (Boolean) -> Unit,
+    onResolveConflict: (DesktopConflictResolution) -> Unit,
     onSignIn: (String, String, String) -> Unit,
     onRegister: (String, String, String) -> Unit,
     onSync: () -> Unit,
@@ -1000,10 +1066,10 @@ private fun SyncScreen(
                     Switch(checked = state.enabled, onCheckedChange = onToggleEnabled)
                 }
                 Text(
-                    "When enabled, desktop and phone synchronize reading history, favorites, and categories " +
-                        "through Futon's encrypted per-record sync API. Phone-only bookmarks, source settings, " +
-                        "and tracking data are left untouched. Your master password is not saved; " +
-                        "the unlocked vault key and session token remain in memory until sign-out or app exit.",
+                    "When enabled, desktop and phone synchronize encrypted full-vault snapshots and per-record " +
+                        "history, categories, favorites, and bookmarks. Phone-only settings, source preferences, " +
+                        "tracking, statistics, and saved filters are preserved. Your master password and bearer " +
+                        "token are never written to disk; the local vault cache is encrypted with your vault key.",
                     color = Muted,
                     fontSize = 13.sp,
                 )
@@ -1018,12 +1084,33 @@ private fun SyncScreen(
                     Text(state.email.orEmpty())
                     Text(state.serverUrl, color = Muted, fontSize = 12.sp)
                     Text("Vault version: " + state.remoteVersion, color = Muted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Automatic sync", fontWeight = FontWeight.Medium)
+                            Text("Sync every 15 minutes while Futon is running.", color = Muted, fontSize = 11.sp)
+                        }
+                        Switch(checked = state.autoSyncEnabled, onCheckedChange = onToggleAutoSync)
+                    }
                     if (state.lastSyncedAt > 0L) {
                         Text(
                             "Last sync: " + java.time.Instant.ofEpochMilli(state.lastSyncedAt),
                             color = Muted,
                             fontSize = 12.sp,
                         )
+                    }
+                    if (state.conflict != null) {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Sync conflict detected", color = Color(0xFFFFD08A), fontWeight = FontWeight.SemiBold)
+                                Text(state.conflict.message, color = Muted, fontSize = 12.sp)
+                                Text("Phone vault version: " + state.conflict.remoteVersion, color = Muted, fontSize = 11.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { onResolveConflict(DesktopConflictResolution.KEEP_DESKTOP) }, enabled = !state.isSyncing) { Text("Keep desktop") }
+                                    OutlinedButton(onClick = { onResolveConflict(DesktopConflictResolution.USE_PHONE) }, enabled = !state.isSyncing) { Text("Use phone") }
+                                    Button(onClick = { onResolveConflict(DesktopConflictResolution.MERGE_BOTH) }, enabled = !state.isSyncing) { Text("Merge both") }
+                                }
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onSync, enabled = !state.isSyncing) {
@@ -1080,8 +1167,8 @@ private fun SyncScreen(
         if (state.message != null) Text(state.message, color = Gold, fontSize = 12.sp)
         if (state.error != null) Text(state.error, color = Color(0xFFFFB4A9), fontSize = 12.sp)
         Text(
-            "Run Sync on both devices after reading or editing your library. " +
-                "Bookmarks, source preferences, downloads, and tracking integrations remain managed by the Android app.",
+            "Run Sync on both devices after reading or editing your library. Full snapshots preserve Android-only " +
+                "settings and tracking data; granular sync exchanges reading progress, favorites, categories, and bookmarks.",
             color = Muted,
             fontSize = 12.sp,
         )
@@ -1174,3 +1261,45 @@ private fun libraryPathDescription(): String {
         .resolve("futon")
         .toString()
 }
+
+
+@Composable
+private fun BookmarksScreen(
+    bookmarks: List<DesktopSyncedBookmark>,
+    onRemove: (Long, Long) -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Bookmarks shared with your phone", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        Text("These encrypted bookmark records are synchronized with Futon on Android.", color = Muted, fontSize = 12.sp)
+        if (bookmarks.isEmpty()) {
+            EmptyState("No synchronized bookmarks. Use Bookmark page while reading a remote chapter.")
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(bookmarks, key = { "${it.mangaId}:${it.pageId}" }) { bookmark ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(bookmark.mangaTitle, fontWeight = FontWeight.SemiBold)
+                                Text(bookmark.sourceName, color = Muted, fontSize = 11.sp)
+                                Text(
+                                    "Chapter ${bookmark.chapterId} • page ${bookmark.page + 1} • ${(bookmark.percent * 100).toInt()}%",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            OutlinedButton(onClick = { onRemove(bookmark.mangaId, bookmark.pageId) }) {
+                                Text("Remove")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L
