@@ -8,7 +8,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
-import java.io.OutputStream
 import java.net.URLClassLoader
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -109,11 +108,13 @@ class DesktopExtensionManager(
             require(body.contentLength() < 0L || body.contentLength() <= MAX_EXTENSION_BYTES) {
                 "The extension exceeds the 64 MiB download limit."
             }
-            body.bytes().also {
-                require(it.isNotEmpty() && it.size.toLong() <= MAX_EXTENSION_BYTES) {
-                    "The extension is empty or exceeds the 64 MiB download limit."
-                }
+            val bytes = body.byteStream().use { input ->
+                input.readNBytes(MAX_EXTENSION_BYTES.toInt() + 1)
             }
+            require(bytes.isNotEmpty() && bytes.size.toLong() <= MAX_EXTENSION_BYTES) {
+                "The extension is empty or exceeds the 64 MiB download limit."
+            }
+            bytes
         }
         Files.createDirectories(stagingDirectory)
         restrictPermissions(stagingDirectory, DIRECTORY_PERMISSIONS)
@@ -306,11 +307,29 @@ class DesktopExtensionManager(
     private fun verifyJarAndGetSigner(jar: JarFile): String {
         val fingerprints = linkedSetOf<String>()
         var verifiedEntries = 0
+        var uncompressedBytes = 0L
         val entries = jar.entries()
         while (entries.hasMoreElements()) {
             val entry = entries.nextElement()
             if (entry.isDirectory || entry.name.startsWith("META-INF/", ignoreCase = true)) continue
-            jar.getInputStream(entry).use { it.copyTo(OutputStream.nullOutputStream()) }
+            require(entry.name.length <= MAX_ENTRY_NAME_CHARS) {
+                "Extension JAR contains an excessively long entry name."
+            }
+            verifiedEntries++
+            require(verifiedEntries <= MAX_SIGNED_ENTRIES) {
+                "Extension JAR contains too many entries."
+            }
+            jar.getInputStream(entry).use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    uncompressedBytes += read
+                    require(uncompressedBytes <= MAX_UNCOMPRESSED_EXTENSION_BYTES) {
+                        "Extension JAR expands beyond the 256 MiB safety limit."
+                    }
+                }
+            }
             val signers = entry.codeSigners
                 ?: throw IllegalArgumentException("Extension JAR must be signed. Unsigned entry: " + entry.name)
             val entryFingerprints = signers.flatMap { signer ->
@@ -318,7 +337,6 @@ class DesktopExtensionManager(
             }.toSet()
             require(entryFingerprints.size == 1) { "Each JAR entry must have one unambiguous publisher certificate." }
             fingerprints += entryFingerprints
-            verifiedEntries++
         }
         require(verifiedEntries > 0 && fingerprints.size == 1) {
             "Extension JAR must contain signed classes and use a single publisher certificate."
@@ -368,6 +386,9 @@ class DesktopExtensionManager(
     companion object {
         const val SUPPORTED_API_VERSION = 1
         const val MAX_EXTENSION_BYTES = 64L * 1024L * 1024L
+        const val MAX_UNCOMPRESSED_EXTENSION_BYTES = 256L * 1024L * 1024L
+        const val MAX_SIGNED_ENTRIES = 20_000
+        const val MAX_ENTRY_NAME_CHARS = 1_024
         const val ATTR_ID = "Futon-Extension-Id"
         const val ATTR_NAME = "Futon-Extension-Name"
         const val ATTR_VERSION = "Futon-Extension-Version"
