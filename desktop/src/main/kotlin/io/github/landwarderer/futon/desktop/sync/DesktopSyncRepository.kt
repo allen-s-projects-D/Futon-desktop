@@ -759,8 +759,8 @@ class DesktopSyncRepository(
 
         // Merge the desktop's category definitions first so favorite rows can reference stable sync IDs.
         for (local in localCategories) {
-            if (!pushAll && local.updatedAt < lastLocalPushTimestamp) continue
             val old = categoryIds[local.syncId]
+            if (old != null && !pushAll && local.updatedAt < lastLocalPushTimestamp) continue
             val categoryId = old?.longValue("category_id")?.toInt() ?: nextCategoryId++
             val createdAt = old?.longValue("created_at") ?: local.createdAt
             val updatedAt = maxOf(local.updatedAt, old?.longValue("updated_at") ?: 0L)
@@ -784,7 +784,9 @@ class DesktopSyncRepository(
         }
 
         val changedLocalItems = items.filter { item ->
-            item.sourceName != null && item.url != null &&
+            item.id.startsWith("remote:") &&
+                item.sourceName != null &&
+                item.url != null &&
                 (pushAll || item.updatedAt >= lastLocalPushTimestamp)
         }
         val needsDefaultCategory = changedLocalItems.any { it.isFavorite && it.categorySyncIds.isEmpty() }
