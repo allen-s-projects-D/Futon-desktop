@@ -18,6 +18,8 @@ class DesktopLibraryStoreTest {
             title = "Volume 1",
             filePath = "/books/volume-1.cbz",
             format = "cbz",
+            addedAt = 1L,
+            updatedAt = 1L,
             isFavorite = false,
         )
 
@@ -35,6 +37,7 @@ class DesktopLibraryStoreTest {
         assertEquals(4, restored.pageIndex)
         assertEquals(18, restored.pageCount)
         assertTrue(restored.lastReadAt > 0L)
+        assertTrue(restored.updatedAt > 1L)
         assertTrue(temporaryDirectory.resolve("library.json").toFile().isFile)
     }
 

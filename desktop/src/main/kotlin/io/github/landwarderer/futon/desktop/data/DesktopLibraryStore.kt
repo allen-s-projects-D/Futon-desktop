@@ -396,6 +396,7 @@ class DesktopLibraryStore(
             if (it.id == id) {
                 it.copy(
                     lastReadAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
                     chapterTitle = chapterTitle,
                     chapterId = chapterId,
                     pageIndex = pageIndex.coerceAtLeast(0),
