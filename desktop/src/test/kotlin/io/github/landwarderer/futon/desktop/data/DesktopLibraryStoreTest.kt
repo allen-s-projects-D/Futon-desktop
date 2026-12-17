@@ -1,0 +1,52 @@
+package io.github.landwarderer.futon.desktop.data
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+
+class DesktopLibraryStoreTest {
+    @TempDir
+    lateinit var temporaryDirectory: Path
+
+    @Test
+    fun librarySurvivesStoreRecreationAndProgressUpdates() {
+        val store = DesktopLibraryStore(temporaryDirectory)
+        val initial = DesktopLibraryItem(
+            id = "local:/books/volume-1.cbz",
+            title = "Volume 1",
+            filePath = "/books/volume-1.cbz",
+            format = "cbz",
+            isFavorite = false,
+        )
+
+        store.save(listOf(initial))
+        store.updateProgress(
+            id = initial.id,
+            chapterTitle = "Chapter 1",
+            pageIndex = 4,
+            pageCount = 18,
+        )
+
+        val restored = DesktopLibraryStore(temporaryDirectory).load().single()
+        assertEquals("Volume 1", restored.title)
+        assertEquals("Chapter 1", restored.chapterTitle)
+        assertEquals(4, restored.pageIndex)
+        assertEquals(18, restored.pageCount)
+        assertTrue(restored.lastReadAt > 0L)
+        assertTrue(temporaryDirectory.resolve("library.json").toFile().isFile)
+    }
+
+    @Test
+    fun corruptLibraryIsNotSilentlyOverwritten() {
+        val file = temporaryDirectory.resolve("library.json")
+        java.nio.file.Files.writeString(file, "{not-json")
+
+        val store = DesktopLibraryStore(temporaryDirectory)
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException::class.java) {
+            store.load()
+        }
+        assertEquals("{not-json", java.nio.file.Files.readString(file))
+    }
+}
