@@ -224,7 +224,7 @@ class DesktopSyncRepository(
                 accessToken = response.token,
                 unlockedVaultKey = key.copyOf(),
             )
-            restoreLocalCache(response.userId, key, serverUrl, normalizedEmail)
+            restoreLocalCache(response.userId, key, _state.value.serverUrl, normalizedEmail)
             try {
                 pullAfterLogin()
             } catch (error: DesktopSyncException) {
@@ -1236,8 +1236,18 @@ class DesktopSyncRepository(
                 lastSyncedAt = lastSyncTimestamp,
             )
         }
-        // Keep the server's normalized URL from the successful login, not a possibly old cached host.
-        if (cache.serverUrl != serverUrl) {
+        // The cache is keyed by account ID, so a user can intentionally connect the same
+        // account identity through a different sync host. Keep the encrypted local records as
+        // mergeable data, but never carry ETags, cursors, or bookmark baselines across servers.
+        if (api.normalizeBaseUrl(cache.serverUrl) != api.normalizeBaseUrl(serverUrl)) {
+            snapshotVersion = 0L
+            granularSinceTimestamp = 0L
+            lastLocalPushTimestamp = 0L
+            lastSnapshotUploadTimestamp = 0L
+            lastSyncTimestamp = 0L
+            mayUploadInitialSnapshot = false
+            knownBookmarkIds = emptySet()
+            decryptFailures.clear()
             localChangesPending = true
         }
     }
@@ -1257,7 +1267,7 @@ class DesktopSyncRepository(
             it.copy(
                 signedIn = true,
                 email = email,
-                serverUrl = serverUrl.trim().trimEnd('/'),
+                serverUrl = api.normalizeBaseUrl(serverUrl),
                 remoteVersion = snapshotVersion,
                 itemsSinceTimestamp = granularSinceTimestamp,
                 lastSyncedAt = lastSyncTimestamp,
