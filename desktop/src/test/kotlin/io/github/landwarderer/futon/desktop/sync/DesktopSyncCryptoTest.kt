@@ -63,7 +63,9 @@ class DesktopSyncCryptoTest {
         val (code, recoveryKey) = crypto.generateRecoveryCode()
         try {
             assertEquals(64, code.replace("-", "").length)
-            assertEquals(code.replace("-", "").uppercase(), code)
+            assertEquals(code, code.uppercase())
+            assertEquals(16, code.split("-").size)
+            assertTrue(code.split("-").all { it.length == 4 })
             assertArrayEquals(recoveryKey, crypto.parseRecoveryCode(code.lowercase()))
 
             val kitJson = crypto.exportRecoveryKit(
