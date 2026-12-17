@@ -87,6 +87,48 @@ data class DesktopVaultUploadResponse(
 @Serializable
 private data class DesktopServerError(val error: String)
 
+@Serializable
+data class DesktopVaultItem(
+    val id: String,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("encrypted_payload") val encryptedPayload: String,
+    val version: Long,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+    @SerialName("created_at") val createdAt: Long,
+    @SerialName("updated_at") val updatedAt: Long,
+)
+
+@Serializable
+data class DesktopItemsPage(
+    val items: List<DesktopVaultItem>,
+    @SerialName("server_timestamp") val serverTimestamp: Long,
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    @SerialName("has_more") val hasMore: Boolean = false,
+)
+
+@Serializable
+data class DesktopVaultItemUpsert(
+    val id: String,
+    @SerialName("encrypted_payload") val encryptedPayload: String,
+    @SerialName("deleted_at") val deletedAt: Long? = null,
+)
+
+@Serializable
+data class DesktopPostItemsRequest(val items: List<DesktopVaultItemUpsert>)
+
+@Serializable
+data class DesktopPostItemsResponse(
+    val synced: List<DesktopVaultItemSyncResult>,
+    @SerialName("server_timestamp") val serverTimestamp: Long,
+)
+
+@Serializable
+data class DesktopVaultItemSyncResult(
+    val id: String,
+    val version: Long,
+    @SerialName("updated_at") val updatedAt: Long,
+)
+
 sealed interface DesktopVaultDownload {
     data object NotModified : DesktopVaultDownload
     data object NotFound : DesktopVaultDownload
@@ -136,6 +178,44 @@ class DesktopSyncApi {
                 .build()
             executeJson(request, MAX_JSON_RESPONSE_BYTES)
         }
+
+    suspend fun getItems(
+        baseUrl: String,
+        token: String,
+        sinceTimestampMs: Long? = null,
+        limit: Int? = null,
+        cursor: String? = null,
+    ): DesktopItemsPage = withContext(Dispatchers.IO) {
+        val endpoint = url(baseUrl, "api/items").newBuilder()
+        if (sinceTimestampMs != null && sinceTimestampMs > 0L) {
+            endpoint.addQueryParameter("since", sinceTimestampMs.toString())
+        }
+        if (limit != null && limit > 0) endpoint.addQueryParameter("limit", limit.toString())
+        if (!cursor.isNullOrBlank()) endpoint.addQueryParameter("cursor", cursor)
+        val request = Request.Builder()
+            .url(endpoint.build())
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        executeJson(request, MAX_JSON_RESPONSE_BYTES)
+    }
+
+    suspend fun postItems(
+        baseUrl: String,
+        token: String,
+        payload: DesktopPostItemsRequest,
+    ): DesktopPostItemsResponse = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+        require(body.size <= MAX_ITEMS_REQUEST_BYTES) {
+            "Granular sync payload exceeds the phone sync server's 2 MiB limit."
+        }
+        val request = Request.Builder()
+            .url(url(baseUrl, "api/items"))
+            .header("Authorization", "Bearer $token")
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        executeJson(request, MAX_JSON_RESPONSE_BYTES)
+    }
 
     suspend fun vaultMeta(baseUrl: String, token: String): DesktopVaultMeta = withContext(Dispatchers.IO) {
         val request = Request.Builder()
@@ -261,6 +341,7 @@ class DesktopSyncApi {
 
     companion object {
         const val MAX_VAULT_BYTES = 25 * 1024 * 1024
+        const val MAX_ITEMS_REQUEST_BYTES = 2 * 1024 * 1024
         private const val MAX_JSON_RESPONSE_BYTES = 16 * 1024 * 1024
         private const val MAX_ERROR_BYTES = 64 * 1024
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
