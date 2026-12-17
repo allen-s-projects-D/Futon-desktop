@@ -164,13 +164,12 @@ private fun FutonDesktopApp() {
     var busyMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled) {
-        if (!syncState.signedIn || !syncState.autoSyncEnabled) return@LaunchedEffect
+    LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled, syncState.isSyncing) {
+        if (!syncState.signedIn || !syncState.autoSyncEnabled || syncState.isSyncing) return@LaunchedEffect
         while (true) {
             delay(AUTO_SYNC_INTERVAL_MS)
             try {
-                syncRepository.mergeLocalLibrary(libraryStore.load())
-                syncRepository.syncNow()
+                syncRepository.syncNow(libraryStore.load())
                 refreshLibrary()
             } catch (error: CancellationException) {
                 throw error
@@ -593,8 +592,7 @@ private fun FutonDesktopApp() {
                         onSync = {
                             scope.launch {
                                 try {
-                                    syncRepository.mergeLocalLibrary(libraryStore.load())
-                                    syncRepository.syncNow()
+                                    syncRepository.syncNow(libraryStore.load())
                                     errorMessage = null
                                     refreshLibrary()
                                 } catch (error: Throwable) {
