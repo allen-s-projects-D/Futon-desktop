@@ -65,6 +65,7 @@ private data class DesktopTrackingCredentials(
     val redirectUri: String = "",
     val accessToken: String = "",
     val refreshToken: String = "",
+    val expiresAtMillis: Long = 0L,
     val user: DesktopTrackingUser? = null,
 )
 
@@ -212,6 +213,7 @@ class DesktopScrobblingManager(
             redirectUri = pending.redirectUri,
             accessToken = access,
             refreshToken = token["refresh_token"].orEmpty(),
+            expiresAtMillis = tokenExpiry(token),
         )
         credentials[service] = updated
         val user = loadUser(service)
@@ -232,6 +234,7 @@ class DesktopScrobblingManager(
         val updated = DesktopTrackingCredentials(
             accessToken = access,
             refreshToken = token["refresh_token"].orEmpty(),
+            expiresAtMillis = tokenExpiry(token),
         )
         credentials[DesktopTrackingService.KITSU] = updated
         val user = loadUser(DesktopTrackingService.KITSU)
@@ -242,7 +245,7 @@ class DesktopScrobblingManager(
 
     suspend fun search(service: DesktopTrackingService, query: String): List<DesktopTrackingManga> {
         require(query.isNotBlank()) { "Enter a title to search." }
-        val token = requireToken(service)
+        val token = ensureAccessToken(service)
         return when (service) {
             DesktopTrackingService.ANILIST -> {
                 val payload = buildJsonObject {
@@ -277,7 +280,7 @@ class DesktopScrobblingManager(
             }
             DesktopTrackingService.KITSU -> {
                 val url = "https://kitsu.app/api/edge/manga?page[limit]=20&filter[text]=" + encode(query)
-                val response = getJson(url, token)
+                val response = getJson(url, token, KITSU_MEDIA_TYPE)
                 response["data"]?.jsonArray.orEmpty().map { item ->
                     val value = item.jsonObject
                     val attrs = value["attributes"]!!.jsonObject
@@ -312,8 +315,8 @@ class DesktopScrobblingManager(
     }
 
     suspend fun link(service: DesktopTrackingService, sourceKey: String, manga: DesktopTrackingManga): String {
+        val token = ensureAccessToken(service)
         val credentials = requireCredentials(service)
-        val token = credentials.accessToken
         val entryId = when (service) {
             DesktopTrackingService.ANILIST -> {
                 val payload = buildJsonObject {
@@ -346,7 +349,13 @@ class DesktopScrobblingManager(
                         })
                     })
                 }
-                postJson("https://kitsu.app/api/edge/library-entries?include=manga", payload, token)["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+                postJson(
+                    "https://kitsu.app/api/edge/library-entries?include=manga",
+                    payload,
+                    token,
+                    contentType = KITSU_MEDIA_TYPE,
+                    accept = KITSU_MEDIA_TYPE,
+                )["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
             }
             DesktopTrackingService.SHIKIMORI -> {
                 val userId = credentials.user?.id ?: throw IllegalStateException("Shikimori account metadata is unavailable. Reconnect.")
@@ -372,7 +381,11 @@ class DesktopScrobblingManager(
         if (chapterNumber <= 0) return
         val linked = synchronized(links) { links.filter { it.sourceKey == sourceKey } }
         for (entry in linked) {
-            val token = credentials[entry.service]?.accessToken ?: continue
+            val token = try {
+                ensureAccessToken(entry.service)
+            } catch (_: Exception) {
+                continue
+            }
             when (entry.service) {
                 DesktopTrackingService.ANILIST -> {
                     val payload = buildJsonObject {
@@ -396,7 +409,13 @@ class DesktopScrobblingManager(
                             put("attributes", buildJsonObject { put("progress", chapterNumber) })
                         })
                     }
-                    patchJson("https://kitsu.app/api/edge/library-entries/" + entry.entryId, payload, token)
+                    patchJson(
+                        "https://kitsu.app/api/edge/library-entries/" + entry.entryId,
+                        payload,
+                        token,
+                        contentType = KITSU_MEDIA_TYPE,
+                        accept = KITSU_MEDIA_TYPE,
+                    )
                 }
                 DesktopTrackingService.SHIKIMORI -> {
                     val payload = buildJsonObject {
@@ -423,7 +442,7 @@ class DesktopScrobblingManager(
         else "No Secret Service keyring is available. Credentials will remain in memory until Futon closes."
 
     private suspend fun loadUser(service: DesktopTrackingService): DesktopTrackingUser {
-        val token = credentials[service]?.accessToken ?: error("Tracking provider is not connected.")
+        val token = ensureAccessToken(service)
         return when (service) {
             DesktopTrackingService.ANILIST -> {
                 val payload = buildJsonObject {
@@ -441,7 +460,11 @@ class DesktopScrobblingManager(
                 DesktopTrackingUser(value["id"]!!.jsonPrimitive.content, value["name"]!!.jsonPrimitive.content, value["picture"]?.jsonPrimitive?.contentOrNull)
             }
             DesktopTrackingService.KITSU -> {
-                val value = getJson("https://kitsu.app/api/edge/users?filter[self]=true", token)["data"]!!.jsonArray.first().jsonObject
+                val value = getJson(
+                    "https://kitsu.app/api/edge/users?filter[self]=true",
+                    token,
+                    KITSU_MEDIA_TYPE,
+                )["data"]!!.jsonArray.first().jsonObject
                 val attrs = value["attributes"]!!.jsonObject
                 DesktopTrackingUser(
                     value["id"]!!.jsonPrimitive.content,
@@ -471,16 +494,28 @@ class DesktopScrobblingManager(
     private suspend fun putForm(url: String, body: okhttp3.RequestBody, token: String): JsonObject =
         requestJsonObject(url, token) { builder -> builder.put(body) }
 
-    private suspend fun postJson(url: String, payload: JsonObject, token: String?): JsonObject {
+    private suspend fun postJson(
+        url: String,
+        payload: JsonObject,
+        token: String?,
+        contentType: String = JSON_MEDIA_TYPE,
+        accept: String = JSON_MEDIA_TYPE,
+    ): JsonObject {
         val body = json.encodeToString(JsonObject.serializer(), payload)
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        return requestJsonObject(url, token) { builder -> builder.post(body) }
+            .toRequestBody(contentType.toMediaType())
+        return requestJsonObject(url, token, accept) { builder -> builder.post(body) }
     }
 
-    private suspend fun patchJson(url: String, payload: JsonObject, token: String): JsonObject {
+    private suspend fun patchJson(
+        url: String,
+        payload: JsonObject,
+        token: String,
+        contentType: String = JSON_MEDIA_TYPE,
+        accept: String = JSON_MEDIA_TYPE,
+    ): JsonObject {
         val body = json.encodeToString(JsonObject.serializer(), payload)
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        return requestJsonObject(url, token) { builder -> builder.patch(body) }
+            .toRequestBody(contentType.toMediaType())
+        return requestJsonObject(url, token, accept) { builder -> builder.patch(body) }
     }
 
     private suspend fun requestJson(
@@ -502,9 +537,11 @@ class DesktopScrobblingManager(
     private suspend fun requestJsonObject(
         url: String,
         token: String?,
+        accept: String = JSON_MEDIA_TYPE,
         build: (Request.Builder) -> Request.Builder,
     ): JsonObject = withContext(Dispatchers.IO) {
-        val builder = Request.Builder().url(url).header("Accept", "application/json")
+        val builder = Request.Builder().url(url).header("Accept", accept)
+            .header("User-Agent", "Futon Desktop")
         if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer " + token)
         val request = build(builder).build()
         httpClient.newCall(request).execute().use { response ->
@@ -514,8 +551,11 @@ class DesktopScrobblingManager(
         }
     }
 
-    private suspend fun getJson(url: String, token: String): JsonObject =
-        requestJsonObject(url, token) { it.get() }
+    private suspend fun getJson(
+        url: String,
+        token: String,
+        accept: String = JSON_MEDIA_TYPE,
+    ): JsonObject = requestJsonObject(url, token, accept) { it.get() }
 
     private suspend fun getJsonArray(url: String, token: String): List<kotlinx.serialization.json.JsonElement> =
         withContext(Dispatchers.IO) {
@@ -532,8 +572,62 @@ class DesktopScrobblingManager(
         credentials[service]?.takeIf { it.accessToken.isNotBlank() }
             ?: throw IllegalStateException("Connect " + service.label + " before using tracking.")
 
-    private fun requireToken(service: DesktopTrackingService): String =
-        requireCredentials(service).accessToken
+    private suspend fun ensureAccessToken(service: DesktopTrackingService): String {
+        val current = requireCredentials(service)
+        if (current.expiresAtMillis <= 0L ||
+            current.expiresAtMillis - TOKEN_REFRESH_SKEW_MS > System.currentTimeMillis()
+        ) {
+            return current.accessToken
+        }
+        if (service == DesktopTrackingService.ANILIST) {
+            throw IllegalStateException("Your AniList authorization expired. Reconnect AniList to continue tracking.")
+        }
+        require(current.refreshToken.isNotBlank()) {
+            "Your " + service.label + " authorization expired. Reconnect the provider to continue tracking."
+        }
+        val refreshed = when (service) {
+            DesktopTrackingService.ANILIST -> error("AniList does not support refresh tokens.")
+            DesktopTrackingService.MYANIMELIST -> exchangeForm(
+                "https://myanimelist.net/v1/oauth2/token",
+                linkedMapOf(
+                    "client_id" to current.clientId,
+                    "grant_type" to "refresh_token",
+                    "refresh_token" to current.refreshToken,
+                ),
+            )
+            DesktopTrackingService.KITSU -> postForm(
+                "https://kitsu.app/api/oauth/token",
+                FormBody.Builder()
+                    .add("grant_type", "refresh_token")
+                    .add("refresh_token", current.refreshToken)
+                    .build(),
+            )
+            DesktopTrackingService.SHIKIMORI -> exchangeForm(
+                "https://shikimori.one/oauth/token",
+                linkedMapOf(
+                    "grant_type" to "refresh_token",
+                    "client_id" to current.clientId,
+                    "client_secret" to current.clientSecret,
+                    "refresh_token" to current.refreshToken,
+                ),
+            )
+        }
+        val access = refreshed["access_token"]?.takeIf { it.isNotBlank() }
+            ?: throw IOException(service.label + " did not return a refreshed access token.")
+        val updated = current.copy(
+            accessToken = access,
+            refreshToken = refreshed["refresh_token"]?.takeIf { it.isNotBlank() } ?: current.refreshToken,
+            expiresAtMillis = tokenExpiry(refreshed),
+        )
+        saveCredentials(service, updated)
+        return updated.accessToken
+    }
+
+    private fun tokenExpiry(token: Map<String, String>): Long {
+        val seconds = token["expires_in"]?.toLongOrNull() ?: return 0L
+        require(seconds in 60L..(365L * 24L * 60L * 60L)) { "Provider returned an invalid token expiry." }
+        return System.currentTimeMillis() + seconds * 1_000L
+    }
 
     private fun saveCredentials(service: DesktopTrackingService, value: DesktopTrackingCredentials) {
         credentials[service] = value
@@ -615,6 +709,10 @@ class DesktopScrobblingManager(
     }
 
     private companion object {
+        const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
+        const val KITSU_MEDIA_TYPE = "application/vnd.api+json"
+        const val TOKEN_REFRESH_SKEW_MS = 60_000L
+
         val DIRECTORY_PERMISSIONS = setOf(
             PosixFilePermission.OWNER_READ,
             PosixFilePermission.OWNER_WRITE,
