@@ -1,0 +1,1142 @@
+package io.github.landwarderer.futon.desktop
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.futon.desktop.media.DesktopMediaService
+import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
+import io.github.landwarderer.futon.desktop.sync.DesktopSyncState
+import io.github.landwarderer.futon.desktop.sync.DesktopSyncedManga
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.koitharu.kotatsu.parsers.MangaParser
+import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.parsers.model.MangaChapter
+import org.koitharu.kotatsu.parsers.model.MangaListFilter
+import org.koitharu.kotatsu.parsers.model.MangaPage
+import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.SortOrder
+import java.awt.FileDialog
+import java.io.ByteArrayInputStream
+import java.net.URL
+import java.nio.file.Path
+import javax.imageio.ImageIO
+
+private val Onyx = Color(0xFF171716)
+private val Panel = Color(0xFF22211F)
+private val PanelRaised = Color(0xFF2B2925)
+private val Gold = Color(0xFFD7B16D)
+private val Muted = Color(0xFFB8B1A5)
+private val AppScheme: ColorScheme = darkColorScheme(
+    primary = Gold,
+    onPrimary = Color(0xFF20170B),
+    secondary = Color(0xFFC49651),
+    background = Onyx,
+    onBackground = Color(0xFFF3F0E9),
+    surface = Panel,
+    onSurface = Color(0xFFF3F0E9),
+    surfaceVariant = PanelRaised,
+    onSurfaceVariant = Muted,
+)
+
+private enum class Destination(val label: String) {
+    Home("Home"),
+    Explore("Discover"),
+    Library("Library"),
+    Downloads("Downloads"),
+    History("History"),
+    Sync("Phone sync"),
+    Settings("Settings"),
+    Details("Manga details"),
+    Reader("Reader"),
+}
+
+fun main() = application {
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "Futon",
+        state = rememberWindowState(width = 1440.dp, height = 940.dp),
+    ) {
+        FutonDesktopApp()
+    }
+}
+
+@Composable
+private fun FutonDesktopApp() {
+    val parserContext = remember { DesktopMangaLoaderContext() }
+    val libraryStore = remember { DesktopLibraryStore() }
+    val syncRepository = remember { DesktopSyncRepository() }
+    val scope = rememberCoroutineScope()
+    val syncState by syncRepository.state.collectAsState()
+
+    val sources = remember(parserContext) {
+        parserContext.parsers.sources.filterNot { it.isBroken }.sortedBy { it.title.lowercase() }
+    }
+    var selectedSource by remember { mutableStateOf(sources.firstOrNull()) }
+    var destination by remember { mutableStateOf(Destination.Home) }
+    var library by remember { mutableStateOf(runCatching { libraryStore.load() }.getOrDefault(emptyList())) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
+    var selectedManga by remember { mutableStateOf<Manga?>(null) }
+    var selectedParser by remember { mutableStateOf<MangaParser?>(null) }
+    var selectedChapter by remember { mutableStateOf<MangaChapter?>(null) }
+    var remotePages by remember { mutableStateOf<List<MangaPage>>(emptyList()) }
+    var remotePageUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    var localReaderItem by remember { mutableStateOf<DesktopLibraryItem?>(null) }
+    var readerPageIndex by remember { mutableStateOf(0) }
+    var readerImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var readerText by remember { mutableStateOf<String?>(null) }
+    var readerLoading by remember { mutableStateOf(false) }
+    var searchLoading by remember { mutableStateOf(false) }
+    var busyMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    fun refreshLibrary() {
+        library = runCatching { libraryStore.load() }.getOrElse {
+            errorMessage = it.message ?: "Unable to read the local library."
+            emptyList()
+        }
+    }
+
+    fun openManga(manga: Manga) {
+        scope.launch {
+            errorMessage = null
+            busyMessage = "Loading manga details…"
+            try {
+                val parser = withContext(Dispatchers.IO) {
+                    val source = manga.source as? ParserMangaSource
+                        ?: error("This manga source is not available in the current parser bundle.")
+                    parserContext.newParserInstance(source)
+                }
+                val details = withContext(Dispatchers.IO) { parser.getDetails(manga) }
+                selectedManga = details
+                selectedParser = parser
+                selectedChapter = null
+                destination = Destination.Details
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                errorMessage = error.message ?: "Unable to load manga details."
+            } finally {
+                busyMessage = null
+            }
+        }
+    }
+
+    fun openSyncedManga(item: DesktopSyncedManga) {
+        val source = parserContext.parsers.findSource(item.sourceName)
+        if (source == null) {
+            errorMessage = "The source '" + item.sourceName + "' is not included in the installed parser bundle."
+            return
+        }
+        if (item.url.isBlank() || item.publicUrl.isBlank()) {
+            errorMessage = "This phone record does not contain a URL that the desktop parser can open."
+            return
+        }
+        openManga(
+            Manga(
+                id = item.id,
+                title = item.title,
+                altTitles = emptySet(),
+                url = item.url,
+                publicUrl = item.publicUrl,
+                rating = -1f,
+                contentRating = null,
+                coverUrl = item.coverUrl,
+                tags = emptySet(),
+                state = null,
+                authors = emptySet(),
+                source = source,
+            ),
+        )
+    }
+
+    fun search() {
+        val source = selectedSource
+        if (source == null) {
+            errorMessage = "No working manga sources are available."
+            return
+        }
+        scope.launch {
+            searchLoading = true
+            errorMessage = null
+            try {
+                val results = withContext(Dispatchers.IO) {
+                    val parser = parserContext.newParserInstance(source)
+                    val order = when {
+                        SortOrder.RELEVANCE in parser.availableSortOrders -> SortOrder.RELEVANCE
+                        SortOrder.UPDATED in parser.availableSortOrders -> SortOrder.UPDATED
+                        else -> parser.availableSortOrders.first()
+                    }
+                    parser.getList(
+                        0,
+                        order,
+                        MangaListFilter(query = searchQuery.trim().takeIf { it.isNotEmpty() }),
+                    )
+                }
+                searchResults = results
+                if (results.isEmpty()) busyMessage = "No manga matched this search."
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                errorMessage = error.message ?: "Search failed for this source."
+            } finally {
+                searchLoading = false
+            }
+        }
+    }
+
+    fun openRemoteChapter(manga: Manga, parser: MangaParser, chapter: MangaChapter) {
+        scope.launch {
+            busyMessage = "Loading chapter pages…"
+            errorMessage = null
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val pages = parser.getPages(chapter)
+                    val urls = pages.map { page -> parser.getPageUrl(page) }
+                    pages to urls
+                }
+                selectedManga = manga
+                selectedParser = parser
+                selectedChapter = chapter
+                remotePages = result.first
+                remotePageUrls = result.second
+                localReaderItem = null
+                readerPageIndex = 0
+                readerImage = null
+                readerText = null
+                if (syncState.enabled && syncState.signedIn && result.first.isNotEmpty()) {
+                    syncRepository.recordReadingProgress(manga, chapter, 0, result.first.size)
+                }
+                destination = Destination.Reader
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                errorMessage = error.message ?: "Unable to open this chapter."
+            } finally {
+                busyMessage = null
+            }
+        }
+    }
+
+    fun openLocalItem(item: DesktopLibraryItem) {
+        scope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) { DesktopMediaService.pageCount(item) }
+                require(count > 0) { "This document has no readable pages." }
+                localReaderItem = item.copy(pageCount = count)
+                selectedManga = null
+                selectedChapter = null
+                selectedParser = null
+                remotePages = emptyList()
+                remotePageUrls = emptyList()
+                readerPageIndex = item.pageIndex.coerceIn(0, count - 1)
+                destination = Destination.Reader
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to open this file."
+            }
+        }
+    }
+
+    fun importLocalMedia() {
+        val dialog = FileDialog(null as java.awt.Frame?, "Import CBZ, PDF, or EPUB", FileDialog.LOAD)
+        dialog.isVisible = true
+        val selectedFile = dialog.file ?: return
+        val directory = dialog.directory ?: return
+        scope.launch {
+            try {
+                val item = withContext(Dispatchers.IO) {
+                    DesktopMediaService.inspect(Path.of(directory, selectedFile))
+                }
+                libraryStore.save(library.filterNot { it.id == item.id } + item)
+                refreshLibrary()
+                destination = Destination.Library
+                errorMessage = null
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to import the selected file."
+            }
+        }
+    }
+
+    fun saveFavorite(manga: Manga) {
+        library = libraryStore.addRemote(manga)
+        if (syncState.enabled && syncState.signedIn) {
+            syncRepository.addFavorite(manga)
+            busyMessage = "Saved locally. Run Phone sync to upload this favorite."
+        } else {
+            busyMessage = "Saved to this desktop library."
+        }
+    }
+
+    fun saveReaderProgress(pageIndex: Int) {
+        readerPageIndex = pageIndex
+        val local = localReaderItem
+        if (local != null) {
+            library = libraryStore.updateProgress(
+                id = local.id,
+                chapterTitle = local.format?.uppercase(),
+                pageIndex = pageIndex,
+                pageCount = local.pageCount,
+            )
+        } else {
+            val manga = selectedManga
+            val chapter = selectedChapter
+            if (manga != null && chapter != null) {
+                library = libraryStore.updateProgress(
+                    id = DesktopLibraryStore.remoteId(manga),
+                    chapterTitle = chapter.name,
+                    pageIndex = pageIndex,
+                    pageCount = remotePages.size,
+                )
+                if (syncState.enabled && syncState.signedIn) {
+                    syncRepository.recordReadingProgress(manga, chapter, pageIndex, remotePages.size)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(destination, readerPageIndex, localReaderItem?.id, selectedChapter?.id, remotePageUrls) {
+        if (destination != Destination.Reader) return@LaunchedEffect
+        readerLoading = true
+        readerImage = null
+        readerText = null
+        try {
+            val local = localReaderItem
+            if (local != null) {
+                val page = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, readerPageIndex) }
+                readerImage = page.image?.toComposeImageBitmap()
+                readerText = page.text
+            } else {
+                val imageUrl = remotePageUrls.getOrNull(readerPageIndex)
+                if (imageUrl != null) {
+                    readerImage = withContext(Dispatchers.IO) {
+                        loadRemoteImage(parserContext, selectedParser, imageUrl)
+                    }
+                }
+            }
+        } catch (error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            errorMessage = error.message ?: "Unable to render this page."
+        } finally {
+            readerLoading = false
+        }
+    }
+
+    MaterialTheme(colorScheme = AppScheme) {
+        Row(Modifier.fillMaxSize().background(Onyx)) {
+            Sidebar(destination = destination, onNavigate = { destination = it })
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        val heading = when (destination) {
+                            Destination.Details -> "Manga details"
+                            Destination.Reader -> "Reading"
+                            else -> destination.label
+                        }
+                        Text(heading, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Manga and light novels across your devices", color = Muted, fontSize = 13.sp)
+                    }
+                    if (busyMessage != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(busyMessage.orEmpty(), color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (errorMessage != null) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(errorMessage.orEmpty(), Modifier.weight(1f), color = Color(0xFFFFB4A9))
+                            TextButton(onClick = { errorMessage = null }) { Text("Dismiss") }
+                        }
+                    }
+                }
+                when (destination) {
+                    Destination.Home -> HomeScreen(
+                        library = library,
+                        onOpenLocal = ::openLocalItem,
+                        onNavigate = { destination = it },
+                        onImport = ::importLocalMedia,
+                    )
+                    Destination.Explore -> ExploreScreen(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        sources = sources,
+                        selectedSource = selectedSource,
+                        onSourceSelected = { selectedSource = it },
+                        results = searchResults,
+                        loading = searchLoading,
+                        onSearch = ::search,
+                        onSelect = ::openManga,
+                    )
+                    Destination.Library -> LibraryScreen(
+                        entries = library,
+                        synced = syncRepository.syncedManga(),
+                        onOpenLocal = ::openLocalItem,
+                        onOpenSynced = ::openSyncedManga,
+                        onImport = ::importLocalMedia,
+                    )
+                    Destination.Downloads -> DownloadsScreen(
+                        entries = library.filter { it.format == "cbz" },
+                        onOpen = ::openLocalItem,
+                        onImport = ::importLocalMedia,
+                    )
+                    Destination.History -> HistoryScreen(
+                        entries = library.filter { it.lastReadAt > 0L },
+                        onOpenLocal = ::openLocalItem,
+                    )
+                    Destination.Sync -> SyncScreen(
+                        state = syncState,
+                        onToggleEnabled = syncRepository::setEnabled,
+                        onSignIn = { url, email, password ->
+                            scope.launch {
+                                val secret = password.toCharArray()
+                                try {
+                                    syncRepository.signIn(url, email, secret)
+                                    errorMessage = null
+                                    busyMessage = "Connected to your phone vault."
+                                } catch (error: Throwable) {
+                                    if (error is kotlinx.coroutines.CancellationException) throw error
+                                    errorMessage = error.message ?: "Unable to connect the phone account."
+                                } finally {
+                                    secret.fill('\u0000')
+                                }
+                            }
+                        },
+                        onRegister = { url, email, password ->
+                            scope.launch {
+                                val secret = password.toCharArray()
+                                try {
+                                    syncRepository.register(url, email, secret)
+                                    errorMessage = null
+                                    busyMessage = "Account created. Run Sync now to initialize the vault."
+                                } catch (error: Throwable) {
+                                    if (error is kotlinx.coroutines.CancellationException) throw error
+                                    errorMessage = error.message ?: "Unable to create the phone account."
+                                } finally {
+                                    secret.fill('\u0000')
+                                }
+                            }
+                        },
+                        onSync = {
+                            scope.launch {
+                                try {
+                                    syncRepository.syncNow()
+                                    errorMessage = null
+                                    refreshLibrary()
+                                } catch (error: Throwable) {
+                                    if (error is kotlinx.coroutines.CancellationException) throw error
+                                    errorMessage = error.message ?: "Phone synchronization failed."
+                                }
+                            }
+                        },
+                        onSignOut = syncRepository::signOut,
+                    )
+                    Destination.Settings -> SettingsScreen(
+                        sourceCount = sources.size,
+                        libraryPath = libraryPathDescription(),
+                        syncEnabled = syncState.enabled,
+                    )
+                    Destination.Details -> {
+                        val manga = selectedManga
+                        if (manga == null) {
+                            EmptyState("Select a manga from Discover or Library.")
+                        } else {
+                            DetailsScreen(
+                                manga = manga,
+                                parser = selectedParser,
+                                onBack = { destination = Destination.Explore },
+                                onFavorite = { saveFavorite(manga) },
+                                onRead = { chapter ->
+                                    val parser = selectedParser
+                                    if (parser != null) openRemoteChapter(manga, parser, chapter)
+                                    else errorMessage = "This manga source is no longer available."
+                                },
+                            )
+                        }
+                    }
+                    Destination.Reader -> ReaderScreen(
+                        title = localReaderItem?.title ?: selectedManga?.title ?: "Reader",
+                        chapterTitle = localReaderItem?.chapterTitle
+                            ?: selectedChapter?.name
+                            ?: localReaderItem?.format?.uppercase(),
+                        pageIndex = readerPageIndex,
+                        pageCount = localReaderItem?.pageCount ?: remotePages.size,
+                        image = readerImage,
+                        text = readerText,
+                        loading = readerLoading,
+                        onPageChange = ::saveReaderProgress,
+                        onBack = {
+                            if (localReaderItem != null) destination = Destination.Library
+                            else destination = Destination.Details
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit) {
+    Column(
+        Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Futon", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Gold)
+        Text("READ WITHOUT LIMITS", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(18.dp))
+        listOf(
+            Destination.Home,
+            Destination.Explore,
+            Destination.Library,
+            Destination.Downloads,
+            Destination.History,
+            Destination.Sync,
+            Destination.Settings,
+        ).forEach { item ->
+            val active = destination == item ||
+                (destination == Destination.Details && item == Destination.Explore) ||
+                (destination == Destination.Reader && item == Destination.Library)
+            Surface(
+                color = if (active) PanelRaised else Color.Transparent,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().clickable { onNavigate(item) },
+            ) {
+                Text(
+                    item.label,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    color = if (active) Gold else Color(0xFFE5E0D7),
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text("Linux desktop • JVM", color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    library: List<DesktopLibraryItem>,
+    onOpenLocal: (DesktopLibraryItem) -> Unit,
+    onNavigate: (Destination) -> Unit,
+    onImport: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your library, on Linux.", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Explore manga sources, read local files, and optionally connect your phone.",
+                        color = Muted,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { onNavigate(Destination.Explore) }) { Text("Discover manga") }
+                        OutlinedButton(onClick = onImport) { Text("Import a file") }
+                    }
+                }
+                Text("F", color = Gold, fontSize = 84.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SummaryCard("Library", library.size.toString())
+            SummaryCard("Recently read", library.count { it.lastReadAt > 0L }.toString())
+            SummaryCard("Offline files", library.count { it.filePath != null }.toString())
+        }
+        Text("Continue reading", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        val recent = library.filter { it.lastReadAt > 0L }.take(5)
+        if (recent.isEmpty()) EmptyState("Your recent reading will appear here.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(recent, key = { it.id }) { item -> LibraryRow(item = item, onClick = { onOpenLocal(item) }) }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(label: String, value: String) {
+    Card(Modifier.widthIn(min = 140.dp).weight(1f)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(value, color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ExploreScreen(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    sources: List<ParserMangaSource>,
+    selectedSource: ParserMangaSource?,
+    onSourceSelected: (ParserMangaSource) -> Unit,
+    results: List<Manga>,
+    loading: Boolean,
+    onSearch: () -> Unit,
+    onSelect: (Manga) -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                label = { Text("Search manga or light novels") },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+            )
+            SourcePicker(sources, selectedSource, onSourceSelected)
+            Button(onClick = onSearch, enabled = !loading && selectedSource != null) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Search")
+            }
+        }
+        Text(
+            sources.size.toString() + " available sources. Source websites may apply rate limits or browser verification.",
+            color = Muted,
+            fontSize = 12.sp,
+        )
+        if (results.isEmpty() && !loading) EmptyState("Search a source to browse its catalogue.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(results, key = { it.source.name + ":" + it.id }) { manga ->
+                MangaResultRow(manga, onClick = { onSelect(manga) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourcePicker(
+    sources: List<ParserMangaSource>,
+    selected: ParserMangaSource?,
+    onSelected: (ParserMangaSource) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) {
+            Text(selected?.title ?: "Choose source", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.width(320.dp).heightIn(max = 420.dp),
+        ) {
+            LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                items(sources, key = { it.name }) { source ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(source.title)
+                                Text(
+                                    source.locale.ifBlank { source.contentType.name },
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        },
+                        onClick = {
+                            onSelected(source)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MangaResultRow(manga: Manga, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RemoteCover(manga.coverUrl, Modifier.size(width = 70.dp, height = 92.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(manga.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(manga.source.name, color = Muted, fontSize = 12.sp)
+                Text(manga.authors.joinToString().ifBlank { "Author not listed" }, color = Muted, fontSize = 12.sp)
+            }
+            Text("Open", color = Gold)
+        }
+    }
+}
+
+@Composable
+private fun DetailsScreen(
+    manga: Manga,
+    parser: MangaParser?,
+    onBack: () -> Unit,
+    onFavorite: () -> Unit,
+    onRead: (MangaChapter) -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            RemoteCover(manga.largeCoverUrl ?: manga.coverUrl, Modifier.size(width = 160.dp, height = 218.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(manga.title, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
+                Text(manga.source.name, color = Muted, fontSize = 12.sp)
+                if (manga.authors.isNotEmpty()) Text(manga.authors.joinToString(), color = Muted)
+                Text(manga.description.orEmpty().take(1600), maxLines = 8, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onFavorite) { Text("Add to library") }
+                    OutlinedButton(onClick = onBack) { Text("Back") }
+                }
+            }
+        }
+        HorizontalDivider(color = PanelRaised)
+        Text("Chapters", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        val chapters = manga.chapters.orEmpty()
+        if (chapters.isEmpty()) EmptyState("No chapters were returned by this source.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(chapters, key = { it.id }) { chapter ->
+                Card(Modifier.fillMaxWidth().clickable { onRead(chapter) }) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(chapter.name, fontWeight = FontWeight.Medium)
+                            Text(chapter.scanlator.orEmpty(), fontSize = 11.sp, color = Muted)
+                        }
+                        Text("Read", color = Gold)
+                    }
+                }
+            }
+        }
+        if (parser == null) Text("This source is no longer available.", color = Muted)
+    }
+}
+
+@Composable
+private fun LibraryScreen(
+    entries: List<DesktopLibraryItem>,
+    synced: List<DesktopSyncedManga>,
+    onOpenLocal: (DesktopLibraryItem) -> Unit,
+    onOpenSynced: (DesktopSyncedManga) -> Unit,
+    onImport: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Your library", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text("Local files and desktop favourites", color = Muted, fontSize = 12.sp)
+            }
+            Button(onClick = onImport) { Text("Import file") }
+        }
+        if (entries.isEmpty() && synced.isEmpty()) {
+            EmptyState("Import a CBZ, PDF, or EPUB, or enable phone sync to view your phone library.")
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(entries, key = { it.id }) { item ->
+                    LibraryRow(item = item, onClick = { if (item.filePath != null) onOpenLocal(item) })
+                }
+                items(synced, key = { "phone:" + it.sourceName + ":" + it.id }) { item ->
+                    Card(Modifier.fillMaxWidth().clickable { onOpenSynced(item) }) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RemoteCover(item.coverUrl, Modifier.size(width = 56.dp, height = 72.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, fontWeight = FontWeight.Medium)
+                                Text(item.sourceName, color = Muted, fontSize = 11.sp)
+                                Text(if (item.isHistory) "Phone history" else "Phone favourite", color = Gold, fontSize = 11.sp)
+                            }
+                            Text("Open", color = Gold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsScreen(
+    entries: List<DesktopLibraryItem>,
+    onOpen: (DesktopLibraryItem) -> Unit,
+    onImport: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Offline files", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text("Locally stored CBZ archives", color = Muted, fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = onImport) { Text("Import") }
+        }
+        if (entries.isEmpty()) EmptyState("Imported CBZ archives will appear here.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(entries, key = { it.id }) { item -> LibraryRow(item, onClick = { onOpen(item) }) }
+        }
+    }
+}
+
+@Composable
+private fun HistoryScreen(
+    entries: List<DesktopLibraryItem>,
+    onOpenLocal: (DesktopLibraryItem) -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Reading history", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        if (entries.isEmpty()) EmptyState("Books you read on this desktop will appear here.")
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(entries.sortedByDescending { it.lastReadAt }, key = { it.id }) { item ->
+                LibraryRow(item, onClick = { if (item.filePath != null) onOpenLocal(item) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryRow(item: DesktopLibraryItem, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (item.coverUrl != null) RemoteCover(item.coverUrl, Modifier.size(width = 52.dp, height = 68.dp))
+            else Box(
+                Modifier.size(width = 52.dp, height = 68.dp).background(PanelRaised, RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(item.format?.uppercase() ?: "F", color = Gold, fontSize = 11.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.sourceName ?: item.format?.uppercase().orEmpty(), color = Muted, fontSize = 11.sp)
+                if (item.lastReadAt > 0L) {
+                    Text(
+                        "Last read • page " + (item.pageIndex + 1) +
+                            (item.chapterTitle?.let { " • " + it } ?: ""),
+                        color = Muted,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+            Text("Open", color = Gold, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ReaderScreen(
+    title: String,
+    chapterTitle: String?,
+    pageIndex: Int,
+    pageCount: Int,
+    image: ImageBitmap?,
+    text: String?,
+    loading: Boolean,
+    onPageChange: (Int) -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(chapterTitle.orEmpty(), color = Muted, fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = onBack) { Text("Close reader") }
+        }
+        Box(
+            Modifier.fillMaxWidth().weight(1f).background(Color(0xFF111110), RoundedCornerShape(10.dp)).padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loading -> CircularProgressIndicator()
+                image != null -> Image(
+                    bitmap = image,
+                    contentDescription = "Reading page " + (pageIndex + 1),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
+                text != null -> LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
+                    item {
+                        Text(
+                            text,
+                            modifier = Modifier.padding(24.dp),
+                            fontSize = 17.sp,
+                            lineHeight = 27.sp,
+                        )
+                    }
+                }
+                else -> Text("No page content is available.", color = Muted)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            OutlinedButton(
+                onClick = { onPageChange((pageIndex - 1).coerceAtLeast(0)) },
+                enabled = pageIndex > 0 && !loading,
+            ) { Text("Previous") }
+            Text("  " + (if (pageCount > 0) pageIndex + 1 else 0) + " / " + pageCount + "  ", color = Muted)
+            Button(
+                onClick = { onPageChange((pageIndex + 1).coerceAtMost(pageCount - 1)) },
+                enabled = pageIndex < pageCount - 1 && !loading,
+            ) { Text("Next") }
+        }
+    }
+}
+
+@Composable
+private fun SyncScreen(
+    state: DesktopSyncState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSignIn: (String, String, String) -> Unit,
+    onRegister: (String, String, String) -> Unit,
+    onSync: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    var serverUrl by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
+    var email by remember(state.email) { mutableStateOf(state.email.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var createAccount by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sync with Futon on Android", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Optional. It remains disabled until you turn it on.", color = Muted, fontSize = 12.sp)
+                    }
+                    Switch(checked = state.enabled, onCheckedChange = onToggleEnabled)
+                }
+                Text(
+                    "When enabled, the desktop and phone exchange the same encrypted vault. " +
+                        "The server receives encrypted snapshots only. Your master password is not saved; " +
+                        "the unlocked vault key and session token remain in memory until sign-out or app exit.",
+                    color = Muted,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+        if (!state.enabled) {
+            EmptyState("Phone sync is off. Local reading and downloads work without an account.")
+        } else if (state.signedIn) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Connected account", fontWeight = FontWeight.SemiBold)
+                    Text(state.email.orEmpty())
+                    Text(state.serverUrl, color = Muted, fontSize = 12.sp)
+                    Text("Vault version: " + state.remoteVersion, color = Muted, fontSize = 12.sp)
+                    if (state.lastSyncedAt > 0L) {
+                        Text(
+                            "Last sync: " + java.time.Instant.ofEpochMilli(state.lastSyncedAt),
+                            color = Muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onSync, enabled = !state.isSyncing) {
+                            if (state.isSyncing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Text("Sync now")
+                        }
+                        OutlinedButton(onClick = onSignOut, enabled = !state.isSyncing) { Text("Sign out") }
+                    }
+                }
+            }
+        } else {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Connect to your phone account", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text("Sync server URL (HTTPS)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Master password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = createAccount, onCheckedChange = { createAccount = it })
+                        Text("Create a new sync account")
+                    }
+                    Button(
+                        onClick = {
+                            if (createAccount) onRegister(serverUrl, email, password)
+                            else onSignIn(serverUrl, email, password)
+                            password = ""
+                        },
+                        enabled = email.isNotBlank() && password.isNotEmpty() && serverUrl.isNotBlank(),
+                    ) {
+                        Text(if (createAccount) "Create account" else "Connect account")
+                    }
+                }
+            }
+        }
+        if (state.message != null) Text(state.message, color = Gold, fontSize = 12.sp)
+        if (state.error != null) Text(state.error, color = Color(0xFFFFB4A9), fontSize = 12.sp)
+        Text(
+            "For two-way changes, run Sync on both devices after reading or editing your library. " +
+                "Desktop snapshot uploads use version checks and preserve phone-only vault sections.",
+            color = Muted,
+            fontSize = 12.sp,
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen(sourceCount: Int, libraryPath: String, syncEnabled: Boolean) {
+    Column(Modifier.fillMaxSize().widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Application", fontWeight = FontWeight.SemiBold)
+                Text("Futon desktop 10.0.0")
+                Text("Parser sources available: " + sourceCount, color = Muted, fontSize = 12.sp)
+                Text("Local library data: " + libraryPath, color = Muted, fontSize = 12.sp)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Privacy", fontWeight = FontWeight.SemiBold)
+                Text("Phone sync: " + if (syncEnabled) "enabled" else "disabled")
+                Text("The desktop app does not start account synchronization unless you enable it and sign in.", color = Muted)
+                Text("Local library metadata is stored with owner-only permissions where the filesystem supports POSIX permissions.", color = Muted)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Supported local formats", fontWeight = FontWeight.SemiBold)
+                Text("CBZ image archives, PDF documents, and EPUB novels.")
+                Text("RAR archives and Android-specific extensions are not yet available in the desktop target.", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteCover(url: String?, modifier: Modifier = Modifier) {
+    var image by remember(url) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(url) {
+        image = if (url.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+            runCatching {
+                val connection = URL(url).openConnection().apply {
+                    connectTimeout = 12_000
+                    readTimeout = 20_000
+                }
+                connection.getInputStream().use { input ->
+                    ImageIO.read(input)?.toComposeImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
+    if (image != null) {
+        Image(
+            bitmap = image!!,
+            contentDescription = null,
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        Box(modifier.background(PanelRaised, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Text("F", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(message: String) {
+    Box(Modifier.fillMaxWidth().padding(26.dp), contentAlignment = Alignment.Center) {
+        Text(message, color = Muted)
+    }
+}
+
+private suspend fun loadRemoteImage(
+    context: DesktopMangaLoaderContext,
+    parser: MangaParser?,
+    url: String,
+): ImageBitmap? {
+    val builder = Request.Builder().url(url).get()
+    parser?.getRequestHeaders()?.forEach { name, value -> builder.header(name, value) }
+    return context.httpClient.newCall(builder.build()).execute().use { response ->
+        if (!response.isSuccessful) return@use null
+        val bytes = response.body?.bytes() ?: return@use null
+        ImageIO.read(ByteArrayInputStream(bytes))?.toComposeImageBitmap()
+    }
+}
+
+private fun libraryPathDescription(): String {
+    val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+    return (xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share"))
+        .resolve("futon")
+        .toString()
+}
