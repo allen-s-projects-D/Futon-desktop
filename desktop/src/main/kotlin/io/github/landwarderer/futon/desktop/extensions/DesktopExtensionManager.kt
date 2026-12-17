@@ -1,0 +1,348 @@
+package io.github.landwarderer.futon.desktop.extensions
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.IOException
+import java.io.OutputStream
+import java.net.URLClassLoader
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermission
+import java.security.MessageDigest
+import java.util.Properties
+import java.util.jar.JarFile
+
+data class DesktopExtensionCandidate(
+    val id: String,
+    val name: String,
+    val version: String,
+    val apiVersion: Int,
+    val signerSha256: String,
+    val sourceFile: Path,
+)
+
+data class DesktopInstalledExtension(
+    val id: String,
+    val name: String,
+    val version: String,
+    val signerSha256: String,
+    val sourceCount: Int,
+    val error: String? = null,
+)
+
+private data class LoadedExtension(
+    val descriptor: DesktopInstalledExtension,
+    val classLoader: URLClassLoader?,
+    val extension: FutonDesktopExtension?,
+)
+
+/**
+ * Installs and loads publisher-signed JVM extension jars. Android APK/DEX packages are not
+ * executed. Java has no supported in-process sandbox for arbitrary extension code, so a user
+ * must explicitly trust the displayed signing-certificate fingerprint before installation.
+ */
+class DesktopExtensionManager(
+    private val dataDirectory: Path = defaultDataDirectory(),
+) : AutoCloseable {
+    private val extensionDirectory = dataDirectory.resolve("extensions")
+    private val trustFile = extensionDirectory.resolve("trusted.properties")
+    private val mutableState = MutableStateFlow<List<DesktopInstalledExtension>>(emptyList())
+    private var runtimes: List<LoadedExtension> = emptyList()
+
+    val state: StateFlow<List<DesktopInstalledExtension>> = mutableState.asStateFlow()
+
+    init {
+        reload()
+    }
+
+    fun inspect(sourceFile: Path): DesktopExtensionCandidate {
+        val file = sourceFile.toAbsolutePath().normalize()
+        require(Files.isRegularFile(file)) { "Choose a regular extension JAR file." }
+        require(file.fileName.toString().endsWith(".jar", ignoreCase = true)) {
+            "Futon Desktop extensions must be JVM .jar files. Android .apk extensions cannot run here."
+        }
+        require(Files.size(file) in 1..MAX_EXTENSION_BYTES) {
+            "The selected extension exceeds the desktop size limit."
+        }
+        JarFile(file.toFile(), true).use { jar ->
+            val attrs = jar.manifest?.mainAttributes
+                ?: throw IllegalArgumentException("Extension JAR is missing META-INF/MANIFEST.MF.")
+            val id = attrs.getValue(ATTR_ID)?.trim().orEmpty()
+            val name = attrs.getValue(ATTR_NAME)?.trim().orEmpty()
+            val version = attrs.getValue(ATTR_VERSION)?.trim().orEmpty()
+            val apiVersion = attrs.getValue(ATTR_API)?.toIntOrNull()
+                ?: throw IllegalArgumentException("Extension manifest is missing Futon-Extension-API.")
+            require(isSafeId(id)) { "Extension ID must use lowercase letters, digits, dots, underscores, or hyphens." }
+            require(name.isNotBlank() && name.length <= 120) { "Extension manifest has an invalid display name." }
+            require(version.isNotBlank() && version.length <= 64) { "Extension manifest has an invalid version." }
+            require(apiVersion == SUPPORTED_API_VERSION) {
+                "Extension targets API " + apiVersion + ", but this Futon Desktop build supports API " + SUPPORTED_API_VERSION + "."
+            }
+            val signer = verifyJarAndGetSigner(jar)
+            return DesktopExtensionCandidate(id, name, version, apiVersion, signer, file)
+        }
+    }
+
+    fun install(candidate: DesktopExtensionCandidate, trustedFingerprint: String) {
+        require(trustedFingerprint.equals(candidate.signerSha256, ignoreCase = true)) {
+            "The signing fingerprint confirmation does not match the inspected extension."
+        }
+        Files.createDirectories(extensionDirectory)
+        restrictPermissions(extensionDirectory, DIRECTORY_PERMISSIONS)
+        val destination = extensionDirectory.resolve(candidate.id + ".jar")
+        val temporary = Files.createTempFile(extensionDirectory, ".extension-", ".jar")
+        try {
+            Files.copy(candidate.sourceFile, temporary, StandardCopyOption.REPLACE_EXISTING)
+            restrictPermissions(temporary, FILE_PERMISSIONS)
+            val checkedCopy = inspect(temporary)
+            require(checkedCopy.id == candidate.id && checkedCopy.signerSha256 == candidate.signerSha256) {
+                "The extension changed after it was inspected."
+            }
+            try {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+            }
+            restrictPermissions(destination, FILE_PERMISSIONS)
+            val trust = readTrust()
+            trust.setProperty(candidate.id, candidate.signerSha256)
+            writeTrust(trust)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+        reload()
+    }
+
+    fun uninstall(id: String) {
+        require(isSafeId(id)) { "Invalid extension ID." }
+        closeRuntime(id)
+        Files.deleteIfExists(extensionDirectory.resolve(id + ".jar"))
+        val trust = readTrust()
+        trust.remove(id)
+        writeTrust(trust)
+        reload()
+    }
+
+    fun sources(): List<FutonDesktopSource> = runtimes.flatMap { runtime ->
+        runCatching { runtime.extension?.createSources().orEmpty() }.getOrDefault(emptyList())
+    }
+
+    fun reload() {
+        closeRuntimes()
+        if (!Files.isDirectory(extensionDirectory)) {
+            mutableState.value = emptyList()
+            return
+        }
+        val trust = readTrust()
+        val loaded = mutableListOf<LoadedExtension>()
+        Files.list(extensionDirectory).use { paths ->
+            paths.filter { it.fileName.toString().endsWith(".jar", ignoreCase = true) }
+                .sorted()
+                .forEach { jarPath ->
+                    val candidate = runCatching { inspect(jarPath) }.getOrElse { error ->
+                        loaded += LoadedExtension(
+                            DesktopInstalledExtension(
+                                id = jarPath.fileName.toString(),
+                                name = jarPath.fileName.toString(),
+                                version = "unknown",
+                                signerSha256 = "",
+                                sourceCount = 0,
+                                error = error.message ?: "Invalid extension archive.",
+                            ),
+                            null,
+                            null,
+                        )
+                        return@forEach
+                    }
+                    val trusted = trust.getProperty(candidate.id)
+                    if (!candidate.signerSha256.equals(trusted, ignoreCase = true)) {
+                        loaded += LoadedExtension(
+                            DesktopInstalledExtension(
+                                id = candidate.id,
+                                name = candidate.name,
+                                version = candidate.version,
+                                signerSha256 = candidate.signerSha256,
+                                sourceCount = 0,
+                                error = "Publisher fingerprint is not trusted. Re-install and explicitly approve this signer.",
+                            ),
+                            null,
+                            null,
+                        )
+                        return@forEach
+                    }
+                    val classLoader = URLClassLoader(
+                        arrayOf(jarPath.toUri().toURL()),
+                        FutonDesktopExtension::class.java.classLoader,
+                    )
+                    val extension = runCatching {
+                        java.util.ServiceLoader.load(FutonDesktopExtension::class.java, classLoader)
+                            .toList()
+                            .singleOrNull { it.id == candidate.id }
+                            ?: throw IllegalStateException(
+                                "JAR must provide exactly one FutonDesktopExtension with ID '" + candidate.id + "'.",
+                            )
+                    }.getOrElse { error ->
+                        classLoader.close()
+                        loaded += LoadedExtension(
+                            DesktopInstalledExtension(
+                                candidate.id,
+                                candidate.name,
+                                candidate.version,
+                                candidate.signerSha256,
+                                0,
+                                error.message ?: "Extension failed to load.",
+                            ),
+                            null,
+                            null,
+                        )
+                        return@forEach
+                    }
+                    val sources = runCatching { extension.createSources() }.getOrElse { error ->
+                        classLoader.close()
+                        loaded += LoadedExtension(
+                            DesktopInstalledExtension(
+                                candidate.id,
+                                candidate.name,
+                                candidate.version,
+                                candidate.signerSha256,
+                                0,
+                                error.message ?: "Extension source initialization failed.",
+                            ),
+                            null,
+                            null,
+                        )
+                        return@forEach
+                    }
+                    val sourceIds = sources.map { it.id }
+                    if (sourceIds.any { it.isBlank() } || sourceIds.size != sourceIds.distinct().size) {
+                        classLoader.close()
+                        loaded += LoadedExtension(
+                            DesktopInstalledExtension(
+                                candidate.id,
+                                candidate.name,
+                                candidate.version,
+                                candidate.signerSha256,
+                                0,
+                                "Extension exposes invalid or duplicate source IDs.",
+                            ),
+                            null,
+                            null,
+                        )
+                        return@forEach
+                    }
+                    loaded += LoadedExtension(
+                        DesktopInstalledExtension(
+                            candidate.id,
+                            extension.name,
+                            extension.version,
+                            candidate.signerSha256,
+                            sources.size,
+                        ),
+                        classLoader,
+                        extension,
+                    )
+                }
+        }
+        runtimes = loaded
+        mutableState.value = loaded.map { it.descriptor }
+    }
+
+    override fun close() = closeRuntimes()
+
+    private fun verifyJarAndGetSigner(jar: JarFile): String {
+        val fingerprints = linkedSetOf<String>()
+        var verifiedEntries = 0
+        val entries = jar.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            if (entry.isDirectory || entry.name.startsWith("META-INF/", ignoreCase = true)) continue
+            jar.getInputStream(entry).use { it.copyTo(OutputStream.nullOutputStream()) }
+            val signers = entry.codeSigners
+                ?: throw IllegalArgumentException("Extension JAR must be signed. Unsigned entry: " + entry.name)
+            val entryFingerprints = signers.flatMap { signer ->
+                signer.signerCertPath.certificates.map { certificate -> sha256(certificate.encoded) }
+            }.toSet()
+            require(entryFingerprints.size == 1) { "Each JAR entry must have one unambiguous publisher certificate." }
+            fingerprints += entryFingerprints
+            verifiedEntries++
+        }
+        require(verifiedEntries > 0 && fingerprints.size == 1) {
+            "Extension JAR must contain signed classes and use a single publisher certificate."
+        }
+        return fingerprints.single()
+    }
+
+    private fun readTrust(): Properties = Properties().also { properties ->
+        if (Files.isRegularFile(trustFile)) Files.newInputStream(trustFile).use(properties::load)
+    }
+
+    private fun writeTrust(properties: Properties) {
+        Files.createDirectories(extensionDirectory)
+        val temporary = Files.createTempFile(extensionDirectory, ".trusted-", ".tmp")
+        try {
+            Files.newOutputStream(temporary).use {
+                properties.store(it, "Futon Desktop trusted extension publishers")
+            }
+            restrictPermissions(temporary, FILE_PERMISSIONS)
+            try {
+                Files.move(temporary, trustFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, trustFile, StandardCopyOption.REPLACE_EXISTING)
+            }
+            restrictPermissions(trustFile, FILE_PERMISSIONS)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun closeRuntime(id: String) {
+        runtimes.filter { it.descriptor.id == id }.forEach { runtime ->
+            runCatching { runtime.classLoader?.close() }
+        }
+        runtimes = runtimes.filterNot { it.descriptor.id == id }
+    }
+
+    private fun closeRuntimes() {
+        runtimes.forEach { runtime -> runCatching { runtime.classLoader?.close() } }
+        runtimes = emptyList()
+    }
+
+    private fun sha256(value: ByteArray): String = MessageDigest.getInstance("SHA-256")
+        .digest(value)
+        .joinToString("") { "%02x".format(it) }
+
+    companion object {
+        const val SUPPORTED_API_VERSION = 1
+        const val MAX_EXTENSION_BYTES = 64L * 1024L * 1024L
+        const val ATTR_ID = "Futon-Extension-Id"
+        const val ATTR_NAME = "Futon-Extension-Name"
+        const val ATTR_VERSION = "Futon-Extension-Version"
+        const val ATTR_API = "Futon-Extension-API"
+
+        fun isSafeId(id: String): Boolean = SAFE_ID.matches(id)
+
+        private val SAFE_ID = Regex("[a-z0-9][a-z0-9._-]{1,63}")
+        private val DIRECTORY_PERMISSIONS = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+            PosixFilePermission.OWNER_EXECUTE,
+        )
+        private val FILE_PERMISSIONS = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+        )
+
+        private fun defaultDataDirectory(): Path {
+            val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+            val base = if (xdg != null) Path.of(xdg) else Path.of(System.getProperty("user.home"), ".local", "share")
+            return base.resolve("futon")
+        }
+
+        private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {
+            runCatching { Files.setPosixFilePermissions(path, permissions) }
+        }
+    }
+}
