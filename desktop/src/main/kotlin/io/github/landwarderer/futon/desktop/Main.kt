@@ -315,7 +315,9 @@ private fun FutonDesktopApp() {
             delay(AUTO_SYNC_INTERVAL_MS)
             if (syncRepository.state.value.isSyncing) continue
             try {
-                syncRepository.syncNow(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
+                val pendingCategoryDeletes = libraryStore.deletedCategorySyncIds()
+                syncRepository.syncNow(libraryStore.load(), libraryStore.categories(), pendingCategoryDeletes)
+                libraryStore.clearDeletedCategorySyncIds(pendingCategoryDeletes)
                 refreshCategoriesFromSync()
                 refreshLibrary()
             } catch (error: CancellationException) {
@@ -860,7 +862,9 @@ private fun FutonDesktopApp() {
                         onSync = {
                             scope.launch {
                                 try {
-                                    syncRepository.syncNow(libraryStore.load(), libraryStore.categories(), libraryStore.deletedCategorySyncIds())
+                                    val pendingCategoryDeletes = libraryStore.deletedCategorySyncIds()
+                                    syncRepository.syncNow(libraryStore.load(), libraryStore.categories(), pendingCategoryDeletes)
+                                    libraryStore.clearDeletedCategorySyncIds(pendingCategoryDeletes)
                                     refreshCategoriesFromSync()
                                     errorMessage = null
                                     refreshLibrary()
