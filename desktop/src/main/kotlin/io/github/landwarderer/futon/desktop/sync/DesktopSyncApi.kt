@@ -88,6 +88,33 @@ data class DesktopVaultUploadResponse(
 private data class DesktopServerError(val error: String)
 
 @Serializable
+data class DesktopUserResponse(
+    @SerialName("user_id") val userId: String,
+    val email: String,
+    @SerialName("wrapped_vault_key") val wrappedVaultKey: String,
+    @SerialName("kdf_salt") val kdfSalt: String,
+    @SerialName("kdf_memory_kb") val kdfMemoryKb: Int,
+    @SerialName("kdf_iterations") val kdfIterations: Int,
+    @SerialName("kdf_parallelism") val kdfParallelism: Int,
+    @SerialName("created_at") val createdAt: Long,
+    @SerialName("updated_at") val updatedAt: Long,
+)
+
+@Serializable
+data class DesktopRotatePasswordRequest(
+    @SerialName("old_client_auth_key") val oldClientAuthKey: String,
+    @SerialName("new_client_auth_key") val newClientAuthKey: String,
+    @SerialName("new_kdf_salt") val newKdfSalt: String,
+    @SerialName("new_kdf_memory_kb") val newKdfMemoryKb: Int,
+    @SerialName("new_kdf_iterations") val newKdfIterations: Int,
+    @SerialName("new_kdf_parallelism") val newKdfParallelism: Int,
+    @SerialName("new_wrapped_vault_key") val newWrappedVaultKey: String,
+)
+
+@Serializable
+data class DesktopRotatePasswordResponse(val status: String)
+
+@Serializable
 data class DesktopVaultItem(
     val id: String,
     @SerialName("user_id") val userId: String? = null,
@@ -178,6 +205,28 @@ class DesktopSyncApi {
                 .build()
             executeJson(request, MAX_JSON_RESPONSE_BYTES)
         }
+
+    suspend fun me(baseUrl: String, token: String): DesktopUserResponse = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, "api/auth/me"))
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        executeJson(request, MAX_JSON_RESPONSE_BYTES)
+    }
+
+    suspend fun rotatePassword(
+        baseUrl: String,
+        token: String,
+        payload: DesktopRotatePasswordRequest,
+    ): DesktopRotatePasswordResponse = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url(baseUrl, "api/auth/rotate-password"))
+            .header("Authorization", "Bearer $token")
+            .post(jsonBody(payload))
+            .build()
+        executeJson(request, MAX_JSON_RESPONSE_BYTES)
+    }
 
     suspend fun getItems(
         baseUrl: String,
