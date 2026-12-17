@@ -311,9 +311,13 @@ class DesktopSyncRepository(
                 put("sync_id", syncId)
             }
         }
-        val category = categories.first().jsonObject
+        var category = categories.first().jsonObject
         val categoryId = category.longValue("category_id")?.toInt() ?: 1
         val categorySyncId = category.stringValue("sync_id") ?: UUID.randomUUID().toString()
+        if (category.stringValue("sync_id").isNullOrBlank()) {
+            category = JsonObject(category.toMutableMap() + ("sync_id" to JsonPrimitive(categorySyncId)))
+            categories[0] = category
+        }
         val favourites = current["favourites"]?.asArray().orEmpty().toMutableList()
         val alreadySaved = favourites.any { item ->
             val favourite = item as? JsonObject ?: return@any false
@@ -545,7 +549,25 @@ class DesktopSyncRepository(
         put("state", manga.state?.name?.let(::JsonPrimitive) ?: JsonNull)
         put("author", manga.authors.joinToString(", ").takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
         put("source", manga.source.name)
-        put("tags", JsonArray(emptyList()))
+        put("tags", JsonArray(manga.tags.map { tag ->
+            buildJsonObject {
+                put("id", stableTagId(tag.source.name, tag.key))
+                put("title", tag.title)
+                put("key", tag.key)
+                put("source", tag.source.name)
+                put("pinned", false)
+            }
+        }))
+    }
+
+    private fun stableTagId(source: String, key: String): Long {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$source:$key".toByteArray(Charsets.UTF_8))
+        var value = 0L
+        repeat(Long.SIZE_BYTES) { index ->
+            value = (value shl 8) or (digest[index].toLong() and 0xffL)
+        }
+        return (value and Long.MAX_VALUE).coerceAtLeast(1L)
     }
 
     private fun JsonObject.withArrays(vararg arrays: Pair<String, JsonArray>): JsonObject {
