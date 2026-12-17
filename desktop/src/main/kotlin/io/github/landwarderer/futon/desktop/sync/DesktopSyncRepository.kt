@@ -386,7 +386,7 @@ class DesktopSyncRepository(
                     val remote = downloadLatestSnapshot(serverUrl, activeToken, activeUser, activeKey)
                         ?: throw IllegalStateException("The phone does not have a vault snapshot to merge.")
                     val local = snapshot ?: emptyVaultSnapshot()
-                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local, lastLocalPushTimestamp)
+                    snapshot = DesktopGranularVaultAdapter.mergeSnapshots(remote.second, local, lastSnapshotUploadTimestamp)
                     snapshotVersion = remote.first.version
                     localChangesPending = true
                     persistCache()
