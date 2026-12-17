@@ -1,0 +1,84 @@
+name: Linux desktop
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - devel
+      - main
+    paths:
+      - "desktop/**"
+      - "settings.gradle"
+      - "build.gradle"
+      - "gradle/**"
+      - ".github/workflows/linux-desktop.yml"
+  push:
+    branches:
+      - devel
+      - main
+    paths:
+      - "desktop/**"
+      - "settings.gradle"
+      - "build.gradle"
+      - "gradle/**"
+      - ".github/workflows/linux-desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Build and test Linux desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Android SDK for root project configuration
+        uses: android-actions/setup-android@v4
+
+      - name: Install Linux package tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes rpm fakeroot
+
+      - name: Run desktop tests and checks
+        run: ./gradlew --no-daemon --stacktrace :desktop:test :desktop:check
+
+      - name: Build the portable Linux application image
+        run: ./gradlew --no-daemon --stacktrace :desktop:createDistributable
+
+      - name: Build Debian and RPM packages
+        run: ./gradlew --no-daemon --stacktrace :desktop:packageDeb :desktop:packageRpm
+
+      - name: Assemble a self-contained portable archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_ROOT="desktop/build/compose/binaries/main/app"
+          test -d "$APP_ROOT"
+          mkdir -p desktop/build/outputs
+          tar -C "$APP_ROOT" -czf desktop/build/outputs/futon-linux-portable.tar.gz .
+
+      - name: Upload Linux packages and portable application
+        uses: actions/upload-artifact@v4
+        with:
+          name: futon-linux-${{ runner.arch }}
+          path: |
+            desktop/build/compose/binaries/main/deb/*.deb
+            desktop/build/compose/binaries/main/rpm/*.rpm
+            desktop/build/outputs/futon-linux-portable.tar.gz
+          if-no-files-found: error
+          retention-days: 14
