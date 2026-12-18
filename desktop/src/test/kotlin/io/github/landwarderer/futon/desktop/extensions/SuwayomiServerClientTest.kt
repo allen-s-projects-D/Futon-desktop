@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -173,6 +174,52 @@ class SuwayomiServerClientTest {
         assertEquals(2, sourceAttempts)
         assertEquals("Bearer new-access", requests.last().first.header("Authorization"))
         assertEquals("Bearer new-access", client.imageRequestHeaders["Authorization"])
+    }
+
+    @Test
+    fun refreshesJwtBeforeRequestingAnotherChapterImage() = runBlocking {
+        val expiresSoon = System.currentTimeMillis() / 1_000L + 30L
+        val payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            """{"exp":$expiresSoon}""".toByteArray(Charsets.UTF_8),
+        )
+        val nearExpiryToken = "header.$payload.signature"
+        var refreshCount = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            when {
+                body.contains("FutonSuwayomiLogin") -> mockResponse(
+                    request,
+                    200,
+                    """{"data":{"login":{"accessToken":"$nearExpiryToken","refreshToken":"refresh-token"}}}""",
+                )
+                body.contains("FutonSuwayomiRefresh") -> {
+                    refreshCount += 1
+                    mockResponse(
+                        request,
+                        200,
+                        """{"data":{"refreshToken":{"accessToken":"fresh-access-token"}}}""",
+                    )
+                }
+                body.contains("FutonSuwayomiSources") -> mockResponse(
+                    request,
+                    200,
+                    """{"data":{"sources":{"nodes":[]}}}""",
+                )
+                else -> error("Unexpected Suwayomi request: " + body.take(200))
+            }
+        }.build()
+        val client = SuwayomiServerClient(
+            baseUrl = "http://localhost:4567",
+            username = "reader",
+            password = "secret",
+            httpClient = http,
+        )
+
+        assertTrue(client.discoverSources().isEmpty())
+        assertEquals("Bearer fresh-access-token", client.imageRequestHeadersForPage()["Authorization"])
+        assertEquals("Bearer fresh-access-token", client.imageRequestHeadersForPage()["Authorization"])
+        assertEquals(1, refreshCount)
     }
 
     @Test
