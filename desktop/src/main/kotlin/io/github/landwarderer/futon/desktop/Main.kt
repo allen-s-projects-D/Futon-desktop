@@ -10,7 +10,8 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+
+import androidx.compose.foundation.layout.BoxWithConstraintsimport androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -77,11 +79,16 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -2959,6 +2966,88 @@ private enum class NovelReadingTheme(val label: String) {
     CUSTOM("Custom"),
 }
 
+private fun paginateNovelParagraphs(
+    paragraphs: List<String>,
+    textMeasurer: TextMeasurer,
+    textStyle: TextStyle,
+    maxWidthPx: Int,
+    maxHeightPx: Int,
+    paragraphGapPx: Float,
+): List<List<String>> {
+    if (paragraphs.isEmpty()) return listOf(listOf(""))
+    if (maxWidthPx <= 0 || maxHeightPx <= 0) return listOf(paragraphs)
+
+    val pages = mutableListOf<List<String>>()
+    val currentPage = mutableListOf<String>()
+    var currentHeight = 0f
+
+    fun finishPage() {
+        if (currentPage.isNotEmpty()) {
+            pages += currentPage.toList()
+            currentPage.clear()
+            currentHeight = 0f
+        }
+    }
+
+    fun appendSegment(segment: String, heightPx: Float) {
+        if (segment.isBlank()) return
+        val gap = if (currentPage.isEmpty()) 0f else paragraphGapPx
+        if (currentPage.isNotEmpty() && currentHeight + gap + heightPx > maxHeightPx) {
+            finishPage()
+        }
+        val actualGap = if (currentPage.isEmpty()) 0f else paragraphGapPx
+        currentPage += segment
+        currentHeight += actualGap + heightPx
+    }
+
+    paragraphs.forEach { paragraph ->
+        val layout = textMeasurer.measure(
+            text = AnnotatedString(paragraph),
+            style = textStyle,
+            constraints = Constraints(maxWidth = maxWidthPx),
+        )
+        val paragraphHeight = layout.size.height.toFloat()
+        if (paragraphHeight <= maxHeightPx) {
+            appendSegment(paragraph, paragraphHeight)
+            return@forEach
+        }
+
+        // Long paragraphs are split only at measured line boundaries, never in the middle of a word.
+        finishPage()
+        var firstLine = 0
+        while (firstLine < layout.lineCount) {
+            val availableHeight = (maxHeightPx - currentHeight -
+                if (currentPage.isEmpty()) 0f else paragraphGapPx).coerceAtLeast(0f)
+            var nextLine = firstLine
+            var segmentHeight = 0f
+
+            while (nextLine < layout.lineCount) {
+                val lineHeight = layout.getLineBottom(nextLine) - layout.getLineTop(nextLine)
+                if (segmentHeight + lineHeight > availableHeight && nextLine > firstLine) break
+                if (segmentHeight + lineHeight > availableHeight && currentPage.isNotEmpty()) break
+                segmentHeight += lineHeight
+                nextLine++
+                if (segmentHeight >= availableHeight) break
+            }
+
+            if (nextLine == firstLine) {
+                finishPage()
+                continue
+            }
+
+            val start = layout.getLineStart(firstLine)
+            val end = layout.getLineEnd(nextLine - 1)
+            val segment = paragraph.substring(start, end).trim()
+            appendSegment(segment, segmentHeight)
+            firstLine = nextLine
+            if (firstLine < layout.lineCount) finishPage()
+        }
+    }
+
+    finishPage()
+    return pages.ifEmpty { listOf(listOf("")) }
+}
+
 @Composable
 private fun NovelReaderScreen(
     novelTitle: String,
@@ -3007,11 +3096,6 @@ private fun NovelReaderScreen(
             .filter(String::isNotEmpty)
             .ifEmpty { listOf(content) }
     }
-    val pages = remember(paragraphs) { paragraphs.chunked(18).ifEmpty { listOf(listOf("")) } }
-    val totalPages = pages.size
-    val safePage = currentPage.coerceIn(0, totalPages - 1)
-    val visibleParagraphs = if (settings.readingMode == "PAGED") pages[safePage] else paragraphs
-
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -3127,45 +3211,104 @@ private fun NovelReaderScreen(
         }
         if (speechError != null) Text(speechError.orEmpty(), color = Color(0xFFFFB4A9), fontSize = 11.sp)
         if (!speechAvailable) Text("Install espeak-ng or espeak to enable text-to-speech.", color = Muted, fontSize = 11.sp)
-        Box(
-            Modifier.fillMaxWidth().weight(1f)
-                .background(readerBackground, RoundedCornerShape(10.dp))
-                .padding(settings.pageMarginDp.dp),
-        ) {
-            when {
-                loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> SelectionContainer {
-                    LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
-                        items(visibleParagraphs) { paragraph ->
-                            Text(
-                                paragraph,
-                                modifier = Modifier.fillMaxWidth(),
-                                fontSize = settings.fontSizeSp.sp,
-                                lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
-                                color = readerForeground,
-                                fontFamily = fontFamily,
-                                textAlign = textAlignment,
-                            )
-                            Spacer(Modifier.height((settings.fontSizeSp * settings.paragraphMarginEm).dp))
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val density = LocalDensity.current
+            val pageMargin = settings.pageMarginDp.dp
+            val textWidthPx = with(density) {
+                (minOf(maxWidth, 900.dp) - pageMargin * 2).coerceAtLeast(1.dp).roundToPx()
+            }
+            // Reserve the bottom navigation row and inter-item spacing before measuring a page.
+            val textHeightPx = with(density) {
+                (maxHeight - 52.dp - pageMargin * 2).coerceAtLeast(1.dp).roundToPx()
+            }
+            val paragraphGap = (settings.fontSizeSp * settings.paragraphMarginEm).dp
+            val paragraphGapPx = with(density) { paragraphGap.toPx() }
+            val textStyle = TextStyle(
+                fontSize = settings.fontSizeSp.sp,
+                lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
+                color = readerForeground,
+                fontFamily = fontFamily,
+                textAlign = textAlignment,
+            )
+            val textMeasurer = rememberTextMeasurer()
+            val pages = remember(
+                paragraphs,
+                textMeasurer,
+                textStyle,
+                textWidthPx,
+                textHeightPx,
+                paragraphGapPx,
+                settings.readingMode,
+            ) {
+                if (settings.readingMode == "PAGED") {
+                    paginateNovelParagraphs(
+                        paragraphs = paragraphs,
+                        textMeasurer = textMeasurer,
+                        textStyle = textStyle,
+                        maxWidthPx = textWidthPx,
+                        maxHeightPx = textHeightPx,
+                        paragraphGapPx = paragraphGapPx,
+                    )
+                } else {
+                    listOf(paragraphs)
+                }
+            }
+            val totalPages = pages.size.coerceAtLeast(1)
+            val safePage = currentPage.coerceIn(0, totalPages - 1)
+            val visibleParagraphs = if (settings.readingMode == "PAGED") pages[safePage] else paragraphs
+
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().weight(1f)
+                        .background(readerBackground, RoundedCornerShape(10.dp))
+                        .padding(pageMargin),
+                ) {
+                    when {
+                        loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        else -> SelectionContainer {
+                            LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
+                                items(visibleParagraphs) { paragraph ->
+                                    Text(
+                                        paragraph,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        fontSize = settings.fontSizeSp.sp,
+                                        lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
+                                        color = readerForeground,
+                                        fontFamily = fontFamily,
+                                        textAlign = textAlignment,
+                                    )
+                                    Spacer(Modifier.height(paragraphGap))
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            if (settings.readingMode == "PAGED") {
-                OutlinedButton(onClick = { currentPage = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0 && !loading) {
-                    Text("Previous page")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (settings.readingMode == "PAGED") {
+                        OutlinedButton(
+                            onClick = { currentPage = (safePage - 1).coerceAtLeast(0) },
+                            enabled = safePage > 0 && !loading,
+                        ) {
+                            Text("Previous page")
+                        }
+                        Text("  Page " + (safePage + 1) + " / " + totalPages + "  ", color = Muted)
+                        Button(
+                            onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages - 1) },
+                            enabled = safePage < totalPages - 1 && !loading,
+                        ) {
+                            Text("Next page")
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    OutlinedButton(onClick = onPrevious, enabled = hasPrevious && !loading) { Text("Previous chapter") }
+                    Spacer(Modifier.width(12.dp))
+                    Button(onClick = onNext, enabled = hasNext && !loading) { Text("Next chapter") }
                 }
-                Text("  Page " + (safePage + 1) + " / " + totalPages + "  ", color = Muted)
-                Button(onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages - 1) }, enabled = safePage < totalPages - 1 && !loading) {
-                    Text("Next page")
-                }
-                Spacer(Modifier.width(12.dp))
             }
-            OutlinedButton(onClick = onPrevious, enabled = hasPrevious && !loading) { Text("Previous chapter") }
-            Spacer(Modifier.width(12.dp))
-            Button(onClick = onNext, enabled = hasNext && !loading) { Text("Next chapter") }
         }
     }
 }
