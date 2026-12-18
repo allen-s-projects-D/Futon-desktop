@@ -130,8 +130,11 @@ import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import io.github.landwarderer.futon.desktop.source.FirefoxCookieImporter
 import io.github.landwarderer.futon.desktop.source.FirefoxCookieProfile
+import io.github.landwarderer.futon.desktop.source.ChromiumCookieImporter
+import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
@@ -3532,6 +3535,11 @@ private fun SourceAuthenticationScreen(
         mutableStateOf(firefoxProfiles.firstOrNull())
     }
     var firefoxProfileMenuExpanded by remember { mutableStateOf(false) }
+    val chromiumProfiles = remember { ChromiumCookieImporter.discoverProfiles() }
+    var selectedChromiumProfile by remember(chromiumProfiles) {
+        mutableStateOf(chromiumProfiles.firstOrNull())
+    }
+    var chromiumProfileMenuExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     fun saveSourceConfig(key: String, value: String?) {
@@ -3776,7 +3784,7 @@ private fun SourceAuthenticationScreen(
                                     onClick = {
                                         runCatching {
                                             val sourceUrl = when {
-                                                selectedNovelSource != null -> HttpUrl.get(selectedNovelSource.baseUrl)
+                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
                                                 selectedSource != null -> {
                                                     val domain = parserContext.newDesktopParserInstance(selectedSource).domain
                                                     HttpUrl.Builder().scheme("https").host(domain).build()
@@ -3820,6 +3828,69 @@ private fun SourceAuthenticationScreen(
                                     fontSize = 10.sp,
                                 )
                             }
+                            Text("Google Chrome and Chromium profiles", fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    OutlinedButton(
+                                        onClick = { chromiumProfileMenuExpanded = true },
+                                        enabled = chromiumProfiles.isNotEmpty(),
+                                    ) {
+                                        Text(
+                                            selectedChromiumProfile?.let { "\${it.browser} — \${it.name}" }
+                                                ?: "No Chrome or Chromium profile found",
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = chromiumProfileMenuExpanded,
+                                        onDismissRequest = { chromiumProfileMenuExpanded = false },
+                                    ) {
+                                        chromiumProfiles.forEach { profile ->
+                                            DropdownMenuItem(
+                                                text = { Text("\${profile.browser} — \${profile.name}") },
+                                                onClick = {
+                                                    selectedChromiumProfile = profile
+                                                    chromiumProfileMenuExpanded = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            val sourceUrl = when {
+                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                selectedSource != null -> {
+                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                                }
+                                                else -> error("Choose a source first.")
+                                            }
+                                            val profile = selectedChromiumProfile
+                                                ?: error("Choose a Chrome or Chromium profile first.")
+                                            val imported = ChromiumCookieImporter.readCookies(profile, sourceUrl)
+                                            val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
+                                            persisted = result.persistedToKeyring
+                                            message = result.message
+                                        }.onFailure {
+                                            message = it.message ?: "Unable to import Chrome or Chromium cookies."
+                                        }
+                                    },
+                                    enabled = chromiumProfiles.isNotEmpty() &&
+                                        (selectedSource != null || selectedNovelSource != null),
+                                ) { Text("Import cookies") }
+                            }
+                            selectedChromiumProfile?.let { profile ->
+                                Text(profile.cookiesDatabase.toString(), color = Muted, fontSize = 10.sp)
+                            }
+                            Text(
+                                "Chromium v11 cookies require the browser's Linux keyring secret. Safari profiles are not available on Linux.",
+                                color = Muted,
+                                fontSize = 10.sp,
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
