@@ -114,7 +114,7 @@ class DesktopScrobblingManagerTest {
             trackingMetadataMetricLabels(DesktopTrackingService.MYANIMELIST).communityRating,
         )
         assertEquals(
-            "Average rating (/100)",
+            "Average rating (1–100)",
             trackingMetadataMetricLabels(DesktopTrackingService.KITSU).communityRating,
         )
         assertEquals(
