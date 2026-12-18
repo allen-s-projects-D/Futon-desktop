@@ -136,9 +136,11 @@ import io.github.landwarderer.futon.desktop.source.FirefoxCookieProfile
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieImporter
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
 import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
+import java.net.URI
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -3832,10 +3834,27 @@ private fun SourceAuthenticationScreen(
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Browser cookie import", fontWeight = FontWeight.SemiBold)
                             Text(
-                                "After completing a login or browser challenge in Firefox, import only cookies matching this source. Cookies retain their domain, path, expiry, Secure and HttpOnly rules.",
+                                "Complete a login or browser challenge in the browser, then import cookies that match this source.",
                                 color = Muted,
                                 fontSize = 11.sp,
                             )
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val sourceUrl = selectedNovelSource?.baseUrl ?: selectedSource?.let {
+                                            "https://" + parserContext.newDesktopParserInstance(it).domain
+                                        } ?: error("Choose a source first.")
+                                        require(Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                                            "This desktop session does not expose a default browser."
+                                        }
+                                        Desktop.getDesktop().browse(URI(sourceUrl))
+                                        message = "Opened $sourceUrl. Complete the site's login or challenge, then import the browser cookies."
+                                    }.onFailure {
+                                        message = it.message ?: "Unable to open the source in your browser."
+                                    }
+                                },
+                                enabled = selectedSource != null || selectedNovelSource != null,
+                            ) { Text("Open source in browser") }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
