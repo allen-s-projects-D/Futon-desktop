@@ -22,6 +22,7 @@ import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
+import io.github.landwarderer.futon.desktop.source.DesktopSourceConfigStore
 import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.requireBody
 import java.awt.Desktop
@@ -42,6 +43,7 @@ import javax.imageio.ImageIO
 class DesktopMangaLoaderContext : MangaLoaderContext() {
 
     val sourceSessions = DesktopSourceSessionManager()
+    val sourceConfigStore = DesktopSourceConfigStore()
     private val sourceDomains = ConcurrentHashMap<String, String>()
 
     override val parsers: ParsersBundle = ParsersBundleImpl
@@ -114,7 +116,7 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
         }
     }
 
-    override fun getConfig(source: MangaSource): MangaSourceConfig = DefaultDesktopSourceConfig()
+    override fun getConfig(source: MangaSource): MangaSourceConfig = sourceConfigStore.createConfig(source.name)
 
     override fun getDefaultUserAgent(): String = UserAgents.FIREFOX_DESKTOP
 
@@ -170,10 +172,6 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
             cookies.removeAll { it.expiresAt <= now }
             return cookies.filter { it.matches(url) }
         }
-    }
-
-    private class DefaultDesktopSourceConfig : MangaSourceConfig {
-        override fun <T> get(key: ConfigKey<T>): T = key.defaultValue
     }
 
     private class DesktopBitmap(
