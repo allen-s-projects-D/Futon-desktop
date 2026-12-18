@@ -7,7 +7,7 @@ import org.apache.pdfbox.rendering.ImageType
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
+import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
@@ -48,7 +48,11 @@ object DesktopMediaService {
                     val entry = archive.getEntry(entryName)
                         ?: throw IllegalStateException("Archive entry disappeared: $entryName")
                     requireSafeEntry(entry)
-                    val image = archive.getInputStream(entry).use(ImageIO::read)
+                    val bytes = archive.getInputStream(entry).use { it.readNBytes(MAX_ARCHIVE_ENTRY_BYTES.toInt() + 1) }
+                    require(bytes.size <= MAX_ARCHIVE_ENTRY_BYTES.toInt()) {
+                        "CBZ image exceeds the reader image limit: $entryName"
+                    }
+                    val image = DesktopImageDecoder.decode(bytes)
                     LocalMediaPage(image = checkNotNull(image) { "Unsupported image in CBZ: $entryName" })
                 }
             }
@@ -165,7 +169,10 @@ object DesktopMediaService {
 
     private fun isImage(path: String): Boolean {
         val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        return extension in setOf("jpg", "jpeg", "png", "gif", "bmp")
+        return extension in setOf(
+            "jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff",
+            "avif", "heic", "heif", "jxl", "tga", "psd", "ico", "pnm", "ppm",
+        )
     }
 
     private val NATURAL_ORDER = Comparator<String> { left, right ->

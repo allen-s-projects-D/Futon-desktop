@@ -26,6 +26,7 @@ import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.requireBody
 import java.awt.Desktop
 import java.awt.image.BufferedImage
+import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -130,7 +131,8 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
     }
 
     override fun redrawImageResponse(response: Response, redraw: (Bitmap) -> Bitmap): Response {
-        val source = response.requireBody().byteStream().use(ImageIO::read)
+        val sourceBytes = response.requireBody().bytes()
+        val source = DesktopImageDecoder.decode(sourceBytes)
         checkNotNull(source) { "The parser returned an image format unsupported by the desktop image pipeline" }
         val result = (redraw(DesktopBitmap(source)) as DesktopBitmap).image
         val output = ByteArrayOutputStream()

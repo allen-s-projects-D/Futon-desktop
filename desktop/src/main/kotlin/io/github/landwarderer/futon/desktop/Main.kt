@@ -126,6 +126,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import javax.imageio.ImageIO
+import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
 
 private val Onyx = Color(0xFF171716)
 private val Panel = Color(0xFF22211F)
@@ -2716,7 +2717,8 @@ private fun RemoteCover(url: String?, modifier: Modifier = Modifier) {
                     readTimeout = 20_000
                 }
                 connection.getInputStream().use { input ->
-                    ImageIO.read(input)?.toComposeImageBitmap()
+                    DesktopImageDecoder.decode(input.readNBytes(DesktopImageDecoder.MAX_ENCODED_BYTES + 1))
+                        ?.toComposeImageBitmap()
                 }
             }.getOrNull()
         }
@@ -2753,7 +2755,7 @@ private suspend fun loadRemoteImage(
     return context.httpClient.newCall(builder.build()).execute().use { response ->
         if (!response.isSuccessful) return@use null
         val bytes = response.body?.bytes() ?: return@use null
-        ImageIO.read(ByteArrayInputStream(bytes))?.toComposeImageBitmap()
+        DesktopImageDecoder.decode(bytes)?.toComposeImageBitmap()
     }
 }
 

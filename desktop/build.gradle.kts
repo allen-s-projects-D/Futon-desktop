@@ -28,6 +28,8 @@ dependencies {
 
     add("implementation", "org.apache.pdfbox:pdfbox:3.0.5")
     add("implementation", "org.jsoup:jsoup:1.21.1")
+    add("implementation", "com.twelvemonkeys.imageio:imageio-webp:3.15.3")
+    add("implementation", "com.twelvemonkeys.imageio:imageio-tiff:3.15.3")
 
     add("testImplementation", "org.jetbrains.kotlin:kotlin-test:2.2.10")
     add("testImplementation", "org.junit.jupiter:junit-jupiter:5.12.2")
