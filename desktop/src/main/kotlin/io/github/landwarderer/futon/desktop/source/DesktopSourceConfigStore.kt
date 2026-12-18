@@ -38,6 +38,12 @@ class DesktopSourceConfigStore(
         require(sourceName.isNotBlank() && sourceName.length <= 200) { "Invalid source name." }
         require(key.isNotBlank() && key.length <= 120) { "Invalid source configuration key." }
         require(value == null || value.length <= MAX_VALUE_CHARS) { "Source configuration value is too long." }
+        if (key == "domain" && value != null) {
+            require(DOMAIN_PATTERN.matches(value)) { "Enter a valid source host name, optionally followed by a port." }
+        }
+        if (key == "user_agent" && value != null) {
+            require('\\r' !in value && '\\n' !in value) { "User agents cannot contain line breaks." }
+        }
         val current = read().sources.mapValues { it.value.toMutableMap() }.toMutableMap()
         val values = current[sourceName] ?: linkedMapOf<String, String>().also { current[sourceName] = it }
         if (value == null) values.remove(key) else values[key] = value
@@ -87,6 +93,7 @@ class DesktopSourceConfigStore(
 
     companion object {
         private const val MAX_VALUE_CHARS = 8_192
+        private val DOMAIN_PATTERN = Regex("[A-Za-z0-9.-]+(?::[0-9]{1,5})?")
         private val DIRECTORY_PERMISSIONS = setOf(
             PosixFilePermission.OWNER_READ,
             PosixFilePermission.OWNER_WRITE,

@@ -128,6 +128,7 @@ import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
+import org.koitharu.kotatsu.parsers.config.ConfigKey
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
@@ -1047,6 +1048,7 @@ private fun FutonDesktopApp() {
                     )
                     Destination.Sources -> SourceAuthenticationScreen(
                         sources = sources,
+                        parserContext = parserContext,
                         sessionManager = parserContext.sourceSessions,
                         novelSources = novelService.sources,
                         onTest = { source ->
@@ -3447,6 +3449,7 @@ private const val AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L
 private fun SourceAuthenticationScreen(
     sources: List<ParserMangaSource>,
     novelSources: List<io.github.landwarderer.futon.desktop.novel.DesktopNovelSource>,
+    parserContext: DesktopMangaLoaderContext,
     sessionManager: io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager,
     onTest: (ParserMangaSource) -> Unit,
     testing: Boolean,
@@ -3459,6 +3462,20 @@ private fun SourceAuthenticationScreen(
     val selectedNovelSource = if (novelSourceTab) novelSources.firstOrNull { it.id == selectedNovelSourceId } else null
     val sessionName = selectedNovelSource?.name ?: selectedSourceName
     val savedSession = remember(sessionName) { sessionManager.load(sessionName) }
+    val parserConfigKeys = remember(selectedSourceName) {
+        selectedSource?.let { source ->
+            runCatching {
+                val parser = parserContext.newDesktopParserInstance(source)
+                val keys = arrayListOf<ConfigKey<*>>()
+                parser.onCreateConfig(keys)
+                keys
+            }.getOrDefault(emptyList())
+        }.orEmpty()
+    }
+    var sourceConfigValues by remember(sessionName) {
+        mutableStateOf(if (novelSourceTab) emptyMap() else parserContext.sourceConfigStore.snapshot(sessionName))
+    }
+    var imageServerMenuExpanded by remember(sessionName) { mutableStateOf(false) }
     var headers by remember(sessionName) {
         mutableStateOf(savedSession.headers.entries.joinToString("\n") { entry -> entry.key + ": " + entry.value })
     }
@@ -3466,6 +3483,16 @@ private fun SourceAuthenticationScreen(
     var message by remember(sessionName) { mutableStateOf<String?>(null) }
     var persisted by remember(sessionName) { mutableStateOf(sessionManager.isPersisted(sessionName)) }
     var menuExpanded by remember { mutableStateOf(false) }
+
+    fun saveSourceConfig(key: String, value: String?) {
+        runCatching {
+            parserContext.sourceConfigStore.put(sessionName, key, value)
+            sourceConfigValues = parserContext.sourceConfigStore.snapshot(sessionName)
+            message = "Source setting saved. New parser requests will use this value."
+        }.onFailure {
+            message = it.message ?: "Unable to save this source setting."
+        }
+    }
 
     Column(Modifier.fillMaxSize().widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Source authentication", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -3505,6 +3532,117 @@ private fun SourceAuthenticationScreen(
                             onClick = { selectedSourceName = source.name; menuExpanded = false },
                         )
                     }
+                }
+            }
+        }
+        if (selectedSource != null && parserConfigKeys.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Parser source settings", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "These settings are stored per source and read when new parser instances are created.",
+                        color = Muted,
+                        fontSize = 11.sp,
+                    )
+                    parserConfigKeys.forEach { key ->
+                        when (key) {
+                            is ConfigKey.Domain -> {
+                                OutlinedTextField(
+                                    value = sourceConfigValues[key.key] ?: key.defaultValue,
+                                    onValueChange = { saveSourceConfig(key.key, it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Source domain / mirror") },
+                                    singleLine = true,
+                                    supportingText = { Text("Default: " + key.defaultValue) },
+                                )
+                            }
+                            is ConfigKey.UserAgent -> {
+                                OutlinedTextField(
+                                    value = sourceConfigValues[key.key] ?: key.defaultValue,
+                                    onValueChange = { saveSourceConfig(key.key, it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("User agent") },
+                                    singleLine = true,
+                                    supportingText = { Text("Default: " + key.defaultValue) },
+                                )
+                            }
+                            is ConfigKey.ShowSuspiciousContent -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Show suspicious content")
+                                        Text("Include items flagged by the source.", color = Muted, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = sourceConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                        onCheckedChange = { saveSourceConfig(key.key, it.toString()) },
+                                    )
+                                }
+                            }
+                            is ConfigKey.SplitByTranslations -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Split by translations")
+                                        Text("Separate source listings by translation group when supported.", color = Muted, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = sourceConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                        onCheckedChange = { saveSourceConfig(key.key, it.toString()) },
+                                    )
+                                }
+                            }
+                            is ConfigKey.PreferredImageServer -> {
+                                val selectedValue = sourceConfigValues[key.key] ?: key.defaultValue.orEmpty()
+                                Box {
+                                    OutlinedButton(onClick = { imageServerMenuExpanded = true }) {
+                                        Text(key.presetValues[selectedValue] ?: "Automatic image server")
+                                    }
+                                    DropdownMenu(
+                                        expanded = imageServerMenuExpanded,
+                                        onDismissRequest = { imageServerMenuExpanded = false },
+                                    ) {
+                                        key.presetValues.forEach { (value, label) ->
+                                            DropdownMenuItem(
+                                                text = { Text(label ?: "Automatic") },
+                                                onClick = {
+                                                    saveSourceConfig(key.key, value.orEmpty())
+                                                    imageServerMenuExpanded = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            is ConfigKey.DisableUpdateChecking -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Disable background update checks")
+                                        Text("Manual browsing remains available.", color = Muted, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = sourceConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                        onCheckedChange = { saveSourceConfig(key.key, it.toString()) },
+                                    )
+                                }
+                            }
+                            is ConfigKey.InterceptCloudflare -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Enable Cloudflare interception")
+                                        Text("Uses only challenge handling implemented by the parser.", color = Muted, fontSize = 11.sp)
+                                    }
+                                    Switch(
+                                        checked = sourceConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                        onCheckedChange = { saveSourceConfig(key.key, it.toString()) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = {
+                        parserConfigKeys.forEach { key -> parserContext.sourceConfigStore.put(sessionName, key.key, null) }
+                        sourceConfigValues = parserContext.sourceConfigStore.snapshot(sessionName)
+                        message = "Parser settings restored to the source defaults."
+                    }) { Text("Reset parser settings") }
                 }
             }
         }
