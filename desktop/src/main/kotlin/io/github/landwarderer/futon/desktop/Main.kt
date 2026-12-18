@@ -4864,7 +4864,14 @@ private fun TrackingScreen(
                                     metadata.communityRating?.let { "Community rating: " + it },
                                     metadata.rank?.let { "Provider rank: " + it },
                                     metadata.popularity?.let { "Popularity rank/count: " + it },
-                                    metadata.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                                ).joinToString(" · ")
+                                if (facts.isNotBlank()) Text(facts, color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                        metadata.genres.takeIf { it.isNotEmpty() }?.let {
+                            Text("Genres: " + it.joinToString(" · "), color = Muted, fontSize = 11.sp)
+                        }
+                        metadata.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
                             SelectionContainer {
                                 Text(synopsis, maxLines = 6, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                             }
