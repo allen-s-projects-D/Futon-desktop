@@ -276,6 +276,9 @@ internal fun buildLingerEnableCommands(userName: String): List<List<String>> {
     )
 }
 
+internal fun selectExecutableLauncher(candidates: Iterable<Path>): Path? =
+    candidates.firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
+
 object DesktopBackgroundServiceInstaller {
     private const val UNIT_NAME = "futon-download-worker"
     private val userUnitDirectory: Path
@@ -352,7 +355,18 @@ object DesktopBackgroundServiceInstaller {
     }
 
     private fun detectLauncher(): String {
-        val appImage = System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let(Path::of)
+        val candidates = mutableListOf<Path>()
+        System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let { candidates += Path.of(it) }
+        System.getenv("APPDIR")?.takeIf { it.isNotBlank() }?.let {
+            candidates += Path.of(it).resolve("AppRun")
+        }
+
+        // jpackage places the launcher beside lib/runtime in both native packages
+        // (/opt/futon) and portable application images.
+        val javaHome = runCatching { Path.of(System.getProperty("java.home")) }.getOrNull()
+        javaHome?.parent?.parent?.resolve("bin")?.resolve("futon")?.let { candidates += it }
+        candidates += Path.of("/opt/futon/bin/futon")
+
         val fromPath = runCatching {
             val process = ProcessBuilder("sh", "-lc", "command -v futon").start()
             if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) null
@@ -360,13 +374,12 @@ object DesktopBackgroundServiceInstaller {
                 .takeIf { it.isNotBlank() }
                 ?.let(Path::of)
         }.getOrNull()
-        val launcher = appImage ?: fromPath
+        fromPath?.let { candidates += it }
+
+        val launcher = selectExecutableLauncher(candidates)
             ?: throw IllegalStateException(
-                "Install Futon from a Linux package or put its launcher on PATH before enabling background downloads.",
+                "Could not locate Futon's launcher. Reinstall the native package or run its bundled bin/futon launcher before enabling background downloads.",
             )
-        require(Files.isRegularFile(launcher) && Files.isExecutable(launcher)) {
-            "The Futon launcher is not executable: $launcher"
-        }
         return quoteSystemd(launcher.toAbsolutePath().normalize().toString())
     }
 

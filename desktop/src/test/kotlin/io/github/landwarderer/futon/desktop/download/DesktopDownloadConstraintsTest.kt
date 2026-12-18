@@ -1,5 +1,7 @@
 package io.github.landwarderer.futon.desktop.download
 
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,6 +64,23 @@ class DesktopDownloadConstraintsTest {
     fun backgroundServiceRejectsUnsafeLingerUserNames() {
         val error = runCatching { buildLingerEnableCommands("reader\nloginctl disable-linger") }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun backgroundServiceSelectsTheFirstAvailableLauncherCandidate() {
+        val directory = Files.createTempDirectory("futon-launcher-resolution")
+        val packaged = directory.resolve("opt/futon/bin/futon")
+        val portable = directory.resolve("portable/bin/futon")
+        Files.createDirectories(packaged.parent)
+        Files.createDirectories(portable.parent)
+        Files.writeString(packaged, "#!/bin/sh\\n")
+        Files.writeString(portable, "#!/bin/sh\\n")
+        packaged.toFile().setExecutable(true)
+        portable.toFile().setExecutable(true)
+
+        assertEquals(packaged, selectExecutableLauncher(listOf(packaged, portable)))
+        assertEquals(portable, selectExecutableLauncher(listOf(directory.resolve("missing"), portable)))
+        assertEquals(null, selectExecutableLauncher(listOf(directory.resolve("missing"))))
     }
 
 }
