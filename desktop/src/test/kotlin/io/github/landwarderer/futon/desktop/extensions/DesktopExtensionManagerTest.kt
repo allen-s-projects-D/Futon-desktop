@@ -38,4 +38,50 @@ class DesktopExtensionManagerTest {
         assertFailsWith<IllegalArgumentException> { manager.inspect(jar) }
         manager.close()
     }
+
+    @Test
+    fun mihonCatalogueAdapterMapsPopularSearchChaptersAndPages() = kotlinx.coroutines.runBlocking {
+        val extension = object : FutonMihonExtension {
+            override val id = "test.mihon"
+            override val name = "Mihon Test"
+            override val version = "1.0"
+            override fun createMihonSources(): List<FutonMihonCatalogueSource> = listOf(
+                object : FutonMihonCatalogueSource {
+                    override val id = "test.source"
+                    override val name = "Test Source"
+                    override val lang = "en"
+                    override val baseUrl = "https://example.org"
+                    override val supportsLatest = true
+
+                    override suspend fun getPopularManga(page: Int) = listOf(
+                        FutonMihonManga("1", "Popular", "https://example.org/1"),
+                    )
+                    override suspend fun getLatestUpdates(page: Int) = listOf(
+                        FutonMihonManga("2", "Latest", "https://example.org/2"),
+                    )
+                    override suspend fun getSearchManga(
+                        query: String,
+                        page: Int,
+                        filters: List<FutonDesktopFilter>,
+                    ) = listOf(FutonMihonManga("3", query, "https://example.org/3"))
+                    override suspend fun getChapterList(manga: FutonMihonManga) = listOf(
+                        FutonMihonChapter("c1", "Chapter 1", "https://example.org/1/ch1", 1f),
+                    )
+                    override suspend fun getPageList(chapter: FutonMihonChapter) = listOf(
+                        FutonMihonPage(0, imageUrl = "https://example.org/page.jpg"),
+                    )
+                },
+            )
+        }
+        val source = extension.createSources().single()
+        assertEquals("en", source.language)
+        assertEquals("https://example.org", source.baseUrl)
+        assertEquals("Popular", source.popular(1).single().title)
+        assertEquals("Latest", source.latestUpdates(1).single().title)
+        assertEquals("query", source.search("query").single().title)
+        val manga = source.search("query").single()
+        assertEquals(1f, source.chapters(manga).single().number)
+        assertEquals("https://example.org/page.jpg", source.pages(source.chapters(manga).single()).single().imageUrl)
+    }
+
 }
