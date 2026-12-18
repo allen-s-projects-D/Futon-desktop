@@ -133,15 +133,16 @@ class DesktopNovelService(
 ) {
     val sources: List<DesktopNovelSource> = DesktopNovelCatalog.sources
     private val lnoriCacheMutex = Mutex()
-    private val sourceSortOrder = mapOf("royalroad" to "popular")
     private var lnoriCache: Pair<Long, List<DesktopNovel>>? = null
+    private val wuxiaworldClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DesktopWuxiaworldClient(httpClient, sources.first { it.id == "wuxiaworld" })
+    }
 
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
         val source = source(sourceId)
-        if (source.id == "wuxiaworld") return DesktopWuxiaworldClient(httpClient, source).search(query, page)
+        if (source.id == "wuxiaworld") return wuxiaworldClient.search(query, page)
         if (source.id == "lncrawler") return searchLncrawler(source, query, page)
         if (source.id == "lunovel") return searchLuNovel(source, query, page)
-        if (source.id == "lnori") return searchLnori(source, query, page)
         if (source.id == "lnori") return searchLnori(source, query, page)
         if (source.id == "katnovels" && query.isNotBlank()) {
             val ajaxResults = searchKatNovels(source, query)
@@ -151,12 +152,7 @@ class DesktopNovelService(
             "royalroad" -> if (query.isNotBlank()) {
                 source.searchUrl(query, page)
             } else {
-                val route = when (sourceSortOrder[source.id]) {
-                    "newest" -> "new"
-                    "updated" -> "latest-updates"
-                    else -> "best-rated"
-                }
-                "${source.baseUrl}/fictions/$route?page=${page.coerceAtLeast(1)}"
+                "${source.baseUrl}/fictions/best-rated?page=${page.coerceAtLeast(1)}"
             }
             else -> if (query.isBlank()) source.catalogUrl(page) else source.searchUrl(query, page)
         }
@@ -204,7 +200,7 @@ class DesktopNovelService(
     suspend fun details(novel: DesktopNovel): DesktopNovelDetails {
         val source = source(novel.sourceId)
         val url = source.resolve(novel.url)
-        if (source.id == "wuxiaworld") return DesktopWuxiaworldClient(httpClient, source).details(novel)
+        if (source.id == "wuxiaworld") return wuxiaworldClient.details(novel)
         if (source.id == "lncrawler") return detailsLncrawler(source, novel)
         if (source.id == "lunovel") return detailsLuNovel(source, novel)
         if (source.id == "lnori") return detailsLnori(source, novel)
