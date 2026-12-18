@@ -165,6 +165,116 @@ class SuwayomiServerClientTest {
         assertEquals(request?.header("Cookie"), client.imageRequestHeaders["Cookie"])
     }
 
+    @Test
+    fun discoversSourcesAndReadsCatalogueChaptersAndPageUrls() = runBlocking {
+        val requests = mutableListOf<Pair<Request, String>>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            requests += request to body
+            val payload = when {
+                body.contains("FutonSuwayomiSources") -> """
+                    {
+                      "data": {
+                        "sources": {
+                          "nodes": [{
+                            "id": 12,
+                            "name": "Example Manga",
+                            "lang": "en",
+                            "supportsLatest": true,
+                            "homeUrl": "https://manga.example/",
+                            "baseUrl": "https://manga.example"
+                          }]
+                        }
+                      }
+                    }
+                """.trimIndent()
+                body.contains("FutonFetchSourceManga") -> """
+                    {
+                      "data": {
+                        "fetchSourceManga": {
+                          "mangas": [{
+                            "id": 101,
+                            "sourceId": 12,
+                            "url": "/manga/example",
+                            "title": "Example",
+                            "thumbnailUrl": "/api/v1/manga/101/thumbnail",
+                            "description": "Test description",
+                            "artist": "Artist",
+                            "author": "Author",
+                            "genre": ["Adventure", "Fantasy"],
+                            "status": "ONGOING"
+                          }],
+                          "hasNextPage": false
+                        }
+                      }
+                    }
+                """.trimIndent()
+                body.contains("FutonFetchChapters") -> """
+                    {
+                      "data": {
+                        "fetchMangaAndChapters": {
+                          "chapters": [{
+                            "id": 201,
+                            "url": "/read/example/1",
+                            "name": "Chapter 1",
+                            "uploadDate": 1700000000000,
+                            "chapterNumber": 1.0,
+                            "scanlator": "Test scanlator",
+                            "pageCount": 1
+                          }]
+                        }
+                      }
+                    }
+                """.trimIndent()
+                body.contains("FutonFetchChapterPages") -> """
+                    {
+                      "data": {
+                        "fetchChapterPages": {
+                          "pages": ["/api/v1/manga/101/chapter/201/page/0"],
+                          "chapter": { "pageCount": 1 }
+                        }
+                      }
+                    }
+                """.trimIndent()
+                else -> error("Unexpected Suwayomi GraphQL operation: " + body.take(200))
+            }
+            mockResponse(request, 200, payload)
+        }.build()
+        val client = SuwayomiServerClient(
+            baseUrl = "http://localhost:4567",
+            httpClient = http,
+        )
+
+        val source = client.discoverSources().single()
+        assertEquals("Example Manga", source.name)
+        assertEquals("en", source.language)
+        assertTrue(source.supportsLatestUpdates)
+
+        val manga = source.popular(1).single()
+        assertEquals("101", manga.id)
+        assertEquals("Example", manga.title)
+        assertEquals("https://manga.example/manga/example", manga.url)
+        assertEquals("https://localhost:4567/api/v1/manga/101/thumbnail", manga.coverUrl)
+        assertEquals(listOf("Adventure", "Fantasy"), manga.genres)
+
+        val chapter = source.chapters(manga).single()
+        assertEquals("201", chapter.id)
+        assertEquals("Chapter 1", chapter.title)
+        assertEquals(1.0f, chapter.number)
+        assertEquals("Test scanlator", chapter.scanlator)
+        assertEquals(1700000000000L, chapter.uploadDateMillis)
+
+        val page = source.pages(chapter).single()
+        assertEquals(0, page.index)
+        assertEquals("http://localhost:4567/api/v1/manga/101/chapter/201/page/0", page.imageUrl)
+        assertEquals("http://localhost:4567/", page.referer)
+        assertEquals(4, requests.size)
+        assertTrue(requests[1].second.contains("fetchSourceManga"))
+        assertTrue(requests[2].second.contains("fetchMangaAndChapters"))
+        assertTrue(requests[3].second.contains("fetchChapterPages"))
+    }
+
     private fun mockResponse(request: Request, status: Int, payload: String): Response =
         Response.Builder()
             .request(request)
