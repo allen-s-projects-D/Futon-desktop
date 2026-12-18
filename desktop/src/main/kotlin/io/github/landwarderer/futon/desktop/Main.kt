@@ -89,6 +89,10 @@ import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadItem
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicy
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
+import io.github.landwarderer.futon.desktop.download.DesktopBackgroundServiceInstaller
+import io.github.landwarderer.futon.desktop.download.DesktopBackgroundDownloadWorker
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.novel.DesktopNovel
@@ -201,13 +205,19 @@ private enum class Destination(val label: String) {
     Reader("Reader"),
 }
 
-fun main() = application {
-    Window(
-        onCloseRequest = ::exitApplication,
-        title = "Futon",
-        state = rememberWindowState(width = 1440.dp, height = 940.dp),
-    ) {
-        FutonDesktopApp()
+fun main(args: Array<String>) {
+    if (args.contains("--background-download-worker")) {
+        DesktopBackgroundDownloadWorker.run()
+        return
+    }
+    application {
+        Window(
+            onCloseRequest = ::exitApplication,
+            title = "Futon",
+            state = rememberWindowState(width = 1440.dp, height = 940.dp),
+        ) {
+            FutonDesktopApp()
+        }
     }
 }
 
@@ -219,14 +229,22 @@ private fun FutonDesktopApp() {
     val readerSettingsStore = remember { DesktopReaderSettingsStore() }
     val readerSettingsLoad = remember { runCatching { readerSettingsStore.load() } }
     val savedReaderSettings = readerSettingsLoad.getOrDefault(DesktopReaderSettings())
-    val novelDownloadManager = remember { DesktopNovelDownloadManager(novelService, libraryStore) }
+    val downloadPolicyStore = remember { DesktopDownloadPolicyStore() }
+    val savedDownloadPolicy = remember {
+        runCatching { downloadPolicyStore.load() }.getOrDefault(DesktopDownloadPolicy())
+    }
+    val novelDownloadManager = remember {
+        DesktopNovelDownloadManager(novelService, libraryStore, policyStore = downloadPolicyStore)
+    }
     val novelDownloadTasks by novelDownloadManager.state.collectAsState()
     val speechService = remember { io.github.landwarderer.futon.desktop.reader.DesktopSpeechService() }
     val speechAvailable = remember { speechService.availableEngine() != null }
     val syncRepository = remember { DesktopSyncRepository() }
     val scrobblingManager = remember { io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager(httpClient = parserContext.httpClient) }
     val trackingUsers by scrobblingManager.state.collectAsState()
-    val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
+    val downloadManager = remember {
+        DesktopDownloadManager(parserContext, libraryStore, policyStore = downloadPolicyStore)
+    }
     val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
     val installedExtensions by extensionManager.state.collectAsState()
     val extensionRepositoryManager = remember {
@@ -271,6 +289,10 @@ private fun FutonDesktopApp() {
         mutableStateOf(runCatching { ReaderDisplayMode.valueOf(savedReaderSettings.displayMode) }.getOrDefault(ReaderDisplayMode.PAGED))
     }
     var readerRightToLeft by remember { mutableStateOf(savedReaderSettings.rightToLeft) }
+    var downloadPolicy by remember { mutableStateOf(savedDownloadPolicy) }
+    var backgroundServiceInstalled by remember { mutableStateOf(DesktopBackgroundServiceInstaller.isInstalled()) }
+    var backgroundServiceMessage by remember { mutableStateOf<String?>(null) }
+    var smartDownloadTriggered by remember { mutableStateOf(emptySet<String>()) }
     var readerPalette by remember {
         mutableStateOf(runCatching { ReaderPalette.valueOf(savedReaderSettings.palette) }.getOrDefault(ReaderPalette.DARK))
     }
@@ -365,6 +387,14 @@ private fun FutonDesktopApp() {
                 doubleTapZoom = readerDoubleTapZoom,
             ),
         )
+    }
+
+    LaunchedEffect(downloadPolicy) {
+        runCatching { downloadPolicyStore.save(downloadPolicy.validated()) }
+            .onFailure {
+                errorMessage = it.message ?: "Unable to save download policy."
+                downloadPolicy = runCatching { downloadPolicyStore.load() }.getOrDefault(DesktopDownloadPolicy())
+            }
     }
 
     LaunchedEffect(syncState.enabled) {
