@@ -324,13 +324,24 @@ object DesktopBackgroundServiceInstaller {
             [Install]
             WantedBy=timers.target
         """.trimIndent() + "\n"
-        writeAtomic(userUnitDirectory.resolve(UNIT_NAME + ".service"), service)
-        writeAtomic(userUnitDirectory.resolve(UNIT_NAME + ".timer"), timer)
-        runSystemctl("daemon-reload")
-        runSystemctl("enable", "--now", UNIT_NAME + ".timer")
-        runSystemctl("start", "--no-block", UNIT_NAME + ".service")
+        try {
+            writeAtomic(userUnitDirectory.resolve(UNIT_NAME + ".service"), service)
+            writeAtomic(userUnitDirectory.resolve(UNIT_NAME + ".timer"), timer)
+            runSystemctl("daemon-reload")
+            runSystemctl("enable", "--now", UNIT_NAME + ".timer")
+            runSystemctl("start", "--no-block", UNIT_NAME + ".service")
+        } catch (error: Throwable) {
+            runCatching { runSystemctl("disable", "--now", UNIT_NAME + ".timer") }
+            runCatching { runSystemctl("stop", UNIT_NAME + ".service") }
+            runCatching { Files.deleteIfExists(userUnitDirectory.resolve(UNIT_NAME + ".timer")) }
+            runCatching { Files.deleteIfExists(userUnitDirectory.resolve(UNIT_NAME + ".service")) }
+            runCatching { runSystemctl("daemon-reload") }
+            throw error
+        }
         val currentUser = System.getProperty("user.name").takeIf { it.isNotBlank() }
-        val lingeringEnabled = currentUser?.let(::enableLingeringForUser) == true
+        val lingeringEnabled = currentUser?.let { user ->
+            runCatching { enableLingeringForUser(user) }.getOrDefault(false)
+        } == true
         return if (lingeringEnabled) {
             "Background downloads are scheduled every five minutes and can continue after logout and resume after reboot. " +
                 "Systemd user lingering is enabled for this account; remove the scheduler to stop Futon jobs."
@@ -398,11 +409,13 @@ object DesktopBackgroundServiceInstaller {
     private fun enableLingeringForUser(userName: String): Boolean {
         if (userName.any { it.code == 0 || it.code == 10 || it.code == 13 }) return false
         val statusCommand = listOf("loginctl", "show-user", userName, "--property=Linger", "--value")
-        if (runExternalCommand(statusCommand) == "yes") return true
+        fun isEnabled(): Boolean =
+            runCatching { runExternalCommand(statusCommand) == "yes" }.getOrDefault(false)
 
+        if (isEnabled()) return true
         for (command in buildLingerEnableCommands(userName)) {
             runCatching { runExternalCommand(command, timeoutSeconds = 45) }
-            if (runExternalCommand(statusCommand) == "yes") return true
+            if (isEnabled()) return true
         }
         return false
     }
