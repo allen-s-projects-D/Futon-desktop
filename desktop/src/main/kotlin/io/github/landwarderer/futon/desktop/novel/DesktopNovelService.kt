@@ -234,6 +234,9 @@ class DesktopNovelService(
         val sourceChapters = when (source.id) {
             "katnovels" -> loadKatNovelsChapters(source, url)
             "freewebnovel" -> loadFreeWebNovelChapters(source, url, document)
+            "novelroll" -> loadNovelRollChapters(source, url)
+            "lightnovelworld", "novelnuku" -> chapters.values.toList().asReversed()
+                .mapIndexed { index, chapter -> chapter.copy(index = index) }
             else -> chapters.values.toList()
         }
         return DesktopNovelDetails(updatedNovel, sourceChapters)
@@ -293,6 +296,17 @@ class DesktopNovelService(
             return DesktopNovelContent(html, text)
         }
         val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
+        if (source.id == "novelroll") {
+            val article = document.selectFirst("article.prose, article.chapter-section, article") ?: document.body()
+            article.select(
+                ".not-prose, script, style, iframe, button, dialog, form, .end-of-chapter, " +
+                    ".comments-widget, #top-navbar, .navbar, .alert",
+            ).remove()
+            val html = article.html().take(MAX_CHAPTER_HTML_CHARS)
+            val text = article.text().take(MAX_CHAPTER_TEXT_CHARS)
+            require(text.isNotBlank()) { "NovelRoll returned empty chapter content." }
+            return DesktopNovelContent(html, text)
+        }
         val content = document.selectFirst(source.readerSelector)
             ?: document.selectFirst("article, main, #content, .entry-content")
             ?: document.body()
@@ -463,6 +477,47 @@ class DesktopNovelService(
             parseFragment(jsonValue(response, "html"))
         }
         return chapters.values.toList().ifEmpty { parseLinks(detailDocument) }
+    }
+
+    private suspend fun loadNovelRollChapters(
+        source: DesktopNovelSource,
+        novelUrl: String,
+    ): List<DesktopNovelChapter> {
+        val tocUrl = if (novelUrl.contains("?")) "$novelUrl&toc" else "$novelUrl?toc"
+        val first = Jsoup.parse(fetchText(tocUrl, source, referer = novelUrl), tocUrl)
+        val totalPages = first.select("nav[aria-label='Chapter pages'] a[href*='page=']")
+            .mapNotNull { Regex("[?&]page=(\\d+)").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull() }
+            .maxOrNull()?.coerceIn(1, 100) ?: 1
+        val rows = LinkedHashMap<String, DesktopNovelChapter>()
+
+        fun parseRows(document: org.jsoup.nodes.Document) {
+            val chapterRows = document.select(
+                "ul#chapters_list li.list-row[data-chapter-slug], li.list-row[data-chapter-slug]",
+            ).ifEmpty {
+                document.select("ul#chapters_list li a[href*='/chapter-']").mapNotNull { it.parent() }
+            }
+            chapterRows.forEach { row ->
+                val link = row.selectFirst("a[href*='/chapter-']") ?: return@forEach
+                val title = link.selectFirst("span")?.text()?.trim().orEmpty()
+                    .ifBlank { link.attr("title").ifBlank { link.text().trim() } }
+                if (title.isBlank()) return@forEach
+                val rawUrl = link.absUrl("href").ifEmpty { link.attr("href") }
+                val chapterUrl = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@forEach
+                rows.putIfAbsent(
+                    chapterUrl,
+                    DesktopNovelChapter(chapterUrl, title, chapterUrl, rows.size),
+                )
+            }
+        }
+
+        parseRows(first)
+        for (page in 2..totalPages) {
+            val url = "$tocUrl&page=$page"
+            parseRows(Jsoup.parse(fetchText(url, source, referer = novelUrl), url))
+        }
+        return rows.values.toList().asReversed().mapIndexed { index, chapter ->
+            chapter.copy(index = index)
+        }
     }
 
     private suspend fun loadKatNovelsChapters(
