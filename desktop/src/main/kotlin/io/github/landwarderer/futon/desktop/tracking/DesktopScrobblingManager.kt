@@ -20,6 +20,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URI
+import java.text.Normalizer
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.file.AtomicMoveNotSupportedException
@@ -31,6 +32,7 @@ import java.nio.file.attribute.PosixFilePermission
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,7 +115,79 @@ data class DesktopTrackingMetadata(
     val genres: List<String> = emptyList(),
     val scoreScale: String? = null,
     val availabilityNotes: List<String> = emptyList(),
+    val supplementalMetadataSource: String? = null,
 )
+
+internal data class DesktopAniListSupplementalMetadata(
+    val synopsis: String? = null,
+    val chapters: String? = null,
+    val volumes: String? = null,
+    val communityRating: String? = null,
+    val rank: String? = null,
+    val popularity: String? = null,
+    val genres: List<String> = emptyList(),
+    val coverUrl: String? = null,
+)
+
+internal fun normalizeTrackingTitle(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT)
+        .replace("&", " and ")
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+        .replace(Regex("\\s+"), " ")
+
+internal fun parseAniListSupplementalMetadata(
+    requestedTitle: String,
+    media: JsonObject,
+): DesktopAniListSupplementalMetadata? {
+    val titles = media["title"]?.jsonObject
+        ?.values
+        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+        .orEmpty()
+    val normalizedTitle = normalizeTrackingTitle(requestedTitle)
+    if (normalizedTitle.isBlank() || titles.none { normalizeTrackingTitle(it) == normalizedTitle }) return null
+
+    val ranking = media["rankings"]?.jsonArray
+        ?.firstOrNull { it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "RATED" }
+        ?.jsonObject
+    return DesktopAniListSupplementalMetadata(
+        synopsis = media["description"]?.jsonPrimitive?.contentOrNull,
+        chapters = media["chapters"]?.jsonPrimitive?.contentOrNull,
+        volumes = media["volumes"]?.jsonPrimitive?.contentOrNull,
+        communityRating = media["averageScore"]?.jsonPrimitive?.contentOrNull
+            ?: media["meanScore"]?.jsonPrimitive?.contentOrNull,
+        rank = ranking?.get("rank")?.jsonPrimitive?.contentOrNull,
+        popularity = media["popularity"]?.jsonPrimitive?.contentOrNull,
+        genres = media["genres"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+        coverUrl = media["coverImage"]?.jsonObject?.get("large")?.jsonPrimitive?.contentOrNull,
+    )
+}
+
+internal fun mergeAniListSupplementalMetadata(
+    metadata: DesktopTrackingMetadata,
+    supplemental: DesktopAniListSupplementalMetadata,
+): DesktopTrackingMetadata {
+    val fillCommunityRating = metadata.communityRating.isNullOrBlank() && !supplemental.communityRating.isNullOrBlank()
+    val fillRank = metadata.rank.isNullOrBlank() && !supplemental.rank.isNullOrBlank()
+    val fillPopularity = metadata.popularity.isNullOrBlank() && !supplemental.popularity.isNullOrBlank()
+    val merged = metadata.copy(
+        synopsis = metadata.synopsis?.takeIf { it.isNotBlank() } ?: supplemental.synopsis,
+        chapters = metadata.chapters?.takeIf { it.isNotBlank() } ?: supplemental.chapters,
+        volumes = metadata.volumes?.takeIf { it.isNotBlank() } ?: supplemental.volumes,
+        communityRating = metadata.communityRating?.takeIf { it.isNotBlank() } ?: supplemental.communityRating,
+        communityRatingLabel = if (fillCommunityRating) "AniList average score (/100)" else metadata.communityRatingLabel,
+        rank = metadata.rank?.takeIf { it.isNotBlank() } ?: supplemental.rank,
+        rankLabel = if (fillRank) "AniList rated rank" else metadata.rankLabel,
+        popularity = metadata.popularity?.takeIf { it.isNotBlank() } ?: supplemental.popularity,
+        popularityLabel = if (fillPopularity) "AniList users with title on list" else metadata.popularityLabel,
+        genres = metadata.genres.ifEmpty { supplemental.genres },
+        coverUrl = metadata.coverUrl?.takeIf { it.isNotBlank() } ?: supplemental.coverUrl,
+        supplementalMetadataSource = "AniList (exact-title match)",
+    )
+    return merged.copy(availabilityNotes = desktopTrackingMetadataAvailabilityNotes(merged))
+}
 
 internal data class DesktopTrackingMetadataMetricLabels(
     val communityRating: String,
@@ -813,7 +887,7 @@ class DesktopScrobblingManager(
                     volumes = response["volumes"]?.jsonPrimitive?.contentOrNull,
                     volumeProgress = userRate["volumes"]?.jsonPrimitive?.contentOrNull,
                     communityRating = response["score"]?.jsonPrimitive?.contentOrNull,
-                    rank = response["rank"]?.jsonPrimitive?.contentOrNull,
+                    rank = shikimoriMetadataRank(response),
                     popularity = response["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull {
                         it.jsonObject["russian"]?.jsonPrimitive?.contentOrNull
@@ -829,9 +903,14 @@ class DesktopScrobblingManager(
             rankLabel = labels.rank,
             popularityLabel = labels.popularity,
         )
-        val normalizedMetadata = labelledMetadata.copy(
+        val withProviderLabels = labelledMetadata.copy(
             availabilityNotes = desktopTrackingMetadataAvailabilityNotes(labelledMetadata),
         )
+        val normalizedMetadata = if (service == DesktopTrackingService.ANILIST) {
+            withProviderLabels
+        } else {
+            supplementFromAniList(link.title, withProviderLabels)
+        }
         synchronized(links) {
             val index = links.indexOfFirst { it.service == service && it.sourceKey == sourceKey }
             if (index >= 0) {
@@ -1072,6 +1151,56 @@ class DesktopScrobblingManager(
 
     private fun publishState() {
         mutableState.value = DesktopTrackingService.entries.associateWith { credentials[it]?.user }
+    }
+
+    private suspend fun supplementFromAniList(
+        linkedTitle: String,
+        metadata: DesktopTrackingMetadata,
+    ): DesktopTrackingMetadata {
+        val needsSupplement = metadata.synopsis.isNullOrBlank() ||
+            metadata.chapters.isNullOrBlank() ||
+            metadata.volumes.isNullOrBlank() ||
+            metadata.communityRating.isNullOrBlank() ||
+            metadata.rank.isNullOrBlank() ||
+            metadata.popularity.isNullOrBlank() ||
+            metadata.genres.isEmpty() ||
+            metadata.coverUrl.isNullOrBlank()
+        if (!needsSupplement) return metadata
+
+        return try {
+            val payload = buildJsonObject {
+                put(
+                    "query",
+                    "query ($" + "search: String!) { Page(page: 1, perPage: 20) { media(type: MANGA, search: $" +
+                        "search) { title { userPreferred english romaji native } description chapters volumes " +
+                        "averageScore meanScore popularity rankings { rank type } genres coverImage { large } } } }",
+                )
+                put("variables", buildJsonObject { put("search", linkedTitle) })
+            }
+            val response = postJson("https://graphql.anilist.co", payload, null)
+            val candidates = response["data"]?.jsonObject
+                ?.get("Page")?.jsonObject
+                ?.get("media")?.jsonArray
+                .orEmpty()
+            val supplemental = candidates.firstNotNullOfOrNull { candidate ->
+                parseAniListSupplementalMetadata(linkedTitle, candidate.jsonObject)
+            }
+            if (supplemental == null) {
+                metadata.copy(
+                    supplementalMetadataSource = "No exact-title AniList match",
+                    availabilityNotes = metadata.availabilityNotes + "No exact-title AniList supplemental match",
+                )
+            } else {
+                mergeAniListSupplementalMetadata(metadata, supplemental)
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            metadata.copy(
+                supplementalMetadataSource = "AniList lookup unavailable",
+                availabilityNotes = metadata.availabilityNotes + "AniList supplemental lookup unavailable",
+            )
+        }
     }
 
     private fun loadLinks() {
