@@ -37,6 +37,18 @@ class DesktopDownloadConstraintsTest {
     }
 
     @Test
+    fun concurrencyLimitEnablesOnlyConfiguredWorkerSlots() {
+        assertTrue(isDownloadWorkerSlotEnabled(0, 1))
+        assertFalse(isDownloadWorkerSlotEnabled(1, 1))
+        assertTrue(isDownloadWorkerSlotEnabled(1, 2))
+        assertTrue(isDownloadWorkerSlotEnabled(3, 4))
+        assertFalse(isDownloadWorkerSlotEnabled(4, 4))
+        assertFalse(isDownloadWorkerSlotEnabled(3, 2))
+        assertTrue(isDownloadWorkerSlotEnabled(0, 0))
+        assertTrue(isDownloadWorkerSlotEnabled(0, 99))
+    }
+
+    @Test
     fun policyRejectsUnsafeValues() {
         val error = runCatching {
             DesktopDownloadPolicy(maxConcurrentPerQueue = 20).validated()

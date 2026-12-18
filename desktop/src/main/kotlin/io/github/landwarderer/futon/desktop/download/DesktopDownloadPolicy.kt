@@ -18,6 +18,11 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
+internal const val MAX_DOWNLOAD_WORKER_SLOTS = 4
+
+internal fun isDownloadWorkerSlotEnabled(workerIndex: Int, configuredLimit: Int): Boolean =
+    workerIndex in 0 until configuredLimit.coerceIn(1, MAX_DOWNLOAD_WORKER_SLOTS)
+
 @Serializable
 data class DesktopDownloadPolicy(
     val maxConcurrentPerQueue: Int = 2,

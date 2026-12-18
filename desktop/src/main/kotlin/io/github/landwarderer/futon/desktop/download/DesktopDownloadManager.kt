@@ -244,22 +244,33 @@ class DesktopDownloadManager(
     }
 
     private suspend fun runQueue() = coroutineScope {
-        val workerCount = policyStore.load().maxConcurrentPerQueue.coerceIn(1, 4)
-        repeat(workerCount) {
-            launch { runQueueWorker() }
+        repeat(MAX_DOWNLOAD_WORKER_SLOTS) { workerIndex ->
+            launch { runQueueWorker(workerIndex) }
         }
     }
 
-    private suspend fun runQueueWorker() {
+    private suspend fun runQueueWorker(workerIndex: Int) {
         while (true) {
             currentCoroutineContext().ensureActive()
-            val pending = mutableState.value.filter { it.status == DesktopDownloadStatus.QUEUED }
-            if (pending.isEmpty()) return
+            val snapshot = mutableState.value
+            val pending = snapshot.filter { it.status == DesktopDownloadStatus.QUEUED }
+            val hasActiveDownload = snapshot.any { it.status == DesktopDownloadStatus.DOWNLOADING }
+            if (pending.isEmpty() && !hasActiveDownload) return
 
             val policy = policyStore.load()
+            if (!isDownloadWorkerSlotEnabled(workerIndex, policy.maxConcurrentPerQueue)) {
+                delay(1_000)
+                continue
+            }
+
             val constraint = DesktopDownloadConstraints.evaluate(policy)
             if (!constraint.allowed) {
                 delay(30_000)
+                continue
+            }
+
+            if (pending.isEmpty()) {
+                delay(500)
                 continue
             }
 
