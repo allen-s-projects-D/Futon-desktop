@@ -41,9 +41,9 @@ fi
 printf "%s\\n" "$VERSION"
 
 if command -v ffmpeg >/dev/null 2>&1; then
-    echo "Optional FFmpeg codec fallback: available."
+    echo "Optional FFmpeg fallback for unsupported formats (including HEIC/HEIF and JPEG XL): available."
 else
-    echo "Optional FFmpeg codec fallback: unavailable (AVIF uses bundled ImageIO)."
+    echo "Optional FFmpeg fallback: unavailable; formats without a bundled ImageIO reader (including HEIC/HEIF and JPEG XL) will not decode. AVIF uses bundled ImageIO."
 fi
 
 FBINK="${FUTON_FBINK:-fbink}"

@@ -1,13 +1,33 @@
-## Futon contribution guidelines
+# Contributing to Futon Desktop
 
-+ If you want to **fix bugs** or **implement new features** that **already have an [issue card](https://github.com/AppFuton/Futon/issues):** please assign this issue to you and/or comment about it.
-+ If you want to **implement a new feature:** open an issue or discussion regarding it to ensure it will be accepted.
-+ **Community chat**: Join our Discord for support and discussion — https://discord.gg/9sqBHXhwzz
-+ In case you want to **add a new manga source,** refer to the [parsers repository](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo).
+Futon Desktop is an independent PC application. Contributions should target the Kotlin/JVM + Compose Desktop application in this repository, not the Android app.
 
-**Refactoring** or some **dev-faces improvements** might also be accepted. However, please stick to the following principles:
+## Before opening a pull request
 
-+ **Performance matters.** In the case of choosing between source code beauty and performance, performance should be a priority. 
-+ Please, **do not modify readme and other information files** (except for typos)(and if you are better at explaining it then that's also accepted)
-+ **Avoid adding new dependencies** unless required. APK size is important.
-+ **please explain your changes** at least try to cause it just helps us work a lot faster than spending time figuring out what you did🥲.
+- Describe the user-visible behavior and the reason for the change.
+- Keep the desktop app independent of Android SDK, AndroidX, and mobile app modules.
+- Avoid new dependencies unless they solve a concrete desktop requirement; explain licensing, platform support, native runtime needs, and packaged size.
+- Add JVM tests for changed behavior and shell tests for changed verification scripts.
+- Run `./gradlew test check` and the relevant packaging or shell checks.
+- Explain any platform limitations, optional host tools, or physical hardware requirements in the pull request.
+
+## Implementation expectations
+
+- Keep I/O and blocking work off the Compose UI thread.
+- Preserve coroutine cancellation.
+- Validate URLs, extension manifests, archives, image dimensions, and external process execution.
+- Keep secrets and cookies out of logs; restrict local credential file permissions.
+- Do not invent tracking metadata. Do not bypass CAPTCHA or other source access controls.
+- E-Ink hardware refresh must be described as unverified until tested on the target reader.
+- Mihon/Tachiyomi APK/DEX support must remain isolated in a separately installed Suwayomi-Server with its own Java 21+ runtime.
+
+## Development
+
+Use JDK 21 and the repository wrapper:
+
+```bash
+./gradlew test check
+./gradlew run
+```
+
+See [README.md](README.md) for building and packaging the desktop application.

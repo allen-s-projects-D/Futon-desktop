@@ -7,9 +7,9 @@ on:
       - devel
       - main
     paths:
-      - "desktop/**"
-      - "settings.gradle"
-      - "build.gradle"
+      - "**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
       - "gradle/**"
       - ".github/workflows/linux-desktop.yml"
   push:
@@ -17,9 +17,9 @@ on:
       - devel
       - main
     paths:
-      - "desktop/**"
-      - "settings.gradle"
-      - "build.gradle"
+      - "**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
       - "gradle/**"
       - ".github/workflows/linux-desktop.yml"
 
@@ -47,11 +47,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: gradle
 
       - name: Install Linux package tools
@@ -61,45 +61,48 @@ jobs:
 
       - name: Validate physical-host verification scripts
         run: |
-          bash -n desktop/scripts/verify-linux-install.sh
+          bash -n scripts/verify-linux-install.sh
           bash -n scripts/linux-device-smoke.sh
+          bash -n scripts/check-suwayomi-runtime.sh
           bash -n scripts/tests/linux-device-smoke-test.sh
+          bash -n scripts/tests/verify-suwayomi-runtime-test.sh
           bash scripts/tests/linux-device-smoke-test.sh
+          bash scripts/tests/verify-suwayomi-runtime-test.sh
 
       - name: Inspect desktop test runtime dependencies
-        working-directory: desktop
-        run: ../gradlew --no-daemon --console=plain dependencies --configuration testRuntimeClasspath
+        working-directory: .
+        run: ./gradlew --no-daemon --console=plain dependencies --configuration testRuntimeClasspath
 
       - name: Run desktop tests and checks
-        working-directory: desktop
-        run: ../gradlew --no-daemon --console=plain --stacktrace test check
+        working-directory: .
+        run: ./gradlew --no-daemon --console=plain --stacktrace test check
 
       - name: Upload desktop test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: desktop-test-reports-${{ matrix.arch }}
-          path: desktop/build/reports/tests/test
+          path: build/reports/tests/test
           if-no-files-found: ignore
           retention-days: 7
 
       - name: Build the portable Linux application image
-        working-directory: desktop
-        run: ../gradlew --no-daemon --stacktrace createDistributable
+        working-directory: .
+        run: ./gradlew --no-daemon --stacktrace createDistributable
 
       - name: Build Debian and RPM packages
-        working-directory: desktop
-        run: ../gradlew --no-daemon --stacktrace packageDeb packageRpm
+        working-directory: .
+        run: ./gradlew --no-daemon --stacktrace packageDeb packageRpm
 
       - name: Assemble a self-contained portable archive
         shell: bash
         run: |
           set -euo pipefail
-          APP_ROOT="desktop/build/compose/binaries/main/app/futon"
+          APP_ROOT="build/compose/binaries/main/app/futon"
           test -x "$APP_ROOT/bin/futon"
           test -d "$APP_ROOT/lib/runtime"
-          mkdir -p desktop/build/outputs
-          tar -C "$APP_ROOT" -czf desktop/build/outputs/futon-linux-portable.tar.gz .
+          mkdir -p build/outputs
+          tar -C "$APP_ROOT" -czf build/outputs/futon-linux-portable.tar.gz .
 
       - name: Install Flatpak build runtime
         shell: bash
@@ -115,32 +118,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p desktop/build/outputs
+          mkdir -p build/outputs
           flatpak-builder \
             --user \
             --force-clean \
             --disable-rofiles-fuse \
             --default-branch=stable \
-            --repo=desktop/build/flatpak/repo \
-            desktop/build/flatpak/build \
-            desktop/flatpak/io.github.landwarderer.futon.yml
+            --repo=build/flatpak/repo \
+            build/flatpak/build \
+            flatpak/io.github.landwarderer.futon.yml
           flatpak build-bundle \
             --arch=${{ matrix.arch }} \
-            desktop/build/flatpak/repo \
-            desktop/build/outputs/futon-linux-${{ matrix.arch }}.flatpak \
+            build/flatpak/repo \
+            build/outputs/futon-linux-${{ matrix.arch }}.flatpak \
             io.github.landwarderer.futon \
             stable
-          test -s desktop/build/outputs/futon-linux-${{ matrix.arch }}.flatpak
+          test -s build/outputs/futon-linux-${{ matrix.arch }}.flatpak
 
       - name: Build a portable AppImage
         shell: bash
         run: |
           set -euo pipefail
-          APP_ROOT="desktop/build/compose/binaries/main/app/futon"
-          APP_DIR="desktop/build/appimage/Futon.AppDir"
-          TOOL="desktop/build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
-          OUTPUT="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
-          mkdir -p "$APP_DIR/usr/lib/futon" "$APP_DIR/usr/bin" desktop/build/outputs
+          APP_ROOT="build/compose/binaries/main/app/futon"
+          APP_DIR="build/appimage/Futon.AppDir"
+          TOOL="build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
+          OUTPUT="build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
+          mkdir -p "$APP_DIR/usr/lib/futon" "$APP_DIR/usr/bin" build/outputs
           cp -a "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
           LAUNCHER_SOURCE="$APP_ROOT/bin/futon"
           if [[ -L "$LAUNCHER_SOURCE" ]]; then
@@ -212,7 +215,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t DEB_FILES < <(find desktop/build/compose/binaries/main -type f -name "*.deb" -print | sort)
+          mapfile -t DEB_FILES < <(find build/compose/binaries/main -type f -name "*.deb" -print | sort)
           printf 'Generated Debian packages:\\n'
           printf '  %s\\n' "${DEB_FILES[@]}"
           test "${#DEB_FILES[@]}" -gt 0
@@ -224,7 +227,7 @@ jobs:
           FUTON_BIN="/opt/futon/bin/futon"
           test -x "$FUTON_BIN"
           "$FUTON_BIN" --version | grep -F "Futon Desktop 10.0.0"
-          FUTON_BIN="$FUTON_BIN" bash desktop/scripts/verify-linux-install.sh
+          FUTON_BIN="$FUTON_BIN" bash scripts/verify-linux-install.sh
           set +e
           timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env \
             LIBGL_ALWAYS_SOFTWARE=1 \
@@ -238,16 +241,16 @@ jobs:
           fi
           sudo apt-get remove --yes futon
 
-          APPIMAGE="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
+          APPIMAGE="build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
           chmod +x "$APPIMAGE"
           APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --version | grep -F "Futon Desktop 10.0.0"
 
-          FLATPAK="desktop/build/outputs/futon-linux-${{ matrix.arch }}.flatpak"
+          FLATPAK="build/outputs/futon-linux-${{ matrix.arch }}.flatpak"
           flatpak install --user --noninteractive --assumeyes "$FLATPAK"
           flatpak run --user --command=futon io.github.landwarderer.futon --version | grep -F "Futon Desktop 10.0.0"
           flatpak uninstall --user --assumeyes io.github.landwarderer.futon
 
-          PORTABLE="desktop/build/outputs/futon-linux-portable.tar.gz"
+          PORTABLE="build/outputs/futon-linux-portable.tar.gz"
           DESTINATION="$RUNNER_TEMP/futon-portable"
           mkdir -p "$DESTINATION"
           tar -xzf "$PORTABLE" -C "$DESTINATION"
@@ -260,11 +263,11 @@ jobs:
         with:
           name: futon-linux-${{ matrix.arch }}
           path: |
-            desktop/build/compose/binaries/main/deb/*.deb
-            desktop/build/compose/binaries/main/rpm/*.rpm
-            desktop/build/outputs/futon-linux-portable.tar.gz
-            desktop/build/outputs/futon-linux-*.flatpak
-            desktop/build/outputs/futon-linux-*.AppImage
+            build/compose/binaries/main/deb/*.deb
+            build/compose/binaries/main/rpm/*.rpm
+            build/outputs/futon-linux-portable.tar.gz
+            build/outputs/futon-linux-*.flatpak
+            build/outputs/futon-linux-*.AppImage
           if-no-files-found: error
           retention-days: 14
 
