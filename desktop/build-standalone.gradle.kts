@@ -53,6 +53,11 @@ compose.desktop {
             description = "Futon manga and light novel reader"
             vendor = "Futon"
             includeAllModules = true
+            // Include the custom Freedesktop launcher template and bundled Linux assets.
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+            linux {
+                menuGroup = "Office"
+            }
         }
     }
 }

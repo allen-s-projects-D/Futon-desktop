@@ -54,12 +54,6 @@ compose.desktop {
             description = "Futon manga and light novel reader"
             vendor = "Futon"
             includeAllModules = true
-            linux {
-                // Use registered Freedesktop categories instead of jpackage's
-                // "Unknown" default in the generated .desktop entry.
-                appCategory = "Office"
-                menuGroup = "Office"
-            }
         }
     }
 }
