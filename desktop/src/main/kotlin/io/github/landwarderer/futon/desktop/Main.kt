@@ -136,6 +136,7 @@ import io.github.landwarderer.futon.desktop.source.FirefoxCookieProfile
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieImporter
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
 import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
+import io.github.landwarderer.futon.desktop.source.SafariCookieImporter
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
@@ -3929,7 +3930,7 @@ private fun SourceAuthenticationScreen(
                                     fontSize = 10.sp,
                                 )
                             }
-                            Text("Google Chrome and Chromium profiles", fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                            Text("Chrome, Chromium, Brave, Edge, Vivaldi and Opera profiles", fontWeight = FontWeight.Medium, fontSize = 12.sp)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3941,7 +3942,7 @@ private fun SourceAuthenticationScreen(
                                     ) {
                                         Text(
                                             selectedChromiumProfile?.let { "${it.browser} — ${it.name}" }
-                                                ?: "No Chrome or Chromium profile found",
+                                                ?: "No Chromium-based browser profile found",
                                         )
                                     }
                                     DropdownMenu(
@@ -3971,13 +3972,13 @@ private fun SourceAuthenticationScreen(
                                                 else -> error("Choose a source first.")
                                             }
                                             val profile = selectedChromiumProfile
-                                                ?: error("Choose a Chrome or Chromium profile first.")
+                                                ?: error("Choose a Chromium-based browser profile first.")
                                             val imported = ChromiumCookieImporter.readCookies(profile, sourceUrl)
                                             val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
                                             persisted = result.persistedToKeyring
                                             message = result.message
                                         }.onFailure {
-                                            message = it.message ?: "Unable to import Chrome or Chromium cookies."
+                                            message = it.message ?: "Unable to import Chromium-based browser cookies."
                                         }
                                     },
                                     enabled = chromiumProfiles.isNotEmpty() &&
@@ -3986,6 +3987,51 @@ private fun SourceAuthenticationScreen(
                             }
                             selectedChromiumProfile?.let { profile ->
                                 Text(profile.cookiesDatabase.toString(), color = Muted, fontSize = 10.sp)
+                            }
+                            Text("Safari browser cookies", fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "Import Safari's native Cookies.binarycookies file on macOS. Close Safari before importing.",
+                                    color = Muted,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val sourceUrl = when {
+                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                selectedSource != null -> {
+                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                                }
+                                                else -> error("Choose a source first.")
+                                            }
+                                            val database = SafariCookieImporter.discoverCookieFile() ?: run {
+                                                val dialog = FileDialog(
+                                                    null as java.awt.Frame?,
+                                                    "Select Safari Cookies.binarycookies",
+                                                    FileDialog.LOAD,
+                                                )
+                                                dialog.file = "Cookies.binarycookies"
+                                                dialog.isVisible = true
+                                                val file = dialog.file ?: error("No Safari cookie database was selected.")
+                                                val directory = dialog.directory ?: error("The Safari cookie path is invalid.")
+                                                Path.of(directory, file)
+                                            }
+                                            val imported = SafariCookieImporter.readCookies(database, sourceUrl)
+                                            val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
+                                            persisted = result.persistedToKeyring
+                                            message = result.message
+                                        }.onFailure {
+                                            message = it.message ?: "Unable to import Safari cookies."
+                                        }
+                                    },
+                                    enabled = selectedSource != null || selectedNovelSource != null,
+                                ) { Text("Import Safari cookies") }
                             }
                             Text("Portable cookies.txt export", fontWeight = FontWeight.Medium, fontSize = 12.sp)
                             Row(
@@ -4033,13 +4079,32 @@ private fun SourceAuthenticationScreen(
                                 ) { Text("Import cookies.txt") }
                             }
                             Text(
-                                "Automatic challenge solving is not performed. Complete the challenge in your browser, then export and import the matching cookies.",
+                                "Automatic CAPTCHA or anti-bot challenge solving is not performed. Open the source in your browser, complete the challenge yourself, then import the matching cookies.",
                                 color = Muted,
                                 fontSize = 10.sp,
                             )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val target = when {
+                                        selectedNovelSource != null -> selectedNovelSource.baseUrl
+                                        selectedSource != null -> {
+                                            val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                            "https://$domain"
+                                        }
+                                        else -> error("Choose a source first.")
+                                    }
+                                    Desktop.getDesktop().browse(URI(target))
+                                    message = "Opened the source in your browser. Complete any challenge there, then import its cookies."
+                                }.onFailure {
+                                    message = it.message ?: "Unable to open the source in your browser."
+                                }
+                            },
+                            enabled = selectedSource != null || selectedNovelSource != null,
+                        ) { Text("Open source in browser") }
                         if (selectedSource != null) {
                             Button(onClick = { onTest(selectedSource) }, enabled = !testing) {
                                 if (testing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)

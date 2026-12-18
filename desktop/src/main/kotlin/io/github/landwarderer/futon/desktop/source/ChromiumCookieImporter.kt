@@ -37,6 +37,12 @@ object ChromiumCookieImporter {
             Root("Chromium", home.resolve(".config/chromium"), "chromium"),
             Root("Chromium (Snap)", home.resolve("snap/chromium/common/chromium"), "chromium"),
             Root("Chromium (Flatpak)", home.resolve(".var/app/org.chromium.Chromium/config/chromium"), "chromium"),
+            Root("Brave", home.resolve(".config/BraveSoftware/Brave-Browser"), "chrome"),
+            Root("Brave (Beta)", home.resolve(".config/BraveSoftware/Brave-Browser-Beta"), "chrome"),
+            Root("Microsoft Edge", home.resolve(".config/microsoft-edge"), "chrome"),
+            Root("Microsoft Edge (Beta)", home.resolve(".config/microsoft-edge-beta"), "chrome"),
+            Root("Vivaldi", home.resolve(".config/vivaldi"), "chrome"),
+            Root("Opera", home.resolve(".config/opera"), "chrome"),
         )
         return roots.flatMap { root ->
             if (!Files.isDirectory(root.path)) return@flatMap emptyList()
