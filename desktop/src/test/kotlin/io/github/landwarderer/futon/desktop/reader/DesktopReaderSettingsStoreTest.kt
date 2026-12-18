@@ -24,6 +24,8 @@ class DesktopReaderSettingsStoreTest {
                 einkToneLevels = 16,
                 einkFlashEnabled = true,
                 einkFlashColor = "BLACK",
+                einkHardwareRefresh = true,
+                einkWaveform = "GC16",
                 cropPercent = 12,
                 tapLeftAction = "NEXT",
                 tapCenterAction = "TOGGLE_CONTROLS",
@@ -43,6 +45,8 @@ class DesktopReaderSettingsStoreTest {
         assertEquals(16, restored.einkToneLevels)
         assertTrue(restored.einkFlashEnabled)
         assertEquals("BLACK", restored.einkFlashColor)
+        assertTrue(restored.einkHardwareRefresh)
+        assertEquals("GC16", restored.einkWaveform)
         assertEquals(12, restored.cropPercent)
         assertEquals("NEXT", restored.tapLeftAction)
         assertEquals("TOGGLE_CONTROLS", restored.tapCenterAction)
@@ -66,6 +70,9 @@ class DesktopReaderSettingsStoreTest {
         }
         assertFailsWith<IllegalArgumentException> {
             store.save(DesktopReaderSettings(einkToneLevels = 8))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            store.save(DesktopReaderSettings(einkWaveform = "UNSUPPORTED"))
         }
         assertFailsWith<IllegalArgumentException> {
             store.save(DesktopReaderSettings(tapLeftAction = "EXECUTE_COMMAND"))
