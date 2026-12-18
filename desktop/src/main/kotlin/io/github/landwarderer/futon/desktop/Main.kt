@@ -107,6 +107,7 @@ import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadS
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
+import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
 import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository

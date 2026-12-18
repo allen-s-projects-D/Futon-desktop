@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
+import kotlin.math.roundToInt
 
 class DesktopEInkRendererTest {
     @Test
