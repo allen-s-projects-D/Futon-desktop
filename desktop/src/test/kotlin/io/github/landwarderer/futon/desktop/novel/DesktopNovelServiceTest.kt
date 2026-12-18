@@ -7,6 +7,7 @@ import kotlin.test.assertFailsWith
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlinx.serialization.json.jsonPrimitive
