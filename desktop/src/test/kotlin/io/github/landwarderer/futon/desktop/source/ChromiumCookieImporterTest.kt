@@ -27,6 +27,7 @@ class ChromiumCookieImporterTest {
     fun importsOnlyCookiesForTheSelectedHost() {
         Class.forName("org.sqlite.JDBC")
         val db = Files.createTempFile("futon-chromium-cookies", ".sqlite")
+        val expires = System.currentTimeMillis() * 1_000L + 11_644_473_600_000_000L + 3_600_000_000L
         DriverManager.getConnection("jdbc:sqlite:" + db.toAbsolutePath()).use { connection ->
             connection.createStatement().use { statement ->
                 statement.execute("""CREATE TABLE cookies (
@@ -37,7 +38,6 @@ class ChromiumCookieImporterTest {
             connection.prepareStatement(
                 "INSERT INTO cookies VALUES(?,?,?,?,?,?,?,?)",
             ).use { statement ->
-                val expires = System.currentTimeMillis() * 1_000L + 11_644_473_600_000_000L + 3_600_000_000L
                 fun add(host: String, name: String, value: String, encrypted: ByteArray?) {
                     statement.setString(1, host)
                     statement.setString(2, name)

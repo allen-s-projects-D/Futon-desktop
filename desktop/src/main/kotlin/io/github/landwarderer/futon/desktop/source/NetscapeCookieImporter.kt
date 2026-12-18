@@ -52,6 +52,8 @@ object NetscapeCookieImporter {
         val path = fields[2].takeIf { it.startsWith("/") } ?: return null
         val secure = fields[3].equals("TRUE", ignoreCase = true)
         val expiry = fields[4].toLongOrNull() ?: return null
+        val nowSeconds = System.currentTimeMillis() / 1_000L
+        if (expiry > 0L && expiry <= nowSeconds) return null
         val name = fields[5]
         val value = fields[6]
         if (rawDomain.isBlank() || name.isBlank() || '\r' in name || '\n' in name ||
