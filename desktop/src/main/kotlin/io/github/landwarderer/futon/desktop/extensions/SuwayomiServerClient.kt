@@ -1,5 +1,6 @@
 package io.github.landwarderer.futon.desktop.extensions
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -242,7 +243,9 @@ class SuwayomiServerClient(
             if (failure.statusCode != 401 || refreshToken.isNullOrBlank()) throw failure
             try {
                 refreshAccessToken()
-            } catch (refreshFailure: Exception) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 accessToken = null
                 refreshToken = null
                 authenticationInitialized = false
@@ -282,17 +285,23 @@ class SuwayomiServerClient(
                 if (accessToken.isNullOrBlank()) {
                     throw IOException("Suwayomi login did not return an access token.")
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 // Older single-user servers use HTTP Basic Auth. The modern ui_login
                 // mode exposes the GraphQL login mutation and returns JWT tokens.
                 useBasicAuthentication = true
-                val basicData = runCatching {
+                val basicData = try {
                     rawGraphQl(
                         "query FutonSuwayomiAuthenticationProbe { sources(first: 1) { nodes { id } } }",
                         JsonObject(emptyMap()),
                         Credentials.basic(authUsername, authPassword),
                     )
-                }.getOrNull()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
                 if (basicData == null) {
                     throw IOException(
                         "Suwayomi authentication failed. Check the credentials, auth mode, or import the browser cookie from a simple_login session.",
