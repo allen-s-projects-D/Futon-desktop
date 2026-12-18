@@ -1,6 +1,7 @@
 package io.github.landwarderer.futon.desktop.source
 
 import io.github.landwarderer.futon.desktop.security.InMemoryDesktopSecretStore
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,7 +58,7 @@ class DesktopSourceSessionManagerTest {
         assertTrue(imported.persistedToKeyring)
         assertEquals(
             setOf("session"),
-            manager.browserCookiesFor("Reader", okhttp3.HttpUrl.get("https://example.org/")).map { it.name }.toSet(),
+            manager.browserCookiesFor("Reader", "https://example.org/".toHttpUrl()).map { it.name }.toSet(),
         )
         assertTrue(DesktopSourceSessionManager(secrets).load("Reader").browserCookies.isEmpty())
     }
@@ -84,11 +85,11 @@ class DesktopSourceSessionManagerTest {
             .expiresAt(System.currentTimeMillis() + 60_000).build()
         manager.importBrowserCookies("Reader", listOf(domainCookie, hostCookie))
         val restored = DesktopSourceSessionManager(secrets)
-        val page = okhttp3.HttpUrl.get("https://reader.example.org/chapter/1")
+        val page = "https://reader.example.org/chapter/1".toHttpUrl()
         assertEquals(setOf("session", "host-only"), restored.browserCookiesFor("Reader", page).map { it.name }.toSet())
-        val otherSubdomain = okhttp3.HttpUrl.get("https://cdn.example.org/chapter/1")
+        val otherSubdomain = "https://cdn.example.org/chapter/1".toHttpUrl()
         assertEquals(setOf("session"), restored.browserCookiesFor("Reader", otherSubdomain).map { it.name }.toSet())
-        val otherPath = okhttp3.HttpUrl.get("https://reader.example.org/")
+        val otherPath = "https://reader.example.org/".toHttpUrl()
         assertEquals(setOf("session"), restored.browserCookiesFor("Reader", otherPath).map { it.name }.toSet())
     }
 
