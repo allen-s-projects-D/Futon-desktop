@@ -6,6 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 class DesktopScrobblingManagerTest {
     @Test
@@ -90,6 +92,43 @@ class DesktopScrobblingManagerTest {
         val notes = desktopTrackingMetadataAvailabilityNotes(kitsu)
         assertTrue(notes.any { it.contains("volume progress") })
         assertTrue(notes.any { it == "Synopsis" })
+    }
+
+    @Test
+    fun shikimoriReadsRankedFromTheCurrentMangaSchema() {
+        val currentPayload = Json.parseToJsonElement("""{"ranked": 12, "rank": 99}""").jsonObject
+        val legacyPayload = Json.parseToJsonElement("""{"rank": 8}""").jsonObject
+
+        assertEquals("12", shikimoriMetadataRank(currentPayload))
+        assertEquals("8", shikimoriMetadataRank(legacyPayload))
+    }
+
+    @Test
+    fun providerMetadataLabelsPreserveNativeMetricMeaningAndScale() {
+        assertEquals(
+            "Average score (/100)",
+            trackingMetadataMetricLabels(DesktopTrackingService.ANILIST).communityRating,
+        )
+        assertEquals(
+            "Mean score (/10)",
+            trackingMetadataMetricLabels(DesktopTrackingService.MYANIMELIST).communityRating,
+        )
+        assertEquals(
+            "Average rating (/100)",
+            trackingMetadataMetricLabels(DesktopTrackingService.KITSU).communityRating,
+        )
+        assertEquals(
+            "Community score (/10)",
+            trackingMetadataMetricLabels(DesktopTrackingService.SHIKIMORI).communityRating,
+        )
+        assertEquals(
+            "Users with title on list",
+            trackingMetadataMetricLabels(DesktopTrackingService.ANILIST).popularity,
+        )
+        assertEquals(
+            "Popularity position",
+            trackingMetadataMetricLabels(DesktopTrackingService.SHIKIMORI).popularity,
+        )
     }
 
     @Test
