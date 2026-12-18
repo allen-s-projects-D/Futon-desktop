@@ -32,6 +32,12 @@ dependencies {
     implementation("org.apache.pdfbox:pdfbox:3.0.5")
     implementation("org.jsoup:jsoup:1.21.1")
 
+    // Needed by browser cookie database import and native-independent ImageIO codecs.
+    implementation("org.xerial:sqlite-jdbc:3.53.2.0")
+    implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-tiff:3.15.3")
+    implementation("org.adelheid:leblon-imageio-avif:0.3.0")
+
     testImplementation("org.jetbrains.kotlin:kotlin-test:2.2.10")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
 }
@@ -54,4 +60,6 @@ compose.desktop {
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnitPlatform()
+    // Keep the Compose desktop worker's runtime identical to the resolved JVM test runtime.
+    classpath += configurations.getByName("testRuntimeClasspath")
 }
