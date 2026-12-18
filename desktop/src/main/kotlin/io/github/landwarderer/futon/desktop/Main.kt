@@ -11,7 +11,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 
-import androidx.compose.foundation.layout.BoxWithConstraintsimport androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -3215,7 +3217,7 @@ private fun NovelReaderScreen(
             val density = LocalDensity.current
             val pageMargin = settings.pageMarginDp.dp
             val textWidthPx = with(density) {
-                (minOf(maxWidth, 900.dp) - pageMargin * 2).coerceAtLeast(1.dp).roundToPx()
+                minOf((maxWidth - pageMargin * 2).coerceAtLeast(1.dp), 900.dp).roundToPx()
             }
             // Reserve the bottom navigation row and inter-item spacing before measuring a page.
             val textHeightPx = with(density) {
@@ -3267,7 +3269,7 @@ private fun NovelReaderScreen(
                         loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                         else -> SelectionContainer {
                             LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
-                                items(visibleParagraphs) { paragraph ->
+                                itemsIndexed(visibleParagraphs) { index, paragraph ->
                                     Text(
                                         paragraph,
                                         modifier = Modifier.fillMaxWidth(),
@@ -3277,7 +3279,9 @@ private fun NovelReaderScreen(
                                         fontFamily = fontFamily,
                                         textAlign = textAlignment,
                                     )
-                                    Spacer(Modifier.height(paragraphGap))
+                                    if (index < visibleParagraphs.lastIndex) {
+                                        Spacer(Modifier.height(paragraphGap))
+                                    }
                                 }
                             }
                         }
