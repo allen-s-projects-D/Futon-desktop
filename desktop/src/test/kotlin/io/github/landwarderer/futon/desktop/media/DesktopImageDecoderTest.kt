@@ -16,9 +16,14 @@ class DesktopImageDecoderTest {
     @Test
     fun registersTheBundledAvifImageReaderWithoutExternalFfmpeg() {
         ImageIO.scanForPlugins()
+        val providers = ImageIO.getImageReadersBySuffix("avif")
+        val serviceFiles = Thread.currentThread().contextClassLoader
+            .getResources("META-INF/services/javax.imageio.spi.ImageReaderSpi")
+            .toList()
         assertTrue(
-            ImageIO.getImageReadersBySuffix("avif").hasNext(),
-            "The bundled pure-Java AVIF ImageIO reader must be registered.",
+            providers.hasNext(),
+            "The bundled pure-Java AVIF ImageIO reader must be registered. " +
+                "Reader SPI service descriptors: " + serviceFiles.joinToString(),
         )
     }
 

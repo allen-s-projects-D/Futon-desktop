@@ -66,6 +66,15 @@ jobs:
         working-directory: desktop
         run: ../gradlew --no-daemon --stacktrace test check
 
+      - name: Upload desktop test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-reports-${{ matrix.arch }}
+          path: desktop/build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Build the portable Linux application image
         working-directory: desktop
         run: ../gradlew --no-daemon --stacktrace createDistributable
