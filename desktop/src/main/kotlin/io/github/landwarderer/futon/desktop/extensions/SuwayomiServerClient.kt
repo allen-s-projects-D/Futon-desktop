@@ -1,6 +1,8 @@
 package io.github.landwarderer.futon.desktop.extensions
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -30,10 +32,27 @@ class SuwayomiServerClient(
     baseUrl: String,
     username: String = "",
     password: String = "",
+    cookieHeader: String = "",
     private val httpClient: OkHttpClient = OkHttpClient(),
 ) {
     val serverUrl: HttpUrl = parseSuwayomiServerUrl(baseUrl)
     val imageRequestHeaders: Map<String, String>
+        get() = buildMap {
+            accessToken?.takeIf { it.isNotBlank() }?.let { put("Authorization", "Bearer " + it) }
+                ?: if (useBasicAuthentication) {
+                    put("Authorization", Credentials.basic(authUsername, authPassword))
+                }
+            if (authCookieHeader.isNotBlank()) put("Cookie", authCookieHeader)
+        }
+
+    private val authUsername = username.trim()
+    private val authPassword = password
+    private val authCookieHeader = cookieHeader.trim()
+    private val authMutex = Mutex()
+    @Volatile private var authenticationInitialized = false
+    @Volatile private var useBasicAuthentication = false
+    @Volatile private var accessToken: String? = null
+    @Volatile private var refreshToken: String? = null
 
     private val graphQlUrl = serverUrl.newBuilder()
         .addPathSegment("api")
@@ -42,14 +61,16 @@ class SuwayomiServerClient(
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
-        require(username.isBlank() == password.isBlank()) {
+        require(authUsername.isBlank() == authPassword.isBlank()) {
             "Enter both the Suwayomi username and password, or leave both empty."
         }
-        imageRequestHeaders = if (username.isBlank()) {
-            emptyMap()
-        } else {
-            mapOf("Authorization" to Credentials.basic(username, password))
+        require(authCookieHeader.length <= MAX_COOKIE_HEADER_CHARS) {
+            "The Suwayomi cookie header is too large."
         }
+        require('\\r' !in authCookieHeader && '\\n' !in authCookieHeader) {
+            "The Suwayomi cookie header must be a single line."
+        }
+        if (authUsername.isBlank() && authCookieHeader.isBlank()) authenticationInitialized = true
     }
 
     suspend fun discoverSources(): List<SuwayomiDesktopSource> {
@@ -213,6 +234,96 @@ class SuwayomiServerClient(
     private suspend fun graphQl(
         query: String,
         variables: JsonObject = JsonObject(emptyMap()),
+    ): JsonObject {
+        ensureAuthenticated()
+        return try {
+            rawGraphQl(query, variables, authorizationHeader())
+        } catch (failure: SuwayomiHttpException) {
+            if (failure.statusCode != 401 || refreshToken.isNullOrBlank()) throw failure
+            refreshAccessToken()
+            rawGraphQl(query, variables, authorizationHeader())
+        }
+    }
+
+    private suspend fun ensureAuthenticated() {
+        if (authenticationInitialized) return
+        authMutex.withLock {
+            if (authenticationInitialized) return@withLock
+            val inputVariable = 36.toChar().toString() + "input"
+            val query = """
+                mutation FutonSuwayomiLogin(INPUT_VARIABLE: LoginInput!) {
+                  login(input: INPUT_VARIABLE) {
+                    accessToken
+                    refreshToken
+                  }
+                }
+            """.trimIndent().replace("INPUT_VARIABLE", inputVariable)
+            val variables = buildJsonObject {
+                put(
+                    "input",
+                    buildJsonObject {
+                        put("username", authUsername)
+                        put("password", authPassword)
+                    },
+                )
+            }
+            try {
+                val data = rawGraphQl(query, variables, null)
+                val payload = data["login"]?.jsonObject
+                accessToken = payload?.get("accessToken")?.jsonPrimitive?.contentOrNull
+                refreshToken = payload?.get("refreshToken")?.jsonPrimitive?.contentOrNull
+                if (accessToken.isNullOrBlank()) {
+                    throw IOException("Suwayomi login did not return an access token.")
+                }
+            } catch (failure: Exception) {
+                // Older single-user servers use HTTP Basic Auth. The modern ui_login
+                // mode exposes the GraphQL login mutation and returns JWT tokens.
+                useBasicAuthentication = true
+                val basicData = runCatching {
+                    rawGraphQl(
+                        "query FutonSuwayomiAuthenticationProbe { sources(first: 1) { nodes { id } } }",
+                        JsonObject(emptyMap()),
+                        Credentials.basic(authUsername, authPassword),
+                    )
+                }.getOrNull()
+                if (basicData == null) {
+                    throw IOException(
+                        "Suwayomi authentication failed. Check the credentials, auth mode, or import the browser cookie from a simple_login session.",
+                        failure,
+                    )
+                }
+            }
+            authenticationInitialized = true
+        }
+    }
+
+    private suspend fun refreshAccessToken() {
+        val token = refreshToken ?: throw IOException("Suwayomi session expired; sign in again.")
+        val inputVariable = 36.toChar().toString() + "input"
+        val query = """
+            mutation FutonSuwayomiRefresh(INPUT_VARIABLE: RefreshTokenInput!) {
+              refreshToken(input: INPUT_VARIABLE) {
+                accessToken
+              }
+            }
+        """.trimIndent().replace("INPUT_VARIABLE", inputVariable)
+        val variables = buildJsonObject {
+            put("input", buildJsonObject { put("refreshToken", token) })
+        }
+        val data = rawGraphQl(query, variables, null)
+        accessToken = data["refreshToken"]?.jsonObject?.get("accessToken")?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+            ?: throw IOException("Suwayomi did not return a refreshed access token.")
+    }
+
+    private fun authorizationHeader(): String? =
+        accessToken?.takeIf { it.isNotBlank() }?.let { "Bearer " + it }
+            ?: if (useBasicAuthentication) Credentials.basic(authUsername, authPassword) else null
+
+    private suspend fun rawGraphQl(
+        query: String,
+        variables: JsonObject = JsonObject(emptyMap()),
+        authorization: String?,
     ): JsonObject = withContext(Dispatchers.IO) {
         val payload = buildJsonObject {
             put("query", query)
@@ -225,12 +336,16 @@ class SuwayomiServerClient(
             .header("Accept", "application/json")
             .header("User-Agent", "Futon Desktop")
             .post(body)
-        imageRequestHeaders.forEach { (name, value) -> requestBuilder.header(name, value) }
+        authorization?.let { requestBuilder.header("Authorization", it) }
+        if (authCookieHeader.isNotBlank()) requestBuilder.header("Cookie", authCookieHeader)
 
         httpClient.newCall(requestBuilder.build()).execute().use { response ->
             val responseBody = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IOException("Suwayomi returned HTTP " + response.code + ": " + responseBody.take(350))
+                throw SuwayomiHttpException(
+                    response.code,
+                    "Suwayomi returned HTTP " + response.code + ": " + responseBody.take(350),
+                )
             }
             require(responseBody.length <= MAX_GRAPHQL_RESPONSE_CHARS) {
                 "Suwayomi returned a response larger than the desktop limit."
@@ -269,7 +384,13 @@ class SuwayomiServerClient(
 
     private companion object {
         const val MAX_GRAPHQL_RESPONSE_CHARS = 16 * 1024 * 1024
+        const val MAX_COOKIE_HEADER_CHARS = 32_768
     }
+
+    private class SuwayomiHttpException(
+        val statusCode: Int,
+        message: String,
+    ) : IOException(message)
 }
 
 class SuwayomiDesktopSource internal constructor(
