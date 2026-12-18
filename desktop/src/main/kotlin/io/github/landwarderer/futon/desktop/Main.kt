@@ -5753,6 +5753,9 @@ private fun TrackingScreen(
                                 if (facts.isNotBlank()) Text(facts, color = Muted, fontSize = 11.sp)
                             }
                         }
+                        metadata.supplementalMetadataSource?.let { source ->
+                            Text("Supplemental catalogue data: " + source, color = Muted, fontSize = 10.sp)
+                        }
                         metadata.genres.takeIf { it.isNotEmpty() }?.let {
                             Text("Genres: " + it.joinToString(" · "), color = Muted, fontSize = 11.sp)
                         }
