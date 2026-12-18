@@ -42,7 +42,7 @@ class DesktopSourceConfigStore(
             require(DOMAIN_PATTERN.matches(value)) { "Enter a valid source host name, optionally followed by a port." }
         }
         if (key == "user_agent" && value != null) {
-            require('\\r' !in value && '\\n' !in value) { "User agents cannot contain line breaks." }
+            require('\r' !in value && '\n' !in value) { "User agents cannot contain line breaks." }
         }
         val current = read().sources.mapValues { it.value.toMutableMap() }.toMutableMap()
         val values = current[sourceName] ?: linkedMapOf<String, String>().also { current[sourceName] = it }

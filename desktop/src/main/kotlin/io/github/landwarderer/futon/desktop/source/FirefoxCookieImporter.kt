@@ -2,10 +2,10 @@ package io.github.landwarderer.futon.desktop.source
 
 import okhttp3.Cookie
 import okhttp3.HttpUrl
-import org.sqlite.SQLiteConfig
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
+import java.sql.DriverManager
 import java.util.Locale
 
 data class FirefoxCookieProfile(
@@ -44,12 +44,14 @@ object FirefoxCookieImporter {
     fun readCookies(database: Path, sourceUrl: HttpUrl): FirefoxCookieImportResult {
         require(Files.isRegularFile(database)) { "Choose a Firefox profile cookies.sqlite database." }
         val host = sourceUrl.host.lowercase(Locale.ROOT)
-        val sqlite = SQLiteConfig().apply {
-            setReadOnly(true)
-            setBusyTimeout(5_000)
-        }
         val cookies = mutableListOf<Cookie>()
-        sqlite.createConnection("jdbc:sqlite:" + database.toAbsolutePath()).use { connection ->
+        val databaseUri = database.toAbsolutePath().normalize().toUri()
+        val jdbcUrl = "jdbc:sqlite:" + databaseUri + "?mode=ro"
+        DriverManager.getConnection(jdbcUrl).use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("PRAGMA busy_timeout = 5000")
+                statement.execute("PRAGMA query_only = ON")
+            }
             readRows(connection, host, sourceUrl, cookies)
         }
         require(cookies.isNotEmpty()) {

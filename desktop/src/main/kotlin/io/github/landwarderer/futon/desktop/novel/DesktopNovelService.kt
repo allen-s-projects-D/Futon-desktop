@@ -10,6 +10,7 @@ import kotlinx.serialization.json.contentOrNull
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
 import java.io.IOException
 import java.net.URI
@@ -240,15 +241,16 @@ class DesktopNovelService(
             } else {
                 io.github.landwarderer.futon.desktop.source.DesktopSourceSession()
             }
+            val requestUrl = url.toHttpUrl()
             val request = Request.Builder()
-                .url(url)
+                .url(requestUrl)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.8")
                 .header("Referer", referer ?: "${source.baseUrl}/")
                 .apply {
                     session.headers.forEach { (name, value) -> header(name, value) }
-                    val browserCookies = sourceSessions.browserCookiesFor(source.name, request.url)
+                    val browserCookies = sourceSessions.browserCookiesFor(source.name, requestUrl)
                     val cookieParts = listOfNotNull(
                         "toc_show=10000; toc_sorder=asc".takeIf { source.id == "scribblehub" },
                         session.cookieHeader.takeIf { it.isNotBlank() },

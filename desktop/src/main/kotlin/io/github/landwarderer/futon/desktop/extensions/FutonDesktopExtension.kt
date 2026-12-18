@@ -151,13 +151,13 @@ private class FutonMihonSourceAdapter(
         page: Int,
         filters: List<FutonDesktopFilter>,
     ): List<FutonDesktopManga> =
-        delegate.getSearchManga(query, page, filters).map(FutonMihonManga::toDesktop)
+        delegate.getSearchManga(query, page, filters).map { item -> item.toDesktop() }
 
     override suspend fun popular(page: Int): List<FutonDesktopManga> =
-        delegate.getPopularManga(page).map(FutonMihonManga::toDesktop)
+        delegate.getPopularManga(page).map { item -> item.toDesktop() }
 
     override suspend fun latestUpdates(page: Int): List<FutonDesktopManga> =
-        if (supportsLatestUpdates) delegate.getLatestUpdates(page).map(FutonMihonManga::toDesktop) else emptyList()
+        if (supportsLatestUpdates) delegate.getLatestUpdates(page).map { item -> item.toDesktop() } else emptyList()
 
     override suspend fun searchFilters(): List<FutonDesktopFilter> = delegate.getFilterList()
 
