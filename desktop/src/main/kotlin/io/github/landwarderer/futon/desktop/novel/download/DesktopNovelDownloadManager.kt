@@ -14,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -59,6 +60,9 @@ data class DesktopNovelDownloadItem(
     val status: DesktopNovelDownloadStatus = DesktopNovelDownloadStatus.QUEUED,
     val savedPath: String? = null,
     val error: String? = null,
+    val priority: Int = 0,
+    val attemptCount: Int = 0,
+    val availableAtMillis: Long = 0L,
 )
 
 internal class DesktopNovelDownloadQueueStore(
@@ -128,6 +132,7 @@ class DesktopNovelDownloadManager(
     private val service: DesktopNovelService,
     private val libraryStore: DesktopLibraryStore,
     private val dataDirectory: Path = defaultDataDirectory(),
+    private val policyStore: DesktopDownloadPolicyStore = DesktopDownloadPolicyStore(dataDirectory),
 ) : AutoCloseable {
     private val directory = dataDirectory.resolve("downloads").resolve("novels")
     private val store = DesktopNovelDownloadQueueStore(directory.resolve("queue.json"))
@@ -165,6 +170,12 @@ class DesktopNovelDownloadManager(
         startWorker()
     }
 
+    fun updatePriority(id: String, priority: Int) {
+        require(priority in -5..5) { "Download priority must be between -5 and 5." }
+        update(id) { it.copy(priority = priority) }
+        startWorker()
+    }
+
     fun pause(id: String) {
         update(id) { item ->
             if (item.status == DesktopNovelDownloadStatus.QUEUED ||
@@ -185,7 +196,13 @@ class DesktopNovelDownloadManager(
     fun retry(id: String) {
         update(id) { item ->
             if (item.status == DesktopNovelDownloadStatus.FAILED) {
-                item.copy(status = DesktopNovelDownloadStatus.QUEUED, savedPath = null, error = null)
+                item.copy(
+                    status = DesktopNovelDownloadStatus.QUEUED,
+                    savedPath = null,
+                    error = null,
+                    attemptCount = 0,
+                    availableAtMillis = 0L,
+                )
             } else item
         }
         startWorker()
@@ -211,22 +228,83 @@ class DesktopNovelDownloadManager(
     private fun CoroutineScope.launchWorker(): Job = launch {
         while (true) {
             currentCoroutineContext().ensureActive()
-            val next = mutableState.value.firstOrNull { it.status == DesktopNovelDownloadStatus.QUEUED } ?: return@launch
-            update(next.id) { it.copy(status = DesktopNovelDownloadStatus.DOWNLOADING, error = null) }
+            val pending = mutableState.value.filter { it.status == DesktopNovelDownloadStatus.QUEUED }
+            if (pending.isEmpty()) return@launch
+
+            val policy = policyStore.load()
+            val constraint = DesktopDownloadConstraints.evaluate(policy)
+            if (!constraint.allowed) {
+                delay(30_000)
+                continue
+            }
+
+            val now = System.currentTimeMillis()
+            val next = synchronized(lock) {
+                val eligible = mutableState.value
+                    .filter { it.status == DesktopNovelDownloadStatus.QUEUED && it.availableAtMillis <= now }
+                    .sortedWith(compareByDescending<DesktopNovelDownloadItem> { it.priority }.thenBy { it.addedAt })
+                    .firstOrNull()
+                eligible?.also { task ->
+                    updateLocked { items ->
+                        items.map { item ->
+                            if (item.id == task.id) item.copy(status = DesktopNovelDownloadStatus.DOWNLOADING, error = null)
+                            else item
+                        }
+                    }
+                }
+            }
+            if (next == null) {
+                val nextWake = pending.map { it.availableAtMillis }.filter { it > now }.minOrNull()
+                delay(if (nextWake == null) 5_000L else (nextWake - now).coerceIn(1_000L, 30_000L))
+                continue
+            }
+
             try {
                 download(next.id)
+                val completed = mutableState.value.firstOrNull { it.id == next.id }
+                if (completed?.status == DesktopNovelDownloadStatus.COMPLETED) {
+                    DesktopDownloadNotifications.completed(
+                        "Novel download complete",
+                        completed.novelTitle + " — " + completed.chapterTitle,
+                        policy.notificationsEnabled,
+                    )
+                }
             } catch (_: PausedException) {
-                // Pause/removal leaves no visible partial chapter.
+                // Pause or removal is observed before the EPUB is published.
             } catch (error: CancellationException) {
                 update(next.id) { item ->
-                    if (item.status == DesktopNovelDownloadStatus.DOWNLOADING) {
-                        item.copy(status = DesktopNovelDownloadStatus.QUEUED)
-                    } else item
+                    if (item.status == DesktopNovelDownloadStatus.DOWNLOADING) item.copy(status = DesktopNovelDownloadStatus.QUEUED)
+                    else item
                 }
                 throw error
             } catch (error: Throwable) {
-                update(next.id) {
-                    it.copy(status = DesktopNovelDownloadStatus.FAILED, error = error.message?.take(500) ?: "Novel download failed.")
+                val attempts = mutableState.value.firstOrNull { it.id == next.id }?.attemptCount ?: next.attemptCount
+                if (error is IOException && attempts < policy.maxRetries) {
+                    val attempt = attempts + 1
+                    val backoff = (policy.retryBackoffSeconds * (1L shl (attempt - 1).coerceAtMost(10)))
+                        .coerceAtMost(1_800L)
+                    update(next.id) {
+                        it.copy(
+                            status = DesktopNovelDownloadStatus.QUEUED,
+                            attemptCount = attempt,
+                            availableAtMillis = System.currentTimeMillis() + backoff * 1_000L,
+                            error = (error.message ?: "Temporary download error.") +
+                                " Retrying in " + backoff + " seconds.",
+                        )
+                    }
+                } else {
+                    update(next.id) {
+                        it.copy(
+                            status = DesktopNovelDownloadStatus.FAILED,
+                            attemptCount = attempts + 1,
+                            error = error.message?.take(500) ?: "Novel download failed.",
+                        )
+                    }
+                    DesktopDownloadNotifications.failed(
+                        "Novel download failed",
+                        next.novelTitle + " — " + next.chapterTitle,
+                        policy.notificationsEnabled,
+                    )
                 }
             }
         }

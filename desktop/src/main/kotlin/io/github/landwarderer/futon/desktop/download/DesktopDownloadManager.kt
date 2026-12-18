@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -60,6 +61,9 @@ data class DesktopDownloadItem(
     val totalPages: Int = 0,
     val outputPath: String? = null,
     val error: String? = null,
+    val priority: Int = 0,
+    val attemptCount: Int = 0,
+    val availableAtMillis: Long = 0L,
 )
 
 internal class DesktopDownloadQueueStore(dataDirectory: Path) {
@@ -125,6 +129,7 @@ class DesktopDownloadManager(
     private val parserContext: DesktopMangaLoaderContext,
     private val libraryStore: DesktopLibraryStore,
     private val dataDirectory: Path = defaultDataDirectory(),
+    private val policyStore: DesktopDownloadPolicyStore = DesktopDownloadPolicyStore(dataDirectory),
 ) : AutoCloseable {
     private val store = DesktopDownloadQueueStore(dataDirectory)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -159,6 +164,12 @@ class DesktopDownloadManager(
         startWorker()
     }
 
+    fun updatePriority(id: String, priority: Int) {
+        require(priority in -5..5) { "Download priority must be between -5 and 5." }
+        update(id) { it.copy(priority = priority) }
+        startWorker()
+    }
+
     fun pause(id: String) {
         update(id) { item ->
             if (item.status == DesktopDownloadStatus.QUEUED || item.status == DesktopDownloadStatus.DOWNLOADING) {
@@ -183,6 +194,8 @@ class DesktopDownloadManager(
                 totalPages = 0,
                 error = null,
                 outputPath = null,
+                attemptCount = 0,
+                availableAtMillis = 0L,
             ) else item
         }
         startWorker()
@@ -206,20 +219,86 @@ class DesktopDownloadManager(
     private suspend fun runQueue() {
         while (true) {
             currentCoroutineContext().ensureActive()
-            val next = mutableState.value.firstOrNull { it.status == DesktopDownloadStatus.QUEUED } ?: return
-            update(next.id) { it.copy(status = DesktopDownloadStatus.DOWNLOADING, error = null) }
+            val pending = mutableState.value.filter { it.status == DesktopDownloadStatus.QUEUED }
+            if (pending.isEmpty()) return
+
+            val policy = policyStore.load()
+            val constraint = DesktopDownloadConstraints.evaluate(policy)
+            if (!constraint.allowed) {
+                delay(30_000)
+                continue
+            }
+
+            val now = System.currentTimeMillis()
+            val next = synchronized(lock) {
+                val eligible = mutableState.value
+                    .filter { it.status == DesktopDownloadStatus.QUEUED && it.availableAtMillis <= now }
+                    .sortedWith(compareByDescending<DesktopDownloadItem> { it.priority }.thenBy { it.addedAt })
+                    .firstOrNull()
+                eligible?.also { task ->
+                    updateLocked { items ->
+                        items.map { item ->
+                            if (item.id == task.id) item.copy(status = DesktopDownloadStatus.DOWNLOADING, error = null)
+                            else item
+                        }
+                    }
+                }
+            }
+            if (next == null) {
+                val nextWake = pending.map { it.availableAtMillis }.filter { it > now }.minOrNull()
+                delay(if (nextWake == null) 5_000L else (nextWake - now).coerceIn(1_000L, 30_000L))
+                continue
+            }
+
             try {
                 downloadChapter(next.id)
+                val completed = mutableState.value.firstOrNull { it.id == next.id }
+                if (completed?.status == DesktopDownloadStatus.COMPLETED) {
+                    DesktopDownloadNotifications.completed(
+                        "Download complete",
+                        completed.mangaTitle + " — " + completed.chapterTitle,
+                        policy.notificationsEnabled,
+                    )
+                }
             } catch (_: DownloadPausedException) {
-                // The in-flight page is allowed to finish before the pause/removal takes effect.
+                // Pause or removal is observed at the next page boundary.
             } catch (error: CancellationException) {
                 update(next.id) { item ->
-                    if (item.status == DesktopDownloadStatus.DOWNLOADING) item.copy(status = DesktopDownloadStatus.QUEUED, downloadedPages = 0)
-                    else item
+                    if (item.status == DesktopDownloadStatus.DOWNLOADING) {
+                        item.copy(status = DesktopDownloadStatus.QUEUED, downloadedPages = 0)
+                    } else item
                 }
                 throw error
             } catch (error: Throwable) {
-                update(next.id) { it.copy(status = DesktopDownloadStatus.FAILED, error = error.message?.take(500) ?: "Download failed.") }
+                val attempts = mutableState.value.firstOrNull { it.id == next.id }?.attemptCount ?: next.attemptCount
+                if (error is IOException && attempts < policy.maxRetries) {
+                    val attempt = attempts + 1
+                    val backoff = (policy.retryBackoffSeconds * (1L shl (attempt - 1).coerceAtMost(10)))
+                        .coerceAtMost(1_800L)
+                    update(next.id) {
+                        it.copy(
+                            status = DesktopDownloadStatus.QUEUED,
+                            attemptCount = attempt,
+                            availableAtMillis = System.currentTimeMillis() + backoff * 1_000L,
+                            downloadedPages = 0,
+                            error = (error.message ?: "Temporary download error.") +
+                                " Retrying in " + backoff + " seconds.",
+                        )
+                    }
+                } else {
+                    update(next.id) {
+                        it.copy(
+                            status = DesktopDownloadStatus.FAILED,
+                            attemptCount = attempts + 1,
+                            error = error.message?.take(500) ?: "Download failed.",
+                        )
+                    }
+                    DesktopDownloadNotifications.failed(
+                        "Download failed",
+                        next.mangaTitle + " — " + next.chapterTitle,
+                        policy.notificationsEnabled,
+                    )
+                }
             }
         }
     }
