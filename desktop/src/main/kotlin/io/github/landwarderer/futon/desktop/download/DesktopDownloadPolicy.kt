@@ -261,7 +261,7 @@ object DesktopDownloadNotifications {
 }
 
 internal fun buildLingerEnableCommands(userName: String): List<List<String>> {
-    require(userName.isNotBlank() && '\\n' !in userName && '\\r' !in userName && '\\u0000' !in userName) {
+    require(userName.isNotBlank() && userName.none { it.code == 0 || it.code == 10 || it.code == 13 }) {
         "A valid local account name is required to enable background downloads after logout."
     }
     return listOf(
@@ -376,7 +376,7 @@ object DesktopBackgroundServiceInstaller {
     }
 
     private fun enableLingeringForUser(userName: String): Boolean {
-        if ('\\n' in userName || '\\r' in userName || '\\u0000' in userName) return false
+        if (userName.any { it.code == 0 || it.code == 10 || it.code == 13 }) return false
         val statusCommand = listOf("loginctl", "show-user", userName, "--property=Linger", "--value")
         if (runExternalCommand(statusCommand) == "yes") return true
 
