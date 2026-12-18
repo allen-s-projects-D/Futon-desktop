@@ -2,6 +2,7 @@ package io.github.landwarderer.futon.desktop.media
 
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,14 +20,16 @@ class DesktopImageDecoderTest {
         }
         val encoded = ByteArrayOutputStream().use { output ->
             val imageWriter = writer.next()
+            val imageOutput = ImageIO.createImageOutputStream(output)
             try {
-                imageWriter.output = ImageIO.createImageOutputStream(output)
-                imageWriter.write(source)
-                imageWriter.output.close()
-                output.toByteArray()
+                imageWriter.output = imageOutput
+                imageWriter.write(null, IIOImage(source, null, null), null)
+                imageOutput.flush()
             } finally {
+                imageOutput.close()
                 imageWriter.dispose()
             }
+            output.toByteArray()
         }
 
         val decoded = DesktopImageDecoder.decode(encoded)
