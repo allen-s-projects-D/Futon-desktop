@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +63,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -158,6 +162,26 @@ private enum class ReaderPalette(val label: String) {
     AMOLED("AMOLED"),
 }
 
+private enum class ReaderFitMode(val label: String) {
+    CONTAIN("Fit"),
+    COVER("Crop to fill"),
+    FILL_WIDTH("Fit width"),
+    FILL_HEIGHT("Fit height"),
+}
+
+private enum class ReaderOrientationMode(val label: String) {
+    AUTO("Automatic"),
+    PORTRAIT_PAGE("Single-page layout"),
+    LANDSCAPE_SPREAD("Two-page spread"),
+}
+
+private enum class ReaderTapAction(val label: String) {
+    PREVIOUS("Previous page"),
+    NEXT("Next page"),
+    TOGGLE_CONTROLS("Toggle controls"),
+    NONE("No action"),
+}
+
 private data class ReaderPageContent(val image: ImageBitmap? = null, val text: String? = null)
 
 private enum class Destination(val label: String) {
@@ -250,6 +274,28 @@ private fun FutonDesktopApp() {
     var readerPalette by remember {
         mutableStateOf(runCatching { ReaderPalette.valueOf(savedReaderSettings.palette) }.getOrDefault(ReaderPalette.DARK))
     }
+    var readerFitMode by remember {
+        mutableStateOf(runCatching { ReaderFitMode.valueOf(savedReaderSettings.fitMode) }.getOrDefault(ReaderFitMode.CONTAIN))
+    }
+    var readerOrientationMode by remember {
+        mutableStateOf(runCatching { ReaderOrientationMode.valueOf(savedReaderSettings.orientationMode) }.getOrDefault(ReaderOrientationMode.AUTO))
+    }
+    var readerEinkMode by remember { mutableStateOf(savedReaderSettings.einkMode) }
+    var readerEinkFlashEnabled by remember { mutableStateOf(savedReaderSettings.einkFlashEnabled) }
+    var readerEinkFlashColor by remember {
+        mutableStateOf(runCatching { savedReaderSettings.einkFlashColor }.getOrDefault("WHITE"))
+    }
+    var readerCropPercent by remember { mutableStateOf(savedReaderSettings.cropPercent) }
+    var readerTapLeftAction by remember {
+        mutableStateOf(runCatching { ReaderTapAction.valueOf(savedReaderSettings.tapLeftAction) }.getOrDefault(ReaderTapAction.PREVIOUS))
+    }
+    var readerTapCenterAction by remember {
+        mutableStateOf(runCatching { ReaderTapAction.valueOf(savedReaderSettings.tapCenterAction) }.getOrDefault(ReaderTapAction.TOGGLE_CONTROLS))
+    }
+    var readerTapRightAction by remember {
+        mutableStateOf(runCatching { ReaderTapAction.valueOf(savedReaderSettings.tapRightAction) }.getOrDefault(ReaderTapAction.NEXT))
+    }
+    var readerDoubleTapZoom by remember { mutableStateOf(savedReaderSettings.doubleTapZoom) }
     var readerLoading by remember { mutableStateOf(false) }
     var searchLoading by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf<String?>(null) }
@@ -285,13 +331,38 @@ private fun FutonDesktopApp() {
         }
     }
 
-    LaunchedEffect(readerDisplayMode, readerRightToLeft, readerPalette, readerSettingsLoadError) {
+    LaunchedEffect(
+        readerDisplayMode,
+        readerRightToLeft,
+        readerPalette,
+        readerFitMode,
+        readerOrientationMode,
+        readerEinkMode,
+        readerEinkFlashEnabled,
+        readerEinkFlashColor,
+        readerCropPercent,
+        readerTapLeftAction,
+        readerTapCenterAction,
+        readerTapRightAction,
+        readerDoubleTapZoom,
+        readerSettingsLoadError,
+    ) {
         if (readerSettingsLoadError != null) return@LaunchedEffect
         readerSettingsStore.save(
             DesktopReaderSettings(
                 displayMode = readerDisplayMode.name,
                 rightToLeft = readerRightToLeft,
                 palette = readerPalette.name,
+                fitMode = readerFitMode.name,
+                orientationMode = readerOrientationMode.name,
+                einkMode = readerEinkMode,
+                einkFlashEnabled = readerEinkFlashEnabled,
+                einkFlashColor = readerEinkFlashColor,
+                cropPercent = readerCropPercent,
+                tapLeftAction = readerTapLeftAction.name,
+                tapCenterAction = readerTapCenterAction.name,
+                tapRightAction = readerTapRightAction.name,
+                doubleTapZoom = readerDoubleTapZoom,
             ),
         )
     }
@@ -989,6 +1060,26 @@ private fun FutonDesktopApp() {
                         onRightToLeftChange = { readerRightToLeft = it },
                         palette = readerPalette,
                         onPaletteChange = { readerPalette = it },
+                        fitMode = readerFitMode,
+                        onFitModeChange = { readerFitMode = it },
+                        orientationMode = readerOrientationMode,
+                        onOrientationModeChange = { readerOrientationMode = it },
+                        einkMode = readerEinkMode,
+                        onEinkModeChange = { readerEinkMode = it },
+                        einkFlashEnabled = readerEinkFlashEnabled,
+                        onEinkFlashEnabledChange = { readerEinkFlashEnabled = it },
+                        einkFlashColor = readerEinkFlashColor,
+                        onEinkFlashColorChange = { readerEinkFlashColor = it },
+                        cropPercent = readerCropPercent,
+                        onCropPercentChange = { readerCropPercent = it },
+                        tapLeftAction = readerTapLeftAction,
+                        onTapLeftActionChange = { readerTapLeftAction = it },
+                        tapCenterAction = readerTapCenterAction,
+                        onTapCenterActionChange = { readerTapCenterAction = it },
+                        tapRightAction = readerTapRightAction,
+                        onTapRightActionChange = { readerTapRightAction = it },
+                        doubleTapZoom = readerDoubleTapZoom,
+                        onDoubleTapZoomChange = { readerDoubleTapZoom = it },
                         onLoadPage = { index ->
                             val local = localReaderItem
                             if (local != null) {
@@ -1667,6 +1758,7 @@ private fun LibraryRow(item: DesktopLibraryItem, onClick: () -> Unit) {
 }
 
 @Composable
+@Composable
 private fun ReaderScreen(
     title: String,
     chapterTitle: String?,
@@ -1683,6 +1775,26 @@ private fun ReaderScreen(
     onRightToLeftChange: (Boolean) -> Unit,
     palette: ReaderPalette,
     onPaletteChange: (ReaderPalette) -> Unit,
+    fitMode: ReaderFitMode,
+    onFitModeChange: (ReaderFitMode) -> Unit,
+    orientationMode: ReaderOrientationMode,
+    onOrientationModeChange: (ReaderOrientationMode) -> Unit,
+    einkMode: Boolean,
+    onEinkModeChange: (Boolean) -> Unit,
+    einkFlashEnabled: Boolean,
+    onEinkFlashEnabledChange: (Boolean) -> Unit,
+    einkFlashColor: String,
+    onEinkFlashColorChange: (String) -> Unit,
+    cropPercent: Int,
+    onCropPercentChange: (Int) -> Unit,
+    tapLeftAction: ReaderTapAction,
+    onTapLeftActionChange: (ReaderTapAction) -> Unit,
+    tapCenterAction: ReaderTapAction,
+    onTapCenterActionChange: (ReaderTapAction) -> Unit,
+    tapRightAction: ReaderTapAction,
+    onTapRightActionChange: (ReaderTapAction) -> Unit,
+    doubleTapZoom: Float,
+    onDoubleTapZoomChange: (Float) -> Unit,
     onLoadPage: suspend (Int) -> ReaderPageContent,
     canBookmark: Boolean,
     onBookmark: () -> Unit,
@@ -1691,6 +1803,23 @@ private fun ReaderScreen(
 ) {
     val focusRequester = remember { FocusRequester() }
     var paletteMenuExpanded by remember { mutableStateOf(false) }
+    var fitMenuExpanded by remember { mutableStateOf(false) }
+    var orientationMenuExpanded by remember { mutableStateOf(false) }
+    var leftActionMenuExpanded by remember { mutableStateOf(false) }
+    var centerActionMenuExpanded by remember { mutableStateOf(false) }
+    var rightActionMenuExpanded by remember { mutableStateOf(false) }
+    var zoomMenuExpanded by remember { mutableStateOf(false) }
+    var flashColorMenuExpanded by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var flashVisible by remember { mutableStateOf(false) }
+    var previousFlashPage by remember { mutableStateOf(pageIndex) }
+
+    val effectiveDisplayMode = when {
+        displayMode == ReaderDisplayMode.WEBTOON -> ReaderDisplayMode.WEBTOON
+        orientationMode == ReaderOrientationMode.PORTRAIT_PAGE -> ReaderDisplayMode.PAGED
+        orientationMode == ReaderOrientationMode.LANDSCAPE_SPREAD -> ReaderDisplayMode.DOUBLE_PAGE
+        else -> displayMode
+    }
     val readerBackground = when (palette) {
         ReaderPalette.LIGHT -> Color(0xFFF5F0E6)
         ReaderPalette.SEPIA -> Color(0xFFE8D8B5)
@@ -1702,13 +1831,40 @@ private fun ReaderScreen(
         ReaderPalette.SEPIA -> Color(0xFF3B2D1F)
         ReaderPalette.DARK, ReaderPalette.AMOLED -> Color(0xFFECE7DE)
     }
-    val step = if (displayMode == ReaderDisplayMode.DOUBLE_PAGE) 2 else 1
+    val imageContentScale = when (fitMode) {
+        ReaderFitMode.CONTAIN -> ContentScale.Fit
+        ReaderFitMode.COVER -> ContentScale.Crop
+        ReaderFitMode.FILL_WIDTH -> ContentScale.FillWidth
+        ReaderFitMode.FILL_HEIGHT -> ContentScale.FillHeight
+    }
+    val imageScale = 1f + cropPercent.coerceIn(0, 40) / 100f
+    val imageFilter = remember(einkMode) {
+        if (einkMode) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
+    }
+    val step = if (effectiveDisplayMode == ReaderDisplayMode.DOUBLE_PAGE) 2 else 1
     val safeLastPage = (pageCount - 1).coerceAtLeast(0)
     val movePrevious = { onPageChange((pageIndex - step).coerceAtLeast(0)) }
     val moveNext = { onPageChange((pageIndex + step).coerceAtMost(safeLastPage)) }
 
+    fun performTapAction(action: ReaderTapAction) {
+        when (action) {
+            ReaderTapAction.PREVIOUS -> movePrevious()
+            ReaderTapAction.NEXT -> moveNext()
+            ReaderTapAction.TOGGLE_CONTROLS -> controlsVisible = !controlsVisible
+            ReaderTapAction.NONE -> Unit
+        }
+    }
+
     LaunchedEffect(focusRequester) {
         focusRequester.requestFocus()
+    }
+    LaunchedEffect(pageIndex, einkMode, einkFlashEnabled) {
+        if (einkMode && einkFlashEnabled && pageIndex != previousFlashPage) {
+            flashVisible = true
+            delay(90)
+            flashVisible = false
+        }
+        previousFlashPage = pageIndex
     }
 
     Column(
@@ -1735,7 +1891,7 @@ private fun ReaderScreen(
                         true
                     }
                     Key.Escape -> {
-                        onBack()
+                        if (!controlsVisible) controlsVisible = true else onBack()
                         true
                     }
                     else -> false
@@ -1743,37 +1899,138 @@ private fun ReaderScreen(
             },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(chapterTitle.orEmpty(), color = Muted, fontSize = 12.sp)
+        if (controlsVisible) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(chapterTitle.orEmpty(), color = Muted, fontSize = 12.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (canBookmark) OutlinedButton(onClick = onBookmark, enabled = !loading) { Text("Bookmark") }
+                    OutlinedButton(
+                        onClick = { onRightToLeftChange(!rightToLeft) },
+                        enabled = effectiveDisplayMode != ReaderDisplayMode.WEBTOON,
+                    ) { Text(if (rightToLeft) "RTL" else "LTR") }
+                    Box {
+                        OutlinedButton(onClick = { paletteMenuExpanded = true }) { Text(palette.label) }
+                        DropdownMenu(expanded = paletteMenuExpanded, onDismissRequest = { paletteMenuExpanded = false }) {
+                            ReaderPalette.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                    onPaletteChange(option)
+                                    paletteMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
+                    Box {
+                        OutlinedButton(onClick = { fitMenuExpanded = true }) { Text(fitMode.label) }
+                        DropdownMenu(expanded = fitMenuExpanded, onDismissRequest = { fitMenuExpanded = false }) {
+                            ReaderFitMode.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                    onFitModeChange(option)
+                                    fitMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
+                    Box {
+                        OutlinedButton(onClick = { orientationMenuExpanded = true }) { Text(orientationMode.label) }
+                        DropdownMenu(expanded = orientationMenuExpanded, onDismissRequest = { orientationMenuExpanded = false }) {
+                            ReaderOrientationMode.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                    onOrientationModeChange(option)
+                                    orientationMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = { onEinkModeChange(!einkMode) }) { Text(if (einkMode) "E-Ink on" else "E-Ink off") }
+                    OutlinedButton(onClick = onBack) { Text("Close") }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (canBookmark) OutlinedButton(onClick = onBookmark, enabled = !loading) { Text("Bookmark") }
-                OutlinedButton(onClick = { onRightToLeftChange(!rightToLeft) }, enabled = displayMode != ReaderDisplayMode.WEBTOON) {
-                    Text(if (rightToLeft) "RTL" else "LTR")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ReaderDisplayMode.entries.forEach { mode ->
+                    if (mode == displayMode) Button(onClick = {}, enabled = false) { Text(mode.label) }
+                    else OutlinedButton(onClick = { onDisplayModeChange(mode) }) { Text(mode.label) }
+                }
+                OutlinedButton(onClick = { onEinkFlashEnabledChange(!einkFlashEnabled) }) {
+                    Text(if (einkFlashEnabled) "Flash on turn" else "No flash")
                 }
                 Box {
-                    OutlinedButton(onClick = { paletteMenuExpanded = true }) { Text(palette.label) }
-                    DropdownMenu(expanded = paletteMenuExpanded, onDismissRequest = { paletteMenuExpanded = false }) {
-                        ReaderPalette.entries.forEach { palette ->
-                            DropdownMenuItem(
-                                text = { Text(palette.label) },
-                                onClick = { onPaletteChange(palette); paletteMenuExpanded = false },
-                            )
+                    OutlinedButton(onClick = { flashColorMenuExpanded = true }) { Text("Flash " + einkFlashColor.lowercase()) }
+                    DropdownMenu(expanded = flashColorMenuExpanded, onDismissRequest = { flashColorMenuExpanded = false }) {
+                        listOf("WHITE", "BLACK").forEach { color ->
+                            DropdownMenuItem(text = { Text(color.lowercase().replaceFirstChar { it.uppercase() }) }, onClick = {
+                                onEinkFlashColorChange(color)
+                                flashColorMenuExpanded = false
+                            })
                         }
                     }
                 }
-                OutlinedButton(onClick = onBack) { Text("Close") }
+                Box {
+                    OutlinedButton(onClick = { zoomMenuExpanded = true }) { Text("Double tap " + doubleTapZoom + "x") }
+                    DropdownMenu(expanded = zoomMenuExpanded, onDismissRequest = { zoomMenuExpanded = false }) {
+                        listOf(1.5f, 2f, 2.5f, 3f, 4f).forEach { value ->
+                            DropdownMenuItem(text = { Text(value.toString() + "x") }, onClick = {
+                                onDoubleTapZoomChange(value)
+                                zoomMenuExpanded = false
+                            })
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Crop", color = Muted, fontSize = 12.sp)
+                Slider(
+                    value = cropPercent.toFloat(),
+                    onValueChange = { onCropPercentChange(it.toInt().coerceIn(0, 40)) },
+                    valueRange = 0f..40f,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(cropPercent.toString() + "%", color = Muted, fontSize = 12.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Tap zones", color = Muted, fontSize = 11.sp)
+                Box {
+                    OutlinedButton(onClick = { leftActionMenuExpanded = true }) { Text("Left: " + tapLeftAction.label) }
+                    DropdownMenu(expanded = leftActionMenuExpanded, onDismissRequest = { leftActionMenuExpanded = false }) {
+                        ReaderTapAction.entries.forEach { action ->
+                            DropdownMenuItem(text = { Text(action.label) }, onClick = {
+                                onTapLeftActionChange(action)
+                                leftActionMenuExpanded = false
+                            })
+                        }
+                    }
+                }
+                Box {
+                    OutlinedButton(onClick = { centerActionMenuExpanded = true }) { Text("Center: " + tapCenterAction.label) }
+                    DropdownMenu(expanded = centerActionMenuExpanded, onDismissRequest = { centerActionMenuExpanded = false }) {
+                        ReaderTapAction.entries.forEach { action ->
+                            DropdownMenuItem(text = { Text(action.label) }, onClick = {
+                                onTapCenterActionChange(action)
+                                centerActionMenuExpanded = false
+                            })
+                        }
+                    }
+                }
+                Box {
+                    OutlinedButton(onClick = { rightActionMenuExpanded = true }) { Text("Right: " + tapRightAction.label) }
+                    DropdownMenu(expanded = rightActionMenuExpanded, onDismissRequest = { rightActionMenuExpanded = false }) {
+                        ReaderTapAction.entries.forEach { action ->
+                            DropdownMenuItem(text = { Text(action.label) }, onClick = {
+                                onTapRightActionChange(action)
+                                rightActionMenuExpanded = false
+                            })
+                        }
+                    }
+                }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ReaderDisplayMode.entries.forEach { mode ->
-                if (mode == displayMode) Button(onClick = {}, enabled = false) { Text(mode.label) }
-                else OutlinedButton(onClick = { onDisplayModeChange(mode) }) { Text(mode.label) }
-            }
-        }
-        if (displayMode == ReaderDisplayMode.WEBTOON) {
+
+        if (effectiveDisplayMode == ReaderDisplayMode.WEBTOON) {
             WebtoonReader(
                 pageCount = pageCount,
                 initialPage = pageIndex,
@@ -1793,19 +2050,21 @@ private fun ReaderScreen(
                 Modifier.fillMaxWidth().weight(1f)
                     .background(readerBackground, RoundedCornerShape(10.dp))
                     .padding(12.dp)
+                    .clipToBounds()
                     .transformable(transformState)
-                    .pointerInput(pageIndex, pageCount, rightToLeft, displayMode) {
-                        val centerX = size.width / 2f
+                    .pointerInput(pageIndex, pageCount, rightToLeft, effectiveDisplayMode, tapLeftAction, tapCenterAction, tapRightAction) {
                         detectTapGestures(
                             onTap = { offset ->
-                                if (offset.x >= centerX) {
-                                    if (rightToLeft) movePrevious() else moveNext()
-                                } else {
-                                    if (rightToLeft) moveNext() else movePrevious()
+                                val zone = (offset.x / size.width * 3f).toInt().coerceIn(0, 2)
+                                val action = when (zone) {
+                                    0 -> tapLeftAction
+                                    1 -> tapCenterAction
+                                    else -> tapRightAction
                                 }
+                                performTapAction(action)
                             },
                             onDoubleTap = {
-                                zoom = if (zoom > 1f) 1f else 2f
+                                zoom = if (zoom > 1f) 1f else doubleTapZoom
                             },
                         )
                     },
@@ -1813,7 +2072,7 @@ private fun ReaderScreen(
             ) {
                 when {
                     loading -> CircularProgressIndicator()
-                    image != null && displayMode == ReaderDisplayMode.DOUBLE_PAGE -> {
+                    image != null && effectiveDisplayMode == ReaderDisplayMode.DOUBLE_PAGE -> {
                         Row(
                             Modifier.fillMaxSize(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1826,8 +2085,12 @@ private fun ReaderScreen(
                                         Image(
                                             bitmap = pageImage,
                                             contentDescription = "Reading page " + (pageIndex + index + 1),
-                                            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom),
-                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize().graphicsLayer(
+                                                scaleX = zoom * imageScale,
+                                                scaleY = zoom * imageScale,
+                                            ),
+                                            contentScale = imageContentScale,
+                                            colorFilter = imageFilter,
                                         )
                                     } else if (index == 1) {
                                         Text("End of chapter", color = Muted)
@@ -1839,8 +2102,12 @@ private fun ReaderScreen(
                     image != null -> Image(
                         bitmap = image,
                         contentDescription = "Reading page " + (pageIndex + 1),
-                        modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom),
-                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer(
+                            scaleX = zoom * imageScale,
+                            scaleY = zoom * imageScale,
+                        ),
+                        contentScale = imageContentScale,
+                        colorFilter = imageFilter,
                     )
                     text != null -> LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
                         item {
@@ -1855,19 +2122,29 @@ private fun ReaderScreen(
                     }
                     else -> Text("No page content is available.", color = Muted)
                 }
+                if (flashVisible) {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            if (einkFlashColor == "BLACK") Color.Black else Color.White,
+                        ),
+                    )
+                }
             }
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            OutlinedButton(onClick = movePrevious, enabled = pageIndex > 0 && !loading) { Text("Previous") }
-            val displayedPage = if (displayMode == ReaderDisplayMode.DOUBLE_PAGE) {
-                (pageIndex + 1).toString() + "–" + (pageIndex + minOf(2, pageCount - pageIndex)).coerceAtLeast(pageIndex + 1)
-            } else (pageIndex + 1).toString()
-            Text("  " + displayedPage + " / " + pageCount + "  ", color = Muted)
-            Button(onClick = moveNext, enabled = pageIndex < pageCount - 1 && !loading) { Text("Next") }
+        if (controlsVisible) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                OutlinedButton(onClick = movePrevious, enabled = pageIndex > 0 && !loading) { Text("Previous") }
+                val displayedPage = if (effectiveDisplayMode == ReaderDisplayMode.DOUBLE_PAGE) {
+                    (pageIndex + 1).toString() + "–" +
+                        (pageIndex + minOf(2, pageCount - pageIndex)).coerceAtLeast(pageIndex + 1)
+                } else (pageIndex + 1).toString()
+                Text("  " + displayedPage + " / " + pageCount + "  ", color = Muted)
+                Button(onClick = moveNext, enabled = pageIndex < pageCount - 1 && !loading) { Text("Next") }
+            }
         }
     }
 }
