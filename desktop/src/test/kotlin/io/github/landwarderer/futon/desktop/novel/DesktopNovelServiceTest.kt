@@ -217,6 +217,17 @@ class DesktopNovelServiceTest {
         val queryResults = service.filterLnoriCatalog(catalog, "glass author", 1)
         assertEquals(listOf("A Story"), queryResults.map { it.title })
 
+        val defaultQueryResults = service.filterLnoriCatalog(catalog, "glass", 1)
+        assertEquals(listOf("The Glass Archive", "Glass", "A Story"), defaultQueryResults.map { it.title })
+
+        val relevanceResults = service.filterLnoriCatalog(
+            catalog,
+            "glass",
+            1,
+            DesktopNovelSearchOptions(sortOrder = DesktopNovelSortOrder.RELEVANCE),
+        )
+        assertEquals(listOf("Glass", "The Glass Archive", "A Story"), relevanceResults.map { it.title })
+
         val alphabetical = service.filterLnoriCatalog(
             catalog,
             "",
