@@ -217,13 +217,17 @@ private enum class Destination(val label: String) {
 }
 
 fun main(args: Array<String>) {
+    if (args.contains("--diagnostics")) {
+        printDesktopDiagnostics()
+        return
+    }
     if (args.contains("--version") || args.contains("-V")) {
         println("Futon Desktop 10.0.0")
         return
     }
     if (args.contains("--help") || args.contains("-h")) {
         println("Futon Desktop 10.0.0")
-        println("Usage: futon [--version] [--help] [--background-download-worker]")
+        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker]")
         return
     }
     if (args.contains("--background-download-worker")) {
@@ -240,6 +244,70 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+private fun printDesktopDiagnostics() {
+    val home = Path.of(System.getProperty("user.home"))
+    val dataHome = System.getenv("XDG_DATA_HOME")
+        ?.takeIf { it.isNotBlank() }
+        ?.let(Path::of)
+        ?: home.resolve(".local/share")
+    val dataDirectory = dataHome.resolve("futon")
+    val javaVersion = System.getProperty("java.version")
+    val architecture = System.getProperty("os.arch")
+    val osName = System.getProperty("os.name")
+    val graphicsAvailable = runCatching { !java.awt.GraphicsEnvironment.isHeadless() }.getOrDefault(false)
+    val ffmpeg = findExecutable("ffmpeg")
+    val secretTool = findExecutable("secret-tool")
+    val systemctl = findExecutable("systemctl")
+    val formats = runCatching {
+        ImageIO.scanForPlugins()
+        ImageIO.getReaderFileSuffixes().map(String::lowercase).distinct().sorted()
+    }.getOrDefault(emptyList())
+    val writable = runCatching {
+        Files.createDirectories(dataDirectory)
+        val probe = Files.createTempFile(dataDirectory, ".futon-diagnostics-", ".tmp")
+        Files.deleteIfExists(probe)
+        true
+    }.getOrDefault(false)
+    val systemdUserManager = systemctl != null &&
+        runDiagnosticProcess(listOf(systemctl, "--user", "show-environment")) != null
+    val lingering = if (systemdUserManager) {
+        runDiagnosticProcess(listOf("loginctl", "show-user", "--property=Linger", "--value"))?.trim() == "yes"
+    } else {
+        false
+    }
+    println("Futon Desktop diagnostics")
+    println("Operating system: $osName")
+    println("Architecture: $architecture")
+    println("Java runtime: $javaVersion")
+    println("Application data: $dataDirectory (\${if (writable) "writable" else "NOT WRITABLE"})")
+    println("Graphics session: \${if (graphicsAvailable) "available" else "headless or unavailable"}")
+    println("ImageIO reader suffixes: \${formats.joinToString(", ").ifBlank { "none discovered" }}")
+    println("AVIF reader: \${if ("avif" in formats) "available" else "unavailable"}")
+    println("WebP reader: \${if ("webp" in formats) "available" else "unavailable"}")
+    println("FFmpeg fallback: \${ffmpeg ?: "not installed"}")
+    println("Secret Service CLI: \${secretTool ?: "not installed"}")
+    println("systemd user manager: \${if (systemdUserManager) "available" else "unavailable"}")
+    println("systemd lingering: \${if (lingering) "enabled" else "not enabled or unavailable"}")
+    println(
+        "Display variables: DISPLAY=\${System.getenv("DISPLAY").orEmpty().ifBlank { "(unset)" }}; " +
+            "WAYLAND_DISPLAY=\${System.getenv("WAYLAND_DISPLAY").orEmpty().ifBlank { "(unset)" }}",
+    )
+}
+
+private fun findExecutable(name: String): String? =
+    runDiagnosticProcess(listOf("sh", "-lc", "command -v " + name))?.trim()?.takeIf { it.isNotBlank() }
+
+private fun runDiagnosticProcess(command: List<String>): String? = runCatching {
+    val process = ProcessBuilder(command).redirectErrorStream(true).start()
+    if (!process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) {
+        process.destroyForcibly()
+        null
+    } else {
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        if (process.exitValue() == 0) output else null
+    }
+}.getOrNull()
 
 @Composable
 private fun FutonDesktopApp() {
