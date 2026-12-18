@@ -10,6 +10,7 @@ import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.novel.DesktopNovel
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.futon.desktop.novel.requireNovelChapterDownloadable
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -159,6 +160,7 @@ class DesktopNovelDownloadManager(
     }
 
     fun enqueue(novel: DesktopNovel, chapter: DesktopNovelChapter) {
+        requireNovelChapterDownloadable(chapter)
         val id = novel.sourceId + ":" + digest(novel.id + ":" + chapter.id)
         synchronized(lock) {
             if (mutableState.value.any { it.id == id && it.status != DesktopNovelDownloadStatus.FAILED }) return
