@@ -244,7 +244,16 @@ class DesktopNovelService(
 
     suspend fun read(chapter: DesktopNovelChapter, sourceId: String): DesktopNovelContent {
         val source = source(sourceId)
-        val url = source.resolve(chapter.url)
+        val url = if (source.id == "lncrawler") {
+            val parsed = URI(chapter.url)
+            require(
+                parsed.scheme.equals("https", ignoreCase = true) &&
+                    parsed.host.equals(LNCRAWLER_API_HOST, ignoreCase = true),
+            ) { "LNCrawler returned a chapter URL outside its trusted API host." }
+            parsed.toString()
+        } else {
+            source.resolve(chapter.url)
+        }
         if (source.id == "katnovels") {
             val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
             val article = document.selectFirst(
@@ -681,7 +690,7 @@ class DesktopNovelService(
                 val title = jsonValue(value, "title").ifBlank {
                     jsonValue(value, "display_title")
                 }.ifBlank { "Chapter $id" }
-                val url = source.resolve("$api".removeSuffix("/") + "/chapter/$id/")
+                val url = "$api".removeSuffix("/") + "/chapter/$id/"
                 result.putIfAbsent(id, DesktopNovelChapter(id, title, url, result.size))
             }
             page++
@@ -765,6 +774,7 @@ class DesktopNovelService(
         sources.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown light novel source: $id")
 
     companion object {
+        private const val LNCRAWLER_API_HOST = "api.lncrawler.monster"
         private const val MAX_RESPONSE_BYTES = 16L * 1024L * 1024L
         private const val MAX_CHAPTER_HTML_CHARS = 8_000_000
         private const val MAX_CHAPTER_TEXT_CHARS = 4_000_000
