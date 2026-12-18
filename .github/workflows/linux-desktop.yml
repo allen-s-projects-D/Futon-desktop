@@ -136,9 +136,15 @@ jobs:
           TOOL="desktop/build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
           OUTPUT="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
           mkdir -p "$APP_DIR/usr/lib/futon" "$APP_DIR/usr/bin" desktop/build/outputs
-          # Dereference app-image symlinks so the standalone tree has no
-          # references back to the build or installation prefix.
-          cp -aL "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
+          cp -a "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
+          LAUNCHER_SOURCE="$APP_ROOT/bin/futon"
+          if [[ -L "$LAUNCHER_SOURCE" ]]; then
+            LAUNCHER_TARGET="$(readlink -f "$LAUNCHER_SOURCE" || true)"
+            if [[ -n "$LAUNCHER_TARGET" && -x "$LAUNCHER_TARGET" ]]; then
+              cp --remove-destination "$LAUNCHER_TARGET" "$APP_DIR/usr/lib/futon/bin/futon"
+              chmod +x "$APP_DIR/usr/lib/futon/bin/futon"
+            fi
+          fi
           cat > "$APP_DIR/AppRun" <<'EOF'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
@@ -148,9 +154,15 @@ jobs:
           exec "$APP_ROOT/bin/futon" "$@"
           EOF
           chmod +x "$APP_DIR/AppRun"
-          test -x "$APP_DIR/usr/lib/futon/bin/futon"
-          echo "AppImage launcher tree:"
-          ls -la "$APP_DIR/usr/lib/futon/bin" "$APP_DIR/usr/lib/futon/lib"
+          echo "AppImage source launcher:"
+          ls -la "$APP_ROOT/bin"
+          echo "AppImage destination launcher:"
+          ls -la "$APP_DIR/usr/lib/futon/bin"
+          find "$APP_DIR/usr/lib/futon" -maxdepth 3 -type f -name 'futon*' -print
+          if [[ ! -x "$APP_DIR/usr/lib/futon/bin/futon" ]]; then
+            echo "Expected AppImage launcher was not copied as an executable." >&2
+            exit 1
+          fi
           file "$APP_ROOT/bin/futon" "$APP_DIR/usr/lib/futon/bin/futon"
           echo "Resolved AppImage launcher: $(readlink -f "$APP_DIR/usr/lib/futon/bin/futon")"
           echo "Launcher dependencies:"
