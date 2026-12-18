@@ -50,7 +50,7 @@ FBINK="${FUTON_FBINK:-fbink}"
 FBINK_CAPABLE=false
 if { [[ "$FBINK" == */* && -x "$FBINK" ]] || { [[ "$FBINK" != */* ]] && command -v "$FBINK" >/dev/null 2>&1; }; }; then
     FBINK_HELP="$("$FBINK" --help 2>&1 || true)"
-    if grep -Fq -- "--image" <<<"$FBINK_HELP" && grep -Fq -- "--waveform" <<<"$FBINK_HELP"; then
+    if grep -Fq -- "--image" <<<"$FBINK_HELP" && grep -Fq -- "-W, --waveform MODE" <<<"$FBINK_HELP"; then
         FBINK_CAPABLE=true
         echo "E-Ink hardware backend: device-specific FBInk image and waveform controls detected."
         echo "A real panel refresh must still be verified on the target E-Ink reader."
