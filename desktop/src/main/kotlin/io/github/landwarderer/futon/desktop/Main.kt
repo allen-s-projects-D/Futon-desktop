@@ -672,6 +672,20 @@ private fun FutonDesktopApp() {
                             }
                         }
                     }
+                    val triggerKey = DesktopLibraryStore.remoteId(manga) + ":" + chapter.id
+                    val autoCount = downloadPolicy.smartDownloadNextChapters
+                    if (autoCount > 0 && triggerKey !in smartDownloadTriggered) {
+                        smartDownloadTriggered = smartDownloadTriggered + triggerKey
+                        val chapters = manga.chapters.orEmpty()
+                        val currentIndex = chapters.indexOfFirst { it.id == chapter.id }
+                        if (currentIndex >= 0) {
+                            val nextChapters = chapters.drop(currentIndex + 1).take(autoCount)
+                            nextChapters.forEach { nextChapter -> downloadManager.enqueue(manga, nextChapter) }
+                            if (nextChapters.isNotEmpty()) {
+                                busyMessage = "Smart downloads queued the next " + nextChapters.size + " chapters."
+                            }
+                        }
+                    }
                 }
             }
         }
