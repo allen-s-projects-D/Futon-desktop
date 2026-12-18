@@ -105,20 +105,57 @@ data class DesktopTrackingMetadata(
     val volumes: String? = null,
     val volumeProgress: String? = null,
     val communityRating: String? = null,
+    val communityRatingLabel: String = "Community rating",
     val rank: String? = null,
+    val rankLabel: String = "Provider rank",
     val popularity: String? = null,
+    val popularityLabel: String = "Popularity",
     val genres: List<String> = emptyList(),
     val scoreScale: String? = null,
     val availabilityNotes: List<String> = emptyList(),
 )
 
+internal data class DesktopTrackingMetadataMetricLabels(
+    val communityRating: String,
+    val rank: String,
+    val popularity: String,
+)
+
+internal fun trackingMetadataMetricLabels(service: DesktopTrackingService): DesktopTrackingMetadataMetricLabels =
+    when (service) {
+        DesktopTrackingService.ANILIST -> DesktopTrackingMetadataMetricLabels(
+            communityRating = "Average score (/100)",
+            rank = "Rated rank",
+            popularity = "Users with title on list",
+        )
+        DesktopTrackingService.MYANIMELIST -> DesktopTrackingMetadataMetricLabels(
+            communityRating = "Mean score (/10)",
+            rank = "MyAnimeList rank",
+            popularity = "Popularity rank",
+        )
+        DesktopTrackingService.KITSU -> DesktopTrackingMetadataMetricLabels(
+            communityRating = "Average rating (/100)",
+            rank = "Rating rank",
+            popularity = "Popularity rank",
+        )
+        DesktopTrackingService.SHIKIMORI -> DesktopTrackingMetadataMetricLabels(
+            communityRating = "Community score (/10)",
+            rank = "Ranked position",
+            popularity = "Popularity position",
+        )
+    }
+
+internal fun shikimoriMetadataRank(response: JsonObject): String? =
+    response["ranked"]?.jsonPrimitive?.contentOrNull
+        ?: response["rank"]?.jsonPrimitive?.contentOrNull
+
 internal fun desktopTrackingMetadataAvailabilityNotes(metadata: DesktopTrackingMetadata): List<String> = buildList {
     if (metadata.synopsis.isNullOrBlank()) add("Synopsis")
     if (metadata.chapters.isNullOrBlank()) add("Total chapter count")
     if (metadata.volumes.isNullOrBlank()) add("Total volume count")
-    if (metadata.communityRating.isNullOrBlank()) add("Community rating")
-    if (metadata.rank.isNullOrBlank()) add("Provider rank")
-    if (metadata.popularity.isNullOrBlank()) add("Popularity")
+    if (metadata.communityRating.isNullOrBlank()) add(metadata.communityRatingLabel)
+    if (metadata.rank.isNullOrBlank()) add(metadata.rankLabel)
+    if (metadata.popularity.isNullOrBlank()) add(metadata.popularityLabel)
     if (metadata.genres.isEmpty()) add("Genres")
     if (metadata.volumeProgress.isNullOrBlank()) {
         when (metadata.service) {
@@ -707,7 +744,7 @@ class DesktopScrobblingManager(
                     volumes = response["num_volumes"]?.jsonPrimitive?.contentOrNull,
                     volumeProgress = listEntry?.get("num_volumes_read")?.jsonPrimitive?.contentOrNull,
                     communityRating = response["mean"]?.jsonPrimitive?.contentOrNull,
-                    rank = response["rank"]?.jsonPrimitive?.contentOrNull,
+                    rank = shikimoriMetadataRank(response),
                     popularity = response["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.orEmpty(),
                     scoreScale = trackingScoreScale(service),
@@ -786,8 +823,14 @@ class DesktopScrobblingManager(
                 )
             }
         }
-        val normalizedMetadata = metadata.copy(
-            availabilityNotes = desktopTrackingMetadataAvailabilityNotes(metadata),
+        val labels = trackingMetadataMetricLabels(service)
+        val labelledMetadata = metadata.copy(
+            communityRatingLabel = labels.communityRating,
+            rankLabel = labels.rank,
+            popularityLabel = labels.popularity,
+        )
+        val normalizedMetadata = labelledMetadata.copy(
+            availabilityNotes = desktopTrackingMetadataAvailabilityNotes(labelledMetadata),
         )
         synchronized(links) {
             val index = links.indexOfFirst { it.service == service && it.sourceKey == sourceKey }
