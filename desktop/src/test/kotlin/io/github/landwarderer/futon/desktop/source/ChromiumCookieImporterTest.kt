@@ -58,6 +58,9 @@ class ChromiumCookieImporterTest {
         val result = ChromiumCookieImporter.readCookies(profile, "https://reader.example.org/chapter/1".toHttpUrl())
         assertEquals(setOf("plain", "secret"), result.cookies.map { it.name }.toSet())
         assertTrue(result.cookies.all { it.secure && it.httpOnly })
+        val expectedExpiry = expires / 1_000L - 11_644_736_000_000L
+        val actualExpiry = result.cookies.first { it.name == "plain" }.expiresAt
+        assertTrue(kotlin.math.abs(actualExpiry - expectedExpiry) < 1_000L, "Chromium expiry must be converted to Unix milliseconds.")
     }
 
     private fun encrypt(value: String, password: String, prefix: String): ByteArray {

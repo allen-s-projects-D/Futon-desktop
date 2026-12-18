@@ -106,7 +106,7 @@ object ChromiumCookieImporter {
                             value(value)
                             if (domainCookie) domain(domain) else hostOnlyDomain(domain)
                             path(path)
-                            if (expiry > 0L) expiresAt(expiry / 1_000L - 11_644_473_600L)
+                            if (expiry > 0L) expiresAt(expiry / 1_000L - 11_644_736_000_000L)
                             if (rows.getInt("is_secure") != 0) secure()
                             if (rows.getInt("is_httponly") != 0) httpOnly()
                         }.build()
