@@ -586,6 +586,8 @@ class DesktopNovelService(
         novel: DesktopNovel,
         document: org.jsoup.nodes.Document,
     ): DesktopNovelDetails {
+        val title = document.selectFirst("h1, .fiction-title")?.text()?.trim()
+            ?.takeIf(String::isNotBlank) ?: novel.title
         val cover = document.selectFirst(".cover-art-container img, img.cover")
             ?.let { it.absUrl("src").ifBlank { it.attr("src") } }
             ?.takeIf(String::isNotBlank) ?: novel.coverUrl
@@ -603,7 +605,7 @@ class DesktopNovelService(
             DesktopNovelChapter(chapterUrl, title, chapterUrl, index)
         }
         return DesktopNovelDetails(
-            novel.copy(coverUrl = cover, description = description, author = author),
+            novel.copy(title = title, coverUrl = cover, description = description, author = author),
             chapters,
         )
     }
