@@ -27,7 +27,13 @@ object DesktopImageDecoder {
             "Image is empty or exceeds the desktop image limit."
         }
         ImageIO.scanForPlugins()
-        val direct = runCatching { decodeWithImageIo(bytes) }.getOrNull()
+        val direct = try {
+            decodeWithImageIo(bytes)
+        } catch (error: IllegalArgumentException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
         if (direct != null) return direct
         return decodeWithFfmpeg(bytes)?.let(::validateDimensions)
     }
