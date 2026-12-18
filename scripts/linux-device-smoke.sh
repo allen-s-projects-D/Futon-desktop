@@ -4,13 +4,29 @@ set -euo pipefail
 APP="${FUTON_BIN:-futon}"
 EXPECTED_VERSION="${FUTON_EXPECTED_VERSION:-10.0.0}"
 CLI_ONLY=false
+EINK_REFRESH=false
 
-if [[ "${1:-}" == "--cli-only" ]]; then
-    CLI_ONLY=true
-elif [[ $# -gt 0 ]]; then
-    echo "Usage: $0 [--cli-only]" >&2
-    exit 2
-fi
+while (($#)); do
+    case "$1" in
+        --cli-only)
+            CLI_ONLY=true
+            ;;
+        --eink-refresh)
+            EINK_REFRESH=true
+            ;;
+        --help|-h)
+            printf 'Usage: %s [--cli-only] [--eink-refresh]\\n' "$0"
+            printf 'For --eink-refresh, set FUTON_EINK_TEST_IMAGE to a local PNG and optionally FUTON_EINK_WAVEFORM.\\n'
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            echo "Usage: $0 [--cli-only] [--eink-refresh]" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
 
 if ! command -v "$APP" >/dev/null 2>&1 && [[ ! -x "$APP" ]]; then
     echo "Futon executable not found: $APP" >&2
@@ -31,16 +47,50 @@ else
 fi
 
 FBINK="${FUTON_FBINK:-fbink}"
+FBINK_CAPABLE=false
 if { [[ "$FBINK" == */* && -x "$FBINK" ]] || { [[ "$FBINK" != */* ]] && command -v "$FBINK" >/dev/null 2>&1; }; }; then
     FBINK_HELP="$("$FBINK" --help 2>&1 || true)"
     if grep -Fq -- "--image" <<<"$FBINK_HELP" && grep -Fq -- "--waveform" <<<"$FBINK_HELP"; then
+        FBINK_CAPABLE=true
         echo "E-Ink hardware backend: device-specific FBInk image and waveform controls detected."
-        echo "A real panel refresh must still be tested on the target E-Ink reader."
+        echo "A real panel refresh must still be verified on the target E-Ink reader."
     else
         echo "E-Ink hardware backend: generic FBInk detected without waveform support."
     fi
 else
     echo "E-Ink hardware backend: FBInk not found; software E-Ink rendering remains available."
+fi
+
+if [[ "$EINK_REFRESH" == true ]]; then
+    if [[ "$FBINK_CAPABLE" != true ]]; then
+        echo "Cannot run an E-Ink refresh test: the configured FBInk binary lacks device waveform support." >&2
+        exit 1
+    fi
+    TEST_IMAGE="${FUTON_EINK_TEST_IMAGE:-}"
+    if [[ -z "$TEST_IMAGE" || ! -f "$TEST_IMAGE" ]]; then
+        echo "Set FUTON_EINK_TEST_IMAGE to an existing local PNG before using --eink-refresh." >&2
+        exit 2
+    fi
+    WAVEFORM="${FUTON_EINK_WAVEFORM:-GC16}"
+    case "$WAVEFORM" in
+        AUTO|GC16|GL16|DU|A2) ;;
+        *)
+            echo "Unsupported FUTON_EINK_WAVEFORM: $WAVEFORM (use AUTO, GC16, GL16, DU, or A2)." >&2
+            exit 2
+            ;;
+    esac
+    FLASH_FLAG=()
+    case "${FUTON_EINK_FLASH:-0}" in
+        0) ;;
+        1) FLASH_FLAG=(-f) ;;
+        *)
+            echo "FUTON_EINK_FLASH must be 0 or 1." >&2
+            exit 2
+            ;;
+    esac
+    echo "Refreshing the connected panel using waveform $WAVEFORM."
+    "$FBINK" -i "$TEST_IMAGE" -g "w=-2,h=-2" -W "$WAVEFORM" "${FLASH_FLAG[@]}" -w
+    echo "FBInk completed. Visually inspect the panel for ghosting, partial refresh artifacts, and readability."
 fi
 
 if command -v secret-tool >/dev/null 2>&1; then
