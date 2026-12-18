@@ -885,6 +885,8 @@ private fun FutonDesktopApp() {
                         onResume = downloadManager::resume,
                         onRetry = downloadManager::retry,
                         onRemove = downloadManager::remove,
+                        onPriority = downloadManager::updatePriority,
+                        onPriorityNovel = novelDownloadManager::updatePriority,
                         onPauseNovel = novelDownloadManager::pause,
                         onResumeNovel = novelDownloadManager::resume,
                         onRetryNovel = novelDownloadManager::retry,
@@ -892,6 +894,31 @@ private fun FutonDesktopApp() {
                         onOpenNovel = { task ->
                             pendingOfflineNovel = task
                             destination = Destination.Novels
+                        },
+                        policy = downloadPolicy,
+                        onPolicyChange = { downloadPolicy = it },
+                        backgroundServiceInstalled = backgroundServiceInstalled,
+                        backgroundServiceMessage = backgroundServiceMessage,
+                        onInstallBackgroundService = {
+                            runCatching { DesktopBackgroundServiceInstaller.install() }
+                                .onSuccess {
+                                    backgroundServiceInstalled = true
+                                    backgroundServiceMessage = it
+                                    DesktopBackgroundServiceInstaller.trigger()
+                                }
+                                .onFailure {
+                                    backgroundServiceMessage = it.message ?: "Unable to enable background downloads."
+                                }
+                        },
+                        onRemoveBackgroundService = {
+                            runCatching { DesktopBackgroundServiceInstaller.uninstall() }
+                                .onSuccess {
+                                    backgroundServiceInstalled = false
+                                    backgroundServiceMessage = it
+                                }
+                                .onFailure {
+                                    backgroundServiceMessage = it.message ?: "Unable to disable background downloads."
+                                }
                         },
                     )
                     Destination.History -> HistoryScreen(
@@ -1689,19 +1716,114 @@ private fun DownloadsScreen(
     onResume: (String) -> Unit,
     onRetry: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onPriority: (String, Int) -> Unit,
+    onPriorityNovel: (String, Int) -> Unit,
     onPauseNovel: (String) -> Unit,
     onResumeNovel: (String) -> Unit,
     onRetryNovel: (String) -> Unit,
     onRemoveNovel: (String) -> Unit,
     onOpenNovel: (DesktopNovelDownloadItem) -> Unit,
+    policy: DesktopDownloadPolicy,
+    onPolicyChange: (DesktopDownloadPolicy) -> Unit,
+    backgroundServiceInstalled: Boolean,
+    backgroundServiceMessage: String?,
+    onInstallBackgroundService: () -> Unit,
+    onRemoveBackgroundService: () -> Unit,
 ) {
+    var showDownloadSettings by remember { mutableStateOf(false) }
+    var startMenuExpanded by remember { mutableStateOf(false) }
+    var endMenuExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Offline files", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text("Manga and novel chapter queues, plus imported offline files", color = Muted, fontSize = 12.sp)
             }
+            OutlinedButton(onClick = { showDownloadSettings = !showDownloadSettings }) { Text("Download settings") }
             OutlinedButton(onClick = onImport) { Text("Import") }
+        }
+        if (showDownloadSettings) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Background download policy", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Maximum concurrent jobs per queue: " + policy.maxConcurrentPerQueue, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            onPolicyChange(policy.copy(maxConcurrentPerQueue = (policy.maxConcurrentPerQueue - 1).coerceAtLeast(1)))
+                        }) { Text("−") }
+                        TextButton(onClick = {
+                            onPolicyChange(policy.copy(maxConcurrentPerQueue = (policy.maxConcurrentPerQueue + 1).coerceAtMost(4)))
+                        }) { Text("+") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = policy.requireUnmeteredNetwork, onCheckedChange = {
+                            onPolicyChange(policy.copy(requireUnmeteredNetwork = it))
+                        })
+                        Text("Require an unmetered network")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = policy.requireExternalPower, onCheckedChange = {
+                            onPolicyChange(policy.copy(requireExternalPower = it))
+                        })
+                        Text("Require external power")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = policy.offPeakOnly, onCheckedChange = {
+                            onPolicyChange(policy.copy(offPeakOnly = it))
+                        })
+                        Text("Restrict downloads to off-peak hours")
+                    }
+                    if (policy.offPeakOnly) {
+                        val hours = listOf("20:00", "21:00", "22:00", "23:00", "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00", "07:00", "08:00")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box {
+                                OutlinedButton(onClick = { startMenuExpanded = true }) { Text("Start " + policy.offPeakStart) }
+                                DropdownMenu(expanded = startMenuExpanded, onDismissRequest = { startMenuExpanded = false }) {
+                                    hours.forEach { hour ->
+                                        DropdownMenuItem(text = { Text(hour) }, onClick = {
+                                            onPolicyChange(policy.copy(offPeakStart = hour))
+                                            startMenuExpanded = false
+                                        })
+                                    }
+                                }
+                            }
+                            Box {
+                                OutlinedButton(onClick = { endMenuExpanded = true }) { Text("End " + policy.offPeakEnd) }
+                                DropdownMenu(expanded = endMenuExpanded, onDismissRequest = { endMenuExpanded = false }) {
+                                    hours.forEach { hour ->
+                                        DropdownMenuItem(text = { Text(hour) }, onClick = {
+                                            onPolicyChange(policy.copy(offPeakEnd = hour))
+                                            endMenuExpanded = false
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = policy.smartDownloadNextChapters > 0, onCheckedChange = {
+                            onPolicyChange(policy.copy(smartDownloadNextChapters = if (it) 2 else 0))
+                        })
+                        Text("Automatically download the next 2 chapters after finishing a chapter")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = policy.notificationsEnabled, onCheckedChange = {
+                            onPolicyChange(policy.copy(notificationsEnabled = it))
+                        })
+                        Text("Show desktop notifications")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Run when Futon is closed", fontWeight = FontWeight.Medium)
+                            Text("A systemd user timer resumes queued work during your login session.", color = Muted, fontSize = 11.sp)
+                        }
+                        if (backgroundServiceInstalled) OutlinedButton(onClick = onRemoveBackgroundService) { Text("Disable") }
+                        else Button(onClick = onInstallBackgroundService) { Text("Enable") }
+                    }
+                    backgroundServiceMessage?.let { Text(it, color = Gold, fontSize = 11.sp) }
+                    Text("Network, power and time restrictions are checked before tasks start. Queues and files remain local.", color = Muted, fontSize = 11.sp)
+                }
+            }
         }
         if (tasks.isEmpty() && novelTasks.isEmpty() && entries.isEmpty()) EmptyState("Queue manga or novel chapters for offline reading, or import a local CBZ archive.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1711,8 +1833,11 @@ private fun DownloadsScreen(
                         Text(task.mangaTitle, fontWeight = FontWeight.Medium)
                         Text(task.chapterTitle, color = Muted, fontSize = 12.sp)
                         Text(task.status.label + if (task.totalPages > 0) " • ${task.downloadedPages}/${task.totalPages} pages" else "", color = Muted, fontSize = 11.sp)
+                        Text("Priority " + task.priority + " • Attempts " + task.attemptCount, color = Muted, fontSize = 10.sp)
                         if (task.error != null) Text(task.error, color = Color(0xFFFFB4A9), fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onPriority(task.id, (task.priority - 1).coerceAtLeast(-5)) }) { Text("Lower priority") }
+                            TextButton(onClick = { onPriority(task.id, (task.priority + 1).coerceAtMost(5)) }) { Text("Raise priority") }
                             when (task.status) {
                                 DesktopDownloadStatus.QUEUED, DesktopDownloadStatus.DOWNLOADING -> OutlinedButton(onClick = { onPause(task.id) }) { Text("Pause") }
                                 DesktopDownloadStatus.PAUSED -> Button(onClick = { onResume(task.id) }) { Text("Resume") }
@@ -1730,12 +1855,14 @@ private fun DownloadsScreen(
                         Text(task.novelTitle, fontWeight = FontWeight.Medium)
                         Text(task.chapterTitle + " • " + task.sourceName, color = Muted, fontSize = 12.sp)
                         Text(
-                            task.status.label,
+                            task.status.label + " • priority " + task.priority + " • attempts " + task.attemptCount,
                             color = if (task.status == DesktopNovelDownloadStatus.FAILED) Color(0xFFFFB4A9) else Muted,
                             fontSize = 11.sp,
                         )
                         if (task.error != null) Text(task.error, color = Color(0xFFFFB4A9), fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onPriorityNovel(task.id, (task.priority - 1).coerceAtLeast(-5)) }) { Text("Lower") }
+                            TextButton(onClick = { onPriorityNovel(task.id, (task.priority + 1).coerceAtMost(5)) }) { Text("Raise") }
                             when (task.status) {
                                 DesktopNovelDownloadStatus.QUEUED, DesktopNovelDownloadStatus.DOWNLOADING ->
                                     OutlinedButton(onClick = { onPauseNovel(task.id) }) { Text("Pause") }
