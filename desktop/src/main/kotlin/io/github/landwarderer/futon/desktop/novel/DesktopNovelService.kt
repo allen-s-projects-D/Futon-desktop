@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
