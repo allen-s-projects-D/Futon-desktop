@@ -1363,11 +1363,13 @@ private fun FutonDesktopApp() {
                                     page.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
                                 } else page.image
                                 if (readerEinkMode && readerEinkHardwareRefresh && image != null) {
-                                    DesktopEInkHardwareController.refresh(
-                                        image,
-                                        readerEinkWaveform,
-                                        readerEinkFlashEnabled,
-                                    )
+                                    withContext(Dispatchers.IO) {
+                                        DesktopEInkHardwareController.refresh(
+                                            image,
+                                            readerEinkWaveform,
+                                            readerEinkFlashEnabled,
+                                        )
+                                    }
                                 }
                                 ReaderPageContent(image = image?.toComposeImageBitmap(), text = page.text)
                             } else {
