@@ -1256,6 +1256,7 @@ private fun FutonDesktopApp() {
                         installed = installedExtensions,
                         repositoryManager = extensionRepositoryManager,
                         repositoryState = extensionRepositoryState,
+                        context = parserContext,
                     )
                     Destination.Tracking -> TrackingScreen(
                         manager = scrobblingManager,
@@ -3890,10 +3891,12 @@ private suspend fun loadRemoteImage(
     refreshHardware: Boolean = false,
     hardwareWaveform: String = "AUTO",
     hardwareFlash: Boolean = false,
+    requestHeaders: Map<String, String> = emptyMap(),
 ): ImageBitmap? {
     val builder = Request.Builder().url(url).get()
     parser?.source?.let { builder.tag(org.koitharu.kotatsu.parsers.model.MangaSource::class.java, it) }
     parser?.getRequestHeaders()?.forEach { (name, value) -> builder.header(name, value) }
+    requestHeaders.forEach { (name, value) -> builder.header(name, value) }
     return context.httpClient.newCall(builder.build()).execute().use { response ->
         val responseBody = response.body ?: return@use null
         if (!response.isSuccessful) {
@@ -4563,15 +4566,31 @@ private fun ExtensionManagementScreen(
     installed: List<io.github.landwarderer.futon.desktop.extensions.DesktopInstalledExtension>,
     repositoryManager: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager,
     repositoryState: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryState,
+    context: DesktopMangaLoaderContext,
 ) {
     val scope = rememberCoroutineScope()
-    val sources = remember(installed) { manager.sources() }
+    val nativeSources = remember(installed) { manager.sources() }
+    var suwayomiSources by remember {
+        mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource>>(emptyList())
+    }
+    val sources = nativeSources + suwayomiSources
+    var suwayomiBaseUrl by remember { mutableStateOf("http://127.0.0.1:4567") }
+    var suwayomiUsername by remember { mutableStateOf("") }
+    var suwayomiPassword by remember { mutableStateOf("") }
+    var suwayomiClient by remember {
+        mutableStateOf<io.github.landwarderer.futon.desktop.extensions.SuwayomiServerClient?>(null)
+    }
+    var connectingSuwayomi by remember { mutableStateOf(false) }
+    var extensionPageUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    var extensionPageIndex by remember { mutableStateOf(0) }
+    var extensionPageImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var extensionPageHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var candidate by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var downloadUrl by remember { mutableStateOf("") }
     var repositoryUrl by remember { mutableStateOf("") }
     var checkingDownload by remember { mutableStateOf(false) }
-    var selectedSourceId by remember(sources) { mutableStateOf(sources.firstOrNull()?.id.orEmpty()) }
+    var selectedSourceId by remember(nativeSources) { mutableStateOf(nativeSources.firstOrNull()?.id.orEmpty()) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopManga>>(emptyList()) }
     var chapters by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopChapter>>(emptyList()) }
