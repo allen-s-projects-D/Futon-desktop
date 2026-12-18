@@ -31,6 +31,18 @@ class DesktopImageDecoderTest {
     }
 
     @Test
+    fun registersBundledTwelveMonkeysReaders() {
+        ImageIO.scanForPlugins()
+        val expectedSuffixes = setOf("pcx", "psd", "pnm", "tga", "icns", "iff", "hdr", "sgi", "xwd")
+        val availableSuffixes = ImageIO.getReaderFileSuffixes().map(String::lowercase).toSet()
+        val missing = expectedSuffixes - availableSuffixes
+        assertTrue(
+            missing.isEmpty(),
+            "Bundled ImageIO readers are missing suffixes: " + missing.joinToString(),
+        )
+    }
+
+    @Test
     fun rejectsOversizedImageDimensionsBeforeDecodingBitmap() {
         val source = BufferedImage(12, 8, BufferedImage.TYPE_INT_RGB)
         val bytes = ByteArrayOutputStream().also { ImageIO.write(source, "png", it) }.toByteArray()
