@@ -115,7 +115,7 @@ class DesktopNovelServiceTest {
                 title = "The Glass Archive",
                 url = "https://lnori.com/series/z",
                 author = "Author Z",
-                publishedYear = 2022,
+                publishedYear = 2025,
                 sourceRelevance = 20,
             ),
             DesktopNovel(
@@ -125,7 +125,7 @@ class DesktopNovelServiceTest {
                 title = "Glass",
                 url = "https://lnori.com/series/a",
                 author = "Other",
-                publishedYear = 2024,
+                publishedYear = 2020,
                 sourceRelevance = 10,
             ),
             DesktopNovel(
@@ -135,7 +135,7 @@ class DesktopNovelServiceTest {
                 title = "A Story",
                 url = "https://lnori.com/series/b",
                 author = "Glass Author",
-                publishedYear = 2025,
+                publishedYear = 2022,
                 sourceRelevance = 5,
             ),
         )
@@ -157,7 +157,7 @@ class DesktopNovelServiceTest {
             1,
             DesktopNovelSearchOptions(sortOrder = DesktopNovelSortOrder.NEWEST),
         )
-        assertEquals(listOf("A Story", "Glass", "The Glass Archive"), newest.map { it.title })
+        assertEquals(listOf("The Glass Archive", "A Story", "Glass"), newest.map { it.title })
     }
 
     @Test
