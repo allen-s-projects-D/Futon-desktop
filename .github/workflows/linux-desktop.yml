@@ -59,6 +59,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb
 
+      - name: Validate physical-host verification script
+        run: bash -n desktop/scripts/verify-linux-install.sh
+
       - name: Run desktop tests and checks
         working-directory: desktop
         run: ../gradlew --no-daemon --stacktrace test check
@@ -160,6 +163,7 @@ jobs:
           sudo apt-get install --yes "${DEB[0]}"
           command -v futon
           futon --version | grep -F "Futon Desktop 10.0.0"
+          bash desktop/scripts/verify-linux-install.sh
           set +e
           timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 futon
           GUI_STATUS=$?
