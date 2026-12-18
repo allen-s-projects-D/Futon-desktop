@@ -9,7 +9,7 @@ class SuwayomiServerClientTest {
     fun acceptsLocalHttpAndRemoteHttpsServerAddresses() {
         assertEquals("http://127.0.0.1:4567/", parseSuwayomiServerUrl("http://127.0.0.1:4567").toString())
         assertEquals("http://localhost:4567/", parseSuwayomiServerUrl("http://localhost:4567/").toString())
-        assertEquals("https://reader.example:443/", parseSuwayomiServerUrl("https://reader.example").toString())
+        assertEquals("https://reader.example/", parseSuwayomiServerUrl("https://reader.example").toString())
     }
 
     @Test
