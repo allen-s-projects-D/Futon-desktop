@@ -3,12 +3,26 @@ package io.github.landwarderer.futon.desktop.novel.download
 import java.nio.file.Files
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.futon.desktop.novel.requireNovelChapterDownloadable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class DesktopNovelDownloadQueueStoreTest {
+    @Test
+    fun downloadGuardRejectsLockedChaptersAndAllowsUnlockedChapters() {
+        val unlocked = DesktopNovelChapter("free", "Free chapter", "https://example.org/free", 0)
+        val locked = DesktopNovelChapter("paid", "Paid chapter", "https://example.org/paid", 1, isLocked = true)
+
+        requireNovelChapterDownloadable(unlocked)
+        val error = assertFailsWith<IllegalArgumentException> {
+            requireNovelChapterDownloadable(locked)
+        }
+        assertTrue(error.message.orEmpty().contains("marked as locked"))
+    }
+
     @Test
     fun interruptedQueueItemsAreResetForRestart() {
         val directory = Files.createTempDirectory("futon-novel-downloads")
