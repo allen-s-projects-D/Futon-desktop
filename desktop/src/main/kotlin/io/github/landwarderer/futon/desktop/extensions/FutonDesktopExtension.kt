@@ -31,6 +31,7 @@ interface FutonDesktopSource {
 
     suspend fun popular(page: Int): List<FutonDesktopManga> = search("")
     suspend fun latestUpdates(page: Int): List<FutonDesktopManga> = emptyList()
+    suspend fun searchFilters(): List<FutonDesktopFilter> = emptyList()
     suspend fun pages(chapter: FutonDesktopChapter): List<FutonDesktopPage> = emptyList()
 }
 
@@ -91,6 +92,7 @@ interface FutonMihonCatalogueSource {
 
     suspend fun getPopularManga(page: Int): List<FutonMihonManga>
     suspend fun getLatestUpdates(page: Int): List<FutonMihonManga> = emptyList()
+    suspend fun getFilterList(): List<FutonDesktopFilter> = emptyList()
     suspend fun getSearchManga(
         query: String,
         page: Int,
@@ -156,6 +158,8 @@ private class FutonMihonSourceAdapter(
 
     override suspend fun latestUpdates(page: Int): List<FutonDesktopManga> =
         if (supportsLatestUpdates) delegate.getLatestUpdates(page).map(FutonMihonManga::toDesktop) else emptyList()
+
+    override suspend fun searchFilters(): List<FutonDesktopFilter> = delegate.getFilterList()
 
     override suspend fun chapters(manga: FutonDesktopManga): List<FutonDesktopChapter> {
         val sourceManga = manga.toMihon()
