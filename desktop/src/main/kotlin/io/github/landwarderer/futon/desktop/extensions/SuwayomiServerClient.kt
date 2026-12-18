@@ -67,10 +67,10 @@ class SuwayomiServerClient(
         require(authCookieHeader.length <= MAX_COOKIE_HEADER_CHARS) {
             "The Suwayomi cookie header is too large."
         }
-        require('\\r' !in authCookieHeader && '\\n' !in authCookieHeader) {
+        require('\r' !in authCookieHeader && '\n' !in authCookieHeader) {
             "The Suwayomi cookie header must be a single line."
         }
-        if (authUsername.isBlank() && authCookieHeader.isBlank()) authenticationInitialized = true
+        if (authUsername.isBlank() || authCookieHeader.isNotBlank()) authenticationInitialized = true
     }
 
     suspend fun discoverSources(): List<SuwayomiDesktopSource> {
@@ -240,7 +240,14 @@ class SuwayomiServerClient(
             rawGraphQl(query, variables, authorizationHeader())
         } catch (failure: SuwayomiHttpException) {
             if (failure.statusCode != 401 || refreshToken.isNullOrBlank()) throw failure
-            refreshAccessToken()
+            try {
+                refreshAccessToken()
+            } catch (refreshFailure: Exception) {
+                accessToken = null
+                refreshToken = null
+                authenticationInitialized = false
+                ensureAuthenticated()
+            }
             rawGraphQl(query, variables, authorizationHeader())
         }
     }
