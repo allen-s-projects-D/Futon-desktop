@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 
@@ -21,13 +22,17 @@ object DesktopEInkHardwareController {
     private const val PROBE_TIMEOUT_SECONDS = 3L
     private const val REFRESH_TIMEOUT_SECONDS = 45L
     private const val MAX_OUTPUT_CHARS = 4_000
+    private val availabilityCache = ConcurrentHashMap<String, Boolean>()
 
     fun isAvailable(executable: String = configuredExecutable()): Boolean {
         if (executable.isBlank() || '\\n' in executable || '\\r' in executable) return false
-        val output = runCatching { execute(listOf(executable, "--help"), PROBE_TIMEOUT_SECONDS) }.getOrNull()
-            ?: return false
-        val normalized = output.lowercase()
-        return normalized.contains("--image") && normalized.contains("--waveform")
+        return availabilityCache.computeIfAbsent(executable) { candidate ->
+            val output = runCatching {
+                execute(listOf(candidate, "--help"), PROBE_TIMEOUT_SECONDS)
+            }.getOrNull().orEmpty()
+            val normalized = output.lowercase()
+            normalized.contains("--image") && normalized.contains("--waveform")
+        }
     }
 
     /**
@@ -57,16 +62,13 @@ object DesktopEInkHardwareController {
             val command = buildList {
                 add(executable)
                 add("-g")
-                add("file=$imageFile")
+                add("file=$imageFile,w=-2,h=-2")
                 add("-W")
                 add(waveform)
                 if (flash) add("-f")
                 add("-w")
             }
-            val output = execute(command, REFRESH_TIMEOUT_SECONDS)
-            if (output.lowercase().contains("error")) {
-                throw IOException("FBInk reported a hardware refresh error: " + output.take(MAX_OUTPUT_CHARS))
-            }
+            execute(command, REFRESH_TIMEOUT_SECONDS)
         } finally {
             Files.deleteIfExists(imageFile)
         }
