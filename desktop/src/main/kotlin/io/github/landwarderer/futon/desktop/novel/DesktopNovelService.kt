@@ -124,6 +124,23 @@ data class DesktopNovelContent(
     val text: String,
 )
 
+enum class DesktopNovelSortOrder {
+    POPULARITY,
+    NEWEST,
+    ALPHABETICAL,
+    RELEVANCE,
+}
+
+data class DesktopNovelSearchOptions(
+    val includeTags: Set<String> = emptySet(),
+    val excludeTags: Set<String> = emptySet(),
+    val sortOrder: DesktopNovelSortOrder = DesktopNovelSortOrder.RELEVANCE,
+)
+
+data class DesktopNovelFilterOptions(
+    val availableTags: List<String> = emptyList(),
+)
+
 /**
  * Desktop-native light novel catalogue and reader adapter.
  *
@@ -142,12 +159,17 @@ class DesktopNovelService(
         DesktopWuxiaworldClient(httpClient, sources.first { it.id == "wuxiaworld" })
     }
 
-    suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
+    suspend fun search(
+        sourceId: String,
+        query: String,
+        page: Int = 1,
+        options: DesktopNovelSearchOptions = DesktopNovelSearchOptions(),
+    ): List<DesktopNovel> {
         val source = source(sourceId)
         if (source.id == "wuxiaworld") return wuxiaworldClient.search(query, page)
         if (source.id == "lncrawler") return searchLncrawler(source, query, page)
         if (source.id == "lunovel") return searchLuNovel(source, query, page)
-        if (source.id == "lnori") return searchLnori(source, query, page)
+        if (source.id == "lnori") return searchLnori(source, query, page, options)
         if (source.id == "katnovels" && query.isNotBlank()) {
             val ajaxResults = searchKatNovels(source, query)
             if (ajaxResults.isNotEmpty()) return ajaxResults
@@ -798,12 +820,28 @@ class DesktopNovelService(
         }
     }
 
+    suspend fun filterOptions(sourceId: String): DesktopNovelFilterOptions {
+        if (sourceId != "lnori") return DesktopNovelFilterOptions()
+        val source = source(sourceId)
+        val catalog = loadLnoriCatalog(source)
+        return DesktopNovelFilterOptions(
+            availableTags = catalog.flatMap { it.tags }
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter(String::isNotBlank)
+                .distinct()
+                .sorted(),
+        )
+    }
+
     private suspend fun searchLnori(
         source: DesktopNovelSource,
         query: String,
         page: Int,
-    ): List<DesktopNovel> {
-        val catalog = lnoriCacheMutex.withLock {
+        options: DesktopNovelSearchOptions,
+    ): List<DesktopNovel> = filterLnoriCatalog(loadLnoriCatalog(source), query, page, options)
+
+    private suspend fun loadLnoriCatalog(source: DesktopNovelSource): List<DesktopNovel> =
+        lnoriCacheMutex.withLock {
             val cached = lnoriCache
             if (cached != null && System.currentTimeMillis() - cached.first < LNORI_CACHE_TTL_MS) {
                 cached.second
@@ -814,24 +852,47 @@ class DesktopNovelService(
                 fresh
             }
         }
-        val normalized = query.trim().lowercase(Locale.ROOT)
-        val filtered = if (normalized.isBlank()) catalog else catalog.filter { novel ->
-            novel.title.contains(normalized, ignoreCase = true) ||
-                novel.author.orEmpty().contains(normalized, ignoreCase = true) ||
-                novel.tags.any { it.contains(normalized, ignoreCase = true) }
+
+    internal fun filterLnoriCatalog(
+        catalog: List<DesktopNovel>,
+        query: String,
+        page: Int,
+        options: DesktopNovelSearchOptions = DesktopNovelSearchOptions(),
+    ): List<DesktopNovel> {
+        val normalizedQuery = query.trim()
+        val filtered = catalog.filter { novel ->
+            val matchesQuery = normalizedQuery.isBlank() ||
+                novel.title.contains(normalizedQuery, ignoreCase = true) ||
+                novel.author.orEmpty().contains(normalizedQuery, ignoreCase = true)
+            val tags = novel.tags.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+            val includesTags = options.includeTags.all { it.trim().lowercase(Locale.ROOT) in tags }
+            val excludesTags = options.excludeTags.none { it.trim().lowercase(Locale.ROOT) in tags }
+            matchesQuery && includesTags && excludesTags
         }
-        val ordered = if (normalized.isBlank()) {
-            filtered.sortedWith(
-                compareByDescending<DesktopNovel> { it.sourceRelevance ?: 0 }
-                    .thenBy { it.title.lowercase(Locale.ROOT) },
-            )
-        } else {
-            filtered.sortedWith(
-                compareByDescending<DesktopNovel> { it.title.equals(normalized, ignoreCase = true) }
-                    .thenByDescending { it.title.startsWith(normalized, ignoreCase = true) }
+        val normalized = normalizedQuery.lowercase(Locale.ROOT)
+        val titleOrder = compareBy<DesktopNovel> { it.title.lowercase(Locale.ROOT) }
+            .thenBy { it.id }
+        val ordered = when (options.sortOrder) {
+            DesktopNovelSortOrder.NEWEST -> filtered.sortedWith(
+                compareByDescending<DesktopNovel> { it.publishedYear ?: 0 }
                     .thenByDescending { it.sourceRelevance ?: 0 }
-                    .thenBy { it.title.lowercase(Locale.ROOT) },
+                    .then(titleOrder),
             )
+            DesktopNovelSortOrder.ALPHABETICAL -> filtered.sortedWith(titleOrder)
+            DesktopNovelSortOrder.POPULARITY -> filtered.sortedWith(
+                compareByDescending<DesktopNovel> { it.sourceRelevance ?: 0 }
+                    .then(titleOrder),
+            )
+            DesktopNovelSortOrder.RELEVANCE -> if (normalized.isBlank()) {
+                filtered.sortedWith(compareByDescending<DesktopNovel> { it.sourceRelevance ?: 0 }.then(titleOrder))
+            } else {
+                filtered.sortedWith(
+                    compareByDescending<DesktopNovel> { it.title.equals(normalized, ignoreCase = true) }
+                        .thenByDescending { it.title.startsWith(normalized, ignoreCase = true) }
+                        .thenByDescending { it.sourceRelevance ?: 0 }
+                        .then(titleOrder),
+                )
+            }
         }
         val pageSize = 100
         val start = (page.coerceAtLeast(1) - 1) * pageSize
