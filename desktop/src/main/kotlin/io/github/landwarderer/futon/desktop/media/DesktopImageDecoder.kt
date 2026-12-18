@@ -27,17 +27,37 @@ object DesktopImageDecoder {
             "Image is empty or exceeds the desktop image limit."
         }
         ImageIO.scanForPlugins()
-        val direct = runCatching { ImageIO.read(ByteArrayInputStream(bytes)) }.getOrNull()
-        if (direct != null) return validateDimensions(direct)
+        val direct = runCatching { decodeWithImageIo(bytes) }.getOrNull()
+        if (direct != null) return direct
         return decodeWithFfmpeg(bytes)?.let(::validateDimensions)
     }
 
+    private fun decodeWithImageIo(bytes: ByteArray): BufferedImage? {
+        val stream = ImageIO.createImageInputStream(ByteArrayInputStream(bytes)) ?: return null
+        stream.use { input ->
+            val readers = ImageIO.getImageReaders(input)
+            if (!readers.hasNext()) return null
+            val reader = readers.next()
+            try {
+                reader.input = input
+                validateDimensions(reader.getWidth(0), reader.getHeight(0))
+                return reader.read(0)?.let(::validateDimensions)
+            } finally {
+                reader.dispose()
+            }
+        }
+    }
+
     private fun validateDimensions(image: BufferedImage): BufferedImage {
-        val pixels = image.width.toLong() * image.height.toLong()
-        require(image.width > 0 && image.height > 0 && pixels <= MAX_DECODED_PIXELS) {
+        validateDimensions(image.width, image.height)
+        return image
+    }
+
+    private fun validateDimensions(width: Int, height: Int) {
+        val pixels = width.toLong() * height.toLong()
+        require(width > 0 && height > 0 && pixels <= MAX_DECODED_PIXELS) {
             "Image dimensions exceed the desktop reader limit."
         }
-        return image
     }
 
     private fun decodeWithFfmpeg(bytes: ByteArray): BufferedImage? {
