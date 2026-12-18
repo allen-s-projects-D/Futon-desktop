@@ -457,6 +457,7 @@ class SuwayomiServerClient(
     private companion object {
         const val MAX_GRAPHQL_RESPONSE_CHARS = 16 * 1024 * 1024
         const val MAX_COOKIE_HEADER_CHARS = 32_768
+        const val JWT_REFRESH_SKEW_SECONDS = 60L
     }
 
     private class SuwayomiUnauthorizedException(message: String) : IOException(message)
