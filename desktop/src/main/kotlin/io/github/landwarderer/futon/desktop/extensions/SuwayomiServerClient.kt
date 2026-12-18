@@ -23,6 +23,7 @@ import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.net.URI
@@ -94,6 +95,7 @@ class SuwayomiServerClient(
         type: String,
         page: Int,
         query: String = "",
+        sourceBaseUrl: String? = null,
     ): List<FutonDesktopManga> {
         require(type in setOf("SEARCH", "POPULAR", "LATEST")) { "Unknown Suwayomi catalogue mode." }
         require(page > 0) { "Catalogue page must be positive." }
@@ -132,10 +134,11 @@ class SuwayomiServerClient(
         )
         val mangas = data["fetchSourceManga"]?.jsonObject?.get("mangas")?.jsonArray
             ?: throw IOException("Suwayomi did not return a manga catalogue.")
-        return mangas.map { it.jsonObject.toDesktopManga() }
+        val mangaUrlBase = sourceBaseUrl?.toHttpUrlOrNull() ?: serverUrl
+        return mangas.map { it.jsonObject.toDesktopManga(mangaUrlBase) }
     }
 
-    internal suspend fun fetchChapters(mangaId: Int): List<FutonDesktopChapter> {
+    internal suspend fun fetchChapters(mangaId: Int, sourceBaseUrl: HttpUrl): List<FutonDesktopChapter> {
         val variables = buildJsonObject {
             put(
                 "input",
@@ -171,7 +174,7 @@ class SuwayomiServerClient(
             FutonDesktopChapter(
                 id = value.requiredString("id"),
                 title = value.requiredString("name"),
-                url = resolveSuwayomiMediaUrl(serverUrl, value.requiredString("url")),
+                url = resolveSuwayomiMediaUrl(sourceBaseUrl, value.requiredString("url")),
                 number = value["chapterNumber"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull(),
                 scanlator = value["scanlator"]?.jsonPrimitive?.contentOrNull,
                 uploadDateMillis = value["uploadDate"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.let { timestamp ->
@@ -244,12 +247,12 @@ class SuwayomiServerClient(
         }
     }
 
-    private fun JsonObject.toDesktopManga(): FutonDesktopManga {
+    private fun JsonObject.toDesktopManga(sourceUrlBase: HttpUrl): FutonDesktopManga {
         val rawUrl = requiredString("url")
         return FutonDesktopManga(
             id = requiredString("id"),
             title = requiredString("title"),
-            url = resolveSuwayomiMediaUrl(serverUrl, rawUrl),
+            url = resolveSuwayomiMediaUrl(sourceUrlBase, rawUrl),
             coverUrl = this["thumbnailUrl"]?.jsonPrimitive?.contentOrNull
                 ?.let { resolveSuwayomiMediaUrl(serverUrl, it) },
             description = this["description"]?.jsonPrimitive?.contentOrNull,
@@ -280,6 +283,7 @@ class SuwayomiDesktopSource internal constructor(
 ) : FutonDesktopSource {
     override val id: String = "suwayomi:" + client.serverUrl.host + ":" + sourceId
     override val baseUrl: String = sourceBaseUrl ?: homeUrl ?: client.serverUrl.toString()
+    private val sourceUrlBase: HttpUrl = baseUrl.toHttpUrlOrNull() ?: client.serverUrl
 
     val requestHeaders: Map<String, String> get() = client.imageRequestHeaders
 
@@ -291,16 +295,19 @@ class SuwayomiDesktopSource internal constructor(
         page: Int,
         filters: List<FutonDesktopFilter>,
     ): List<FutonDesktopManga> =
-        client.fetchCatalog(sourceId, "SEARCH", page, query)
+        client.fetchCatalog(sourceId, "SEARCH", page, query, baseUrl)
 
     override suspend fun popular(page: Int): List<FutonDesktopManga> =
-        client.fetchCatalog(sourceId, "POPULAR", page)
+        client.fetchCatalog(sourceId, "POPULAR", page, sourceBaseUrl = baseUrl)
 
     override suspend fun latestUpdates(page: Int): List<FutonDesktopManga> =
-        if (supportsLatestUpdates) client.fetchCatalog(sourceId, "LATEST", page) else emptyList()
+        if (supportsLatestUpdates) client.fetchCatalog(sourceId, "LATEST", page, sourceBaseUrl = baseUrl) else emptyList()
 
     override suspend fun chapters(manga: FutonDesktopManga): List<FutonDesktopChapter> =
-        client.fetchChapters(manga.id.toIntOrNull() ?: throw IOException("Invalid Suwayomi manga ID."))
+        client.fetchChapters(
+            manga.id.toIntOrNull() ?: throw IOException("Invalid Suwayomi manga ID."),
+            sourceUrlBase,
+        )
 
     override suspend fun pages(chapter: FutonDesktopChapter): List<FutonDesktopPage> =
         client.fetchPages(chapter.id.toIntOrNull() ?: throw IOException("Invalid Suwayomi chapter ID."))
