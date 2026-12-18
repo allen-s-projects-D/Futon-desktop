@@ -277,6 +277,7 @@ private fun printDesktopDiagnostics() {
     val osName = System.getProperty("os.name")
     val graphicsAvailable = runCatching { !java.awt.GraphicsEnvironment.isHeadless() }.getOrDefault(false)
     val ffmpeg = findExecutable("ffmpeg")
+    val einkHardwareAvailable = DesktopEInkHardwareController.isAvailable()
     val secretTool = findExecutable("secret-tool")
     val systemctl = findExecutable("systemctl")
     val formats = runCatching {
@@ -306,6 +307,10 @@ private fun printDesktopDiagnostics() {
     println("AVIF reader: ${if ("avif" in formats) "available" else "unavailable"}")
     println("WebP reader: ${if ("webp" in formats) "available" else "unavailable"}")
     println("FFmpeg fallback: ${ffmpeg ?: "not installed"}")
+    println(
+        "E-Ink hardware refresh: " +
+            if (einkHardwareAvailable) "FBInk waveform control available" else "device-specific FBInk unavailable",
+    )
     println("Secret Service CLI: ${secretTool ?: "not installed"}")
     println("systemd user manager: ${if (systemdUserManager) "available" else "unavailable"}")
     println("systemd lingering: ${if (lingering) "enabled" else "not enabled or unavailable"}")
