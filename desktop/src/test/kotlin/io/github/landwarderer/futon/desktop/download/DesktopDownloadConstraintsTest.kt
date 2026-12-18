@@ -33,6 +33,21 @@ class DesktopDownloadConstraintsTest {
         assertTrue(error is IllegalArgumentException)
     }
     @Test
+    fun backgroundServiceRejectsHostInstallFromFlatpak() {
+        val error = kotlin.test.assertFailsWith<IllegalArgumentException> {
+            requireHostSystemdIntegrationAllowed("io.github.landwarderer.futon")
+        }
+        assertTrue(error.message.orEmpty().contains("Flatpak"))
+        assertTrue(error.message.orEmpty().contains("portable"))
+    }
+
+    @Test
+    fun backgroundServiceAllowsHostInstallOutsideFlatpak() {
+        requireHostSystemdIntegrationAllowed(null)
+        requireHostSystemdIntegrationAllowed("")
+    }
+
+    @Test
     fun backgroundServiceEnablesLingerForCurrentUserAndFallsBackToPolkit() {
         assertEquals(
             listOf(

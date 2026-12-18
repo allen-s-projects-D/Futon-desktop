@@ -260,6 +260,12 @@ object DesktopDownloadNotifications {
     }
 }
 
+internal fun requireHostSystemdIntegrationAllowed(flatpakId: String?) {
+    require(flatpakId.isNullOrBlank()) {
+        "The Flatpak sandbox cannot install a host systemd service. Install the native Debian/RPM package or portable application to enable downloads after logout."
+    }
+}
+
 internal fun buildLingerEnableCommands(userName: String): List<List<String>> {
     require(userName.isNotBlank() && userName.none { it.code == 0 || it.code == 10 || it.code == 13 }) {
         "A valid local account name is required to enable background downloads after logout."
@@ -284,6 +290,7 @@ object DesktopBackgroundServiceInstaller {
             Files.isRegularFile(userUnitDirectory.resolve(UNIT_NAME + ".timer"))
 
     fun install(): String {
+        requireHostSystemdIntegrationAllowed(System.getenv("FLATPAK_ID"))
         val launcher = detectLauncher()
         val dataHome = System.getenv("XDG_DATA_HOME")
             ?.takeIf { it.isNotBlank() }

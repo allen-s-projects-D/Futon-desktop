@@ -66,7 +66,7 @@ object ChromiumCookieImporter {
             readRows(db, sourceUrl, secret, cookies)
         }
         require(cookies.isNotEmpty()) {
-            "No decryptable, unexpired Chromium cookies matched \${sourceUrl.host}. " +
+            "No decryptable, unexpired Chromium cookies matched ${sourceUrl.host}. " +
                 "Close the browser, unlock its Linux keyring, and retry."
         }
         return ChromiumCookieImportResult(

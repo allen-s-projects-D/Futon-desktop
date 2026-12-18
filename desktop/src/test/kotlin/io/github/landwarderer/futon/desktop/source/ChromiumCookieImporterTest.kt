@@ -11,6 +11,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ChromiumCookieImporterTest {
@@ -21,6 +22,33 @@ class ChromiumCookieImporterTest {
         val protected = encrypt("protected", "secret-key", "v11")
         assertEquals("protected", ChromiumCookieImporter.decryptValue(protected, "secret-key"))
         assertEquals(null, ChromiumCookieImporter.decryptValue(protected, null))
+    }
+
+    @Test
+    fun reportsTheSelectedSourceHostWhenNoCookiesMatch() {
+        val db = Files.createTempFile("futon-chromium-empty-cookies", ".sqlite")
+        try {
+            DriverManager.getConnection("jdbc:sqlite:" + db.toAbsolutePath()).use { connection ->
+                connection.createStatement().use { statement ->
+                    statement.execute(
+                        """CREATE TABLE cookies (
+                            host_key TEXT, name TEXT, value TEXT, path TEXT, expires_utc INTEGER,
+                            is_secure INTEGER, is_httponly INTEGER, encrypted_value BLOB
+                        )""",
+                    )
+                }
+            }
+            val profile = ChromiumCookieProfile("Chromium", "Default", db.parent, db, "chromium")
+            val error = assertFailsWith<IllegalArgumentException> {
+                ChromiumCookieImporter.readCookies(
+                    profile,
+                    "https://reader.example.org/chapter/1".toHttpUrl(),
+                )
+            }
+            assertTrue(error.message.orEmpty().contains("reader.example.org"))
+        } finally {
+            Files.deleteIfExists(db)
+        }
     }
 
     @Test
