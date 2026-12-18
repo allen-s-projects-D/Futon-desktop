@@ -487,7 +487,7 @@ class DesktopNovelServiceTest {
             .addInterceptor { chain ->
                 val request = chain.request()
                 val page = request.url.queryParameter("page")?.toIntOrNull()
-                if (request.url.encodedPath == "/novel/glass-archive.html") {
+                if (request.url.encodedPath == "/novel/glass-archive.html" && request.url.queryParameter("ajax") == null) {
                     val html = """<html><h1>The Glass Archive</h1><div id="indexListPage" data-total-chapters="250"></div></html>"""
                     Response.Builder()
                         .request(request)
