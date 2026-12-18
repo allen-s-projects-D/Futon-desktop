@@ -195,6 +195,9 @@ class DesktopNovelService(
             )
         }
         val document = Jsoup.parse(fetchText(url, source), url)
+        if (source.id == "ranobes") {
+            return detailsRanobes(source, novel, document)
+        }
         val title = document.selectFirst("h1, .series-title, .post-title h1")?.text()?.trim()
             ?.takeIf { it.isNotBlank() } ?: novel.title
         val coverElement = document.selectFirst(source.coverSelector)
@@ -339,7 +342,14 @@ class DesktopNovelService(
         val content = document.selectFirst(source.readerSelector)
             ?: document.selectFirst("article, main, #content, .entry-content")
             ?: document.body()
-        content.select("script, style, iframe, nav, header, footer, noscript, form, button, .ad, .ads, .advertisement, .comments").remove()
+        if (source.id == "scribblehub") {
+            content.select(
+                "script, style, iframe, .modern-footnotes-footnote, .sp-head, .comments, .ad, .ads, " +
+                    ".chp_nav, .chapter-nav, .chapter_actions",
+            ).remove()
+        } else {
+            content.select("script, style, iframe, nav, header, footer, noscript, form, button, .ad, .ads, .advertisement, .comments").remove()
+        }
         val html = content.html().take(MAX_CHAPTER_HTML_CHARS)
         val paragraphText = content.select("p, h1, h2, h3, blockquote").map { it.text().trim() }
             .filter { it.isNotEmpty() }
@@ -506,6 +516,108 @@ class DesktopNovelService(
             parseFragment(jsonValue(response, "html"))
         }
         return chapters.values.toList().ifEmpty { parseLinks(detailDocument) }
+    }
+
+    private suspend fun detailsRanobes(
+        source: DesktopNovelSource,
+        novel: DesktopNovel,
+        document: org.jsoup.nodes.Document,
+    ): DesktopNovelDetails {
+        val poster = document.selectFirst(".poster, .show-poster, .r-fullstory-poster") ?: document
+        val coverRaw = poster.selectFirst("img[src]")?.absUrl("src")
+            ?: poster.selectFirst("img[src]")?.attr("src").orEmpty()
+        val cover = coverRaw.takeIf(String::isNotBlank)?.let {
+            it.replace("/thumbs/", "/")
+        } ?: novel.coverUrl
+        val description = document.selectFirst(".moreless__full, #fs-info .moreless, .story, #fs-info")
+            ?.text()?.trim()?.takeIf(String::isNotBlank) ?: novel.description
+        val author = document.select("a[href*='/authors/'], a[href*='/author/'], a[href*='/translater/']")
+            .map { it.text().trim() }.filter(String::isNotBlank).firstOrNull() ?: novel.author
+        val id = Regex("/novels/(\\d+)-").find(novel.url)?.groupValues?.get(1)
+        val chapterIndexUrl = document.selectFirst("a[href*='/chapters/']")
+            ?.absUrl("href")?.takeIf(String::isNotBlank)
+            ?: id?.let { "${source.baseUrl}/chapters/$it/" }
+        val chapters = chapterIndexUrl?.let { loadRanobesChapters(source, it, document) }
+            ?: parseRanobesChapterLinks(source, document)
+        return DesktopNovelDetails(
+            novel.copy(coverUrl = cover, description = description, author = author),
+            chapters,
+        )
+    }
+
+    private suspend fun loadRanobesChapters(
+        source: DesktopNovelSource,
+        firstPageUrl: String,
+        detailDocument: org.jsoup.nodes.Document,
+    ): List<DesktopNovelChapter> {
+        val maxPages = 50
+        val firstDocument = Jsoup.parse(fetchText(firstPageUrl, source), firstPageUrl)
+        val firstData = parseRanobesEmbeddedChapterData(firstDocument)
+            ?: return parseRanobesChapterLinks(source, firstDocument).ifEmpty {
+                parseRanobesChapterLinks(source, detailDocument)
+            }
+        val totalPages = jsonValue(firstData, "pages_count").toIntOrNull()?.coerceIn(1, maxPages) ?: 1
+        val bookId = jsonValue(firstData, "book_id").ifBlank {
+            Regex("/chapters/(\\d+)").find(firstPageUrl)?.groupValues?.get(1).orEmpty()
+        }
+        val orderedPages = (1..totalPages).toList()
+        val raw = LinkedHashMap<String, DesktopNovelChapter>()
+
+        fun addPage(root: JsonObject, pageNumber: Int) {
+            val items = root["chapters"]?.jsonArray ?: return
+            items.forEach { element ->
+                val value = element.jsonObject
+                val rawLink = jsonValue(value, "link").trim()
+                if (rawLink.isBlank()) return@forEach
+                val url = runCatching {
+                    source.resolve(rawLink.replace("ranobes.top", "ranobes.net"))
+                }.getOrNull() ?: return@forEach
+                val title = jsonValue(value, "title").ifBlank { "Chapter ${raw.size + 1}" }
+                raw.putIfAbsent(url, DesktopNovelChapter(url, title, url, raw.size))
+            }
+        }
+        addPage(firstData, 1)
+        for (page in orderedPages.drop(1)) {
+            val pageUrl = "${source.baseUrl}/chapters/$bookId/page/$page/"
+            val document = Jsoup.parse(fetchText(pageUrl, source), pageUrl)
+            parseRanobesEmbeddedChapterData(document)?.let { addPage(it, page) }
+        }
+        return raw.values.toList().asReversed().mapIndexed { index, chapter ->
+            chapter.copy(index = index)
+        }
+    }
+
+    private fun parseRanobesEmbeddedChapterData(document: org.jsoup.nodes.Document): JsonObject? {
+        val dataElement = document.selectFirst("#chapters-data, script[id=chapters-data]")
+        val dataText = dataElement?.data()?.takeIf(String::isNotBlank)
+            ?: dataElement?.html()?.takeIf(String::isNotBlank)
+        if (!dataText.isNullOrBlank()) {
+            runCatching { Json.parseToJsonElement(dataText.trim()).jsonObject }.getOrNull()?.let { return it }
+        }
+        val script = document.select("script").joinToString("\n") { it.data() }
+        val rawObject = Regex(
+            "window\\.__DATA__\\s*=\\s*(\\{.*?\\})\\s*;",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(script)?.groupValues?.get(1)
+        return rawObject?.let { runCatching { Json.parseToJsonElement(it).jsonObject }.getOrNull() }
+    }
+
+    private fun parseRanobesChapterLinks(
+        source: DesktopNovelSource,
+        document: org.jsoup.nodes.Document,
+    ): List<DesktopNovelChapter> {
+        val links = document.select(
+            ".cat_block a, .cat_line a, #chapters-list a, .chapters-scroll a, .chapters-list a, a.chapter-item",
+        )
+        val unique = LinkedHashMap<String, DesktopNovelChapter>()
+        links.forEach { anchor ->
+            val raw = anchor.absUrl("href").ifEmpty { anchor.attr("href") }
+            val url = runCatching { source.resolve(raw.replace("ranobes.top", "ranobes.net")) }.getOrNull()
+                ?: return@forEach
+            val title = anchor.text().trim().ifBlank { "Chapter ${unique.size + 1}" }
+            unique.putIfAbsent(url, DesktopNovelChapter(url, title, url, unique.size))
+        }
+        return unique.values.toList()
     }
 
     private suspend fun loadNovelRollChapters(
@@ -911,6 +1023,7 @@ class DesktopNovelService(
         private const val LNCRAWLER_API_HOST = "api.lncrawler.monster"
         private const val LUNOVEL_API_BASE = "https://api.lunovel.me/api/v1"
         private const val LUNOVEL_IMAGE_HOST = "img.lunovel.me"
+        private const val RANOBES_CHAPTER_MAX_PAGES = 50
         private const val MAX_RESPONSE_BYTES = 16L * 1024L * 1024L
         private const val MAX_CHAPTER_HTML_CHARS = 8_000_000
         private const val MAX_CHAPTER_TEXT_CHARS = 4_000_000
