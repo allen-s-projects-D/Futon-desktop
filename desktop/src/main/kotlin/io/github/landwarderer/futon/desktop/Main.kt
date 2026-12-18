@@ -139,6 +139,7 @@ import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
 import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
 import io.github.landwarderer.futon.desktop.source.SafariCookieImporter
 import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
+import java.io.IOException
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream

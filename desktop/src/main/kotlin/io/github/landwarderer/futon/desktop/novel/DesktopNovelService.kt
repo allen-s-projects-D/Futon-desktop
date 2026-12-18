@@ -468,6 +468,8 @@ class DesktopNovelService(
                 text
             }
 
+        }
+
     private suspend fun searchKatNovels(source: DesktopNovelSource, query: String): List<DesktopNovel> {
         val body = FormBody.Builder()
             .add("action", "wp-novel-search-novel")
