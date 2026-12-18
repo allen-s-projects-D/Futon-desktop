@@ -1151,7 +1151,13 @@ class DesktopNovelService(
             append("sort_by=views&sort_order=desc&page=").append(page.coerceAtLeast(1))
             append("&page_size=20")
         }
-        val root = Json.parseToJsonElement(fetchText(url, source)).jsonObject
+        val root = try {
+            Json.parseToJsonElement(fetchText(url, source)).jsonObject
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+            return searchLncrawlerSitemap(source, page)
+        }
         val results = root["results"]?.jsonArray ?: return emptyList()
         return results.mapNotNull { item ->
             val value = item.jsonObject
@@ -1180,6 +1186,43 @@ class DesktopNovelService(
                 apiSourceName = apiSourceName.takeIf { it.isNotBlank() },
             )
         }.take(100)
+    }
+
+    private suspend fun searchLncrawlerSitemap(
+        source: DesktopNovelSource,
+        page: Int,
+    ): List<DesktopNovel> {
+        const val PAGE_SIZE = 20
+        const val SITEMAP_PAGE_SIZE = 1_000
+        val offset = (page.coerceAtLeast(1) - 1) * PAGE_SIZE
+        val sitemapPage = (offset / SITEMAP_PAGE_SIZE) + 1
+        val sitemapUrl = if (sitemapPage == 1) {
+            "${source.baseUrl}/sitemap-novels.xml"
+        } else {
+            "${source.baseUrl}/sitemap-novels.xml?p=$sitemapPage"
+        }
+        val document = Jsoup.parse(
+            fetchText(sitemapUrl, source),
+            "",
+            org.jsoup.parser.Parser.xmlParser(),
+        )
+        return document.select("url loc")
+            .map { it.text().trim() }
+            .filter(String::isNotBlank)
+            .drop(offset % SITEMAP_PAGE_SIZE)
+            .take(PAGE_SIZE)
+            .mapNotNull { rawUrl ->
+                val url = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@mapNotNull null
+                val slug = url.trimEnd('/').substringAfterLast('/')
+                if (slug.isBlank()) return@mapNotNull null
+                DesktopNovel(
+                    id = slug,
+                    sourceId = source.id,
+                    sourceName = source.name,
+                    title = slug.toDisplayTitle(),
+                    url = url,
+                )
+            }
     }
 
     private suspend fun detailsLncrawler(source: DesktopNovelSource, novel: DesktopNovel): DesktopNovelDetails {
