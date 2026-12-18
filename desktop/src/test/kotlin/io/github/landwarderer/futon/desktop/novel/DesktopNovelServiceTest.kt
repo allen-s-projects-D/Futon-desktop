@@ -360,7 +360,7 @@ class DesktopNovelServiceTest {
                         """{"title":"The Glass Archive","source_name":"Novel Hulk","synopsis":"An archive mystery.","cover_url":"https://lncrawler.monster/covers/glass.jpg","authors":["A. Author"]}"""
                     path == "/novels/glass-archive/novelhulkcom/chapters/" ->
                         """{"total_pages":1,"chapters":[{"chapter_id":"101","title":"Chapter 1"}]}"""
-                    path == "/novels/glass-archive/novelhulkcom/chapter/101/" ->
+                    path == "/novels/glass-archive/novelhulkcom/chapters/chapter/101/" ->
                         """{"body":"<article><p>Visible chapter text.</p><script>steal()</script><iframe src='ad'></iframe></article>"}"""
                     else -> error("Unexpected LNCrawler request: ${request.method} ${request.url}")
                 }
