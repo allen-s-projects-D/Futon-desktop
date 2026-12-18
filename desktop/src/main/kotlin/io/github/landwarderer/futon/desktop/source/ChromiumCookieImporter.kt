@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
-import java.sql.DriverManager
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -57,11 +56,7 @@ object ChromiumCookieImporter {
         require(Files.isRegularFile(profile.cookiesDatabase)) { "The selected Chromium Cookies database no longer exists." }
         val secret = readKeyringSecret(profile.keyringApplication)
         val cookies = mutableListOf<Cookie>()
-        DriverManager.getConnection(sqliteReadOnlyJdbcUrl(profile.cookiesDatabase)).use { db ->
-            db.createStatement().use {
-                it.execute("PRAGMA busy_timeout = 5000")
-                it.execute("PRAGMA query_only = ON")
-            }
+        openSqliteReadOnly(profile.cookiesDatabase).use { db ->
             readRows(db, sourceUrl, secret, cookies)
         }
         require(cookies.isNotEmpty()) {

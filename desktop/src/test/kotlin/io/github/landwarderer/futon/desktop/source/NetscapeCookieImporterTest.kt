@@ -30,7 +30,7 @@ class NetscapeCookieImporterTest {
             "https://reader.example.org/chapter/1".toHttpUrl(),
         )
 
-        assertEquals(setOf("domain", "host", "secret"), result.cookies.map { it.name }.toSet())
+        assertEquals(setOf("domain", "host", "secret"), result.cookies.map { it.name }.toSet(), "Imported cookies: " + result.cookies.joinToString { it.name + "@" + it.domain + it.path + (if (it.secure) " secure" else "") })
         assertTrue(result.cookies.single { it.name == "secret" }.httpOnly)
         assertFalse(result.cookies.single { it.name == "host" }.secure)
     }

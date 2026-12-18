@@ -5,7 +5,6 @@ import okhttp3.HttpUrl
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
-import java.sql.DriverManager
 import java.util.Locale
 
 data class FirefoxCookieProfile(
@@ -45,11 +44,7 @@ object FirefoxCookieImporter {
         require(Files.isRegularFile(database)) { "Choose a Firefox profile cookies.sqlite database." }
         val host = sourceUrl.host.lowercase(Locale.ROOT)
         val cookies = mutableListOf<Cookie>()
-        DriverManager.getConnection(sqliteReadOnlyJdbcUrl(database)).use { connection ->
-            connection.createStatement().use { statement ->
-                statement.execute("PRAGMA busy_timeout = 5000")
-                statement.execute("PRAGMA query_only = ON")
-            }
+        openSqliteReadOnly(database).use { connection ->
             readRows(connection, host, sourceUrl, cookies)
         }
         require(cookies.isNotEmpty()) {

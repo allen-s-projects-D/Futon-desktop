@@ -25,6 +25,7 @@ class ChromiumCookieImporterTest {
 
     @Test
     fun importsOnlyCookiesForTheSelectedHost() {
+        Class.forName("org.sqlite.JDBC")
         val db = Files.createTempFile("futon-chromium-cookies", ".sqlite")
         DriverManager.getConnection("jdbc:sqlite:" + db.toAbsolutePath()).use { connection ->
             connection.createStatement().use { statement ->
