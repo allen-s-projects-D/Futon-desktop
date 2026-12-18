@@ -134,7 +134,7 @@ internal fun trackingMetadataMetricLabels(service: DesktopTrackingService): Desk
             popularity = "Popularity rank",
         )
         DesktopTrackingService.KITSU -> DesktopTrackingMetadataMetricLabels(
-            communityRating = "Average rating (/100)",
+            communityRating = "Average rating (1–100)",
             rank = "Rating rank",
             popularity = "Popularity rank",
         )
