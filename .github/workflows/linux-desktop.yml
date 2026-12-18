@@ -171,9 +171,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DEB=(desktop/build/compose/binaries/main/deb/*.deb)
-          test -s "${DEB[0]}"
-          sudo apt-get install --yes "${DEB[0]}"
+          mapfile -t DEB_FILES < <(find desktop/build/compose/binaries/main -type f -name '*.deb' -print | sort)
+          printf 'Generated Debian packages:\\n'
+          printf '  %s\\n' "${DEB_FILES[@]}"
+          test "${#DEB_FILES[@]}" -gt 0
+          DEB_PATH="$(realpath "${DEB_FILES[0]}")"
+          dpkg-deb --info "$DEB_PATH"
+          sudo apt-get install --yes "$DEB_PATH"
           command -v futon
           futon --version | grep -F "Futon Desktop 10.0.0"
           bash desktop/scripts/verify-linux-install.sh
