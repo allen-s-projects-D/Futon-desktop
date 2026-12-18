@@ -344,8 +344,7 @@ class DesktopNovelService(
             val cover = jsonValue(preferred ?: value, "cover_min_url")
                 .ifBlank { jsonValue(preferred ?: value, "cover_url") }
                 .ifBlank { jsonValue(value, "cover_url") }
-            val apiSource = jsonValue(preferred ?: JsonObject(emptyMap()), "source_slug")
-                .ifBlank { jsonValue(preferred ?: JsonObject(emptyMap()), "slug") }
+            val apiSource = jsonValue(preferred, "source_slug")
             val apiSourceName = jsonValue(preferred ?: JsonObject(emptyMap()), "source_name")
             DesktopNovel(
                 id = slug,
@@ -440,7 +439,6 @@ class DesktopNovelService(
                 val url = source.resolve("$api".removeSuffix("/") + "/chapter/$id/")
                 result.putIfAbsent(id, DesktopNovelChapter(id, title, url, result.size))
             }
-            if (items.size < 500) break
             page++
         }
         if (result.isEmpty() && sourceName.isNotBlank()) {
@@ -515,9 +513,6 @@ class DesktopNovelService(
         return result.values.toList()
     }
 
-    private fun jsonValue(value: JsonObject, key: String): String =
-        value[key]?.jsonPrimitive?.contentOrNull.orEmpty()
-    
     private fun jsonValue(value: JsonObject?, key: String): String =
         value?.get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
 
