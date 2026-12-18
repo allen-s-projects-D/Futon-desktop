@@ -68,7 +68,7 @@ cat >"$FAKE_FBINK" <<'EOF'
 #!/usr/bin/env sh
 if [ "${1:-}" = "--help" ]; then
     printf '%s\n' 'Usage: fbink -g --image'
-    printf '%s\\n' 'Clear mode honors -W, --waveform when supported.'
+    printf '%s\n' 'Clear mode honors -W, --waveform when supported.'
     exit 0
 fi
 exit 0
