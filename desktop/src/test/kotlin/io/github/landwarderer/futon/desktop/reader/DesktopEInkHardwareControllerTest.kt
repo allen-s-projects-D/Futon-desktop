@@ -20,7 +20,7 @@ class DesktopEInkHardwareControllerTest {
             #!/bin/sh
             if [ "${dollar}1" = "--help" ]; then
               printf '%s\n' 'Usage: fbink --image file=PATH'
-              printf '%s\\n' 'Clear mode honors -W, --waveform when supported.'
+              printf '%s\n' 'Clear mode honors -W, --waveform when supported.'
               exit 0
             fi
             exit 99
