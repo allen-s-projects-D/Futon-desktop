@@ -284,9 +284,12 @@ jobs:
           docker run --rm \
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             debian:stable-slim bash -lc '
+              set -euo pipefail
               apt-get update
               mkdir -p /usr/share/desktop-directories
-              apt-get install --yes /artifacts/*.deb
+              DEB_PATH="$(find /artifacts -type f -name '*.deb' -print -quit)"
+              test -n "$DEB_PATH"
+              apt-get install --yes "$DEB_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               dpkg -s futon >/dev/null
             '
@@ -299,7 +302,11 @@ jobs:
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             fedora:latest bash -lc '
               mkdir -p /usr/share/desktop-directories
-              dnf install --assumeyes /artifacts/*.rpm
+              set -euo pipefail
+              mkdir -p /usr/share/desktop-directories
+              RPM_PATH="$(find /artifacts -type f -name '*.rpm' -print -quit)"
+              test -n "$RPM_PATH"
+              dnf install --assumeyes "$RPM_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
             '
