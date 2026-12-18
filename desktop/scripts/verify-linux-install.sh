@@ -219,8 +219,9 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
         [[ -d "$DIRECTORY" ]] && SEARCH_DIRS+=("$DIRECTORY")
     done
     mapfile -t DESKTOP_FILES < <(
-        (("${#SEARCH_DIRS[@]}" == 0)) || find "${SEARCH_DIRS[@]}" -type f \\
-            \\( -iname '*futon*.desktop' \\) -print 2>/dev/null | sort -u
+        if (("${#SEARCH_DIRS[@]}" > 0)); then
+            find "${SEARCH_DIRS[@]}" -type f -iname '*futon*.desktop' -print 2>/dev/null | sort -u
+        fi
     )
     if (("${#DESKTOP_FILES[@]}" > 0)); then
         for DESKTOP_FILE in "${DESKTOP_FILES[@]}"; do
