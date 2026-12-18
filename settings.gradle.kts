@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Futon Desktop"
-rootProject.buildFileName = "build-standalone.gradle.kts"
+rootProject.buildFileName = "build.gradle.kts"
