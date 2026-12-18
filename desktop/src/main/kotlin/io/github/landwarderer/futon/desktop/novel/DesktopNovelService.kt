@@ -112,6 +112,7 @@ data class DesktopNovelChapter(
     val title: String,
     val url: String,
     val index: Int,
+    val isLocked: Boolean = false,
 )
 
 data class DesktopNovelDetails(
@@ -775,6 +776,24 @@ class DesktopNovelService(
         }
     }
 
+    internal fun parseKatNovelsChapterRows(
+        source: DesktopNovelSource,
+        html: String,
+    ): List<DesktopNovelChapter> {
+        val fragment = Jsoup.parseBodyFragment(html, source.baseUrl)
+        return fragment.select("li.wp-novel-chapter").mapNotNull { row ->
+            val link = row.selectFirst("a[href]") ?: return@mapNotNull null
+            val title = link.text().trim()
+            if (title.isBlank()) return@mapNotNull null
+            val href = link.absUrl("href").ifEmpty { link.attr("href") }
+            val url = runCatching { source.resolve(href) }.getOrNull() ?: return@mapNotNull null
+            val coinText = row.selectFirst(".coin")?.text()
+            val locked = row.hasClass("premium-block") ||
+                (coinText != null && !coinText.contains("free", ignoreCase = true))
+            DesktopNovelChapter(url, title, url, 0, locked)
+        }.distinctBy { it.id }.mapIndexed { index, chapter -> chapter.copy(index = index) }
+    }
+
     private suspend fun loadKatNovelsChapters(
         source: DesktopNovelSource,
         novelUrl: String,
@@ -795,13 +814,11 @@ class DesktopNovelService(
         val raw = LinkedHashMap<String, DesktopNovelChapter>()
 
         fun parseRows(fragment: org.jsoup.nodes.Document) {
-            fragment.select("li.wp-novel-chapter").forEach { row ->
-                val link = row.selectFirst("a[href]") ?: return@forEach
-                val title = link.text().trim()
-                if (title.isBlank()) return@forEach
-                val href = link.absUrl("href").ifEmpty { link.attr("href") }
-                val url = runCatching { source.resolve(href) }.getOrNull() ?: return@forEach
-                raw.putIfAbsent(url, DesktopNovelChapter(url, title, url, raw.size))
+            parseKatNovelsChapterRows(source, fragment.body().html()).forEach { chapter ->
+                raw.putIfAbsent(
+                    chapter.id,
+                    chapter.copy(index = raw.size),
+                )
             }
         }
         parseRows(first)
