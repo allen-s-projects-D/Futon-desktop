@@ -32,4 +32,21 @@ class DesktopDownloadConstraintsTest {
         }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
     }
+    @Test
+    fun backgroundServiceEnablesLingerForCurrentUserAndFallsBackToPolkit() {
+        assertEquals(
+            listOf(
+                listOf("loginctl", "enable-linger", "reader"),
+                listOf("pkexec", "loginctl", "enable-linger", "reader"),
+            ),
+            buildLingerEnableCommands("reader"),
+        )
+    }
+
+    @Test
+    fun backgroundServiceRejectsUnsafeLingerUserNames() {
+        val error = runCatching { buildLingerEnableCommands("reader\nloginctl disable-linger") }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
+
 }
