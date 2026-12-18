@@ -260,6 +260,16 @@ object DesktopDownloadNotifications {
     }
 }
 
+internal fun buildLingerEnableCommands(userName: String): List<List<String>> {
+    require(userName.isNotBlank() && '\\n' !in userName && '\\r' !in userName && '\\u0000' !in userName) {
+        "A valid local account name is required to enable background downloads after logout."
+    }
+    return listOf(
+        listOf("loginctl", "enable-linger", userName),
+        listOf("pkexec", "loginctl", "enable-linger", userName),
+    )
+}
+
 object DesktopBackgroundServiceInstaller {
     private const val UNIT_NAME = "futon-download-worker"
     private val userUnitDirectory: Path
@@ -309,10 +319,8 @@ object DesktopBackgroundServiceInstaller {
         runSystemctl("daemon-reload")
         runSystemctl("enable", "--now", UNIT_NAME + ".timer")
         runSystemctl("start", "--no-block", UNIT_NAME + ".service")
-        val lingeringEnabled = runCatching {
-            runLoginctl("enable-linger")
-            runLoginctl("show-user", "--property=Linger", "--value").trim() == "yes"
-        }.getOrDefault(false)
+        val currentUser = System.getProperty("user.name").takeIf { it.isNotBlank() }
+        val lingeringEnabled = currentUser?.let(::enableLingeringForUser) == true
         return if (lingeringEnabled) {
             "Background downloads are scheduled every five minutes and can continue after logout and resume after reboot. " +
                 "Systemd user lingering is enabled for this account; remove the scheduler to stop Futon jobs."
@@ -365,6 +373,31 @@ object DesktopBackgroundServiceInstaller {
             val output = process.inputStream.bufferedReader().use { it.readText() }.take(500)
             throw IOException(output.ifBlank { "systemctl " + args.joinToString(" ") + " failed." })
         }
+    }
+
+    private fun enableLingeringForUser(userName: String): Boolean {
+        if ('\\n' in userName || '\\r' in userName || '\\u0000' in userName) return false
+        val statusCommand = listOf("loginctl", "show-user", userName, "--property=Linger", "--value")
+        if (runExternalCommand(statusCommand) == "yes") return true
+
+        for (command in buildLingerEnableCommands(userName)) {
+            runCatching { runExternalCommand(command, timeoutSeconds = 45) }
+            if (runExternalCommand(statusCommand) == "yes") return true
+        }
+        return false
+    }
+
+    private fun runExternalCommand(command: List<String>, timeoutSeconds: Long = 10): String {
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IOException(command.first() + " did not respond.")
+        }
+        val output = process.inputStream.bufferedReader().use { it.readText() }.trim().take(500)
+        if (process.exitValue() != 0) {
+            throw IOException(output.ifBlank { command.joinToString(" ") + " failed." })
+        }
+        return output
     }
 
     private fun runLoginctl(vararg args: String): String {
