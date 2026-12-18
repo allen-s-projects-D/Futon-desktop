@@ -76,6 +76,12 @@ else
     else
         warn "WebP ImageIO reader is unavailable."
     fi
+    if grep -Fq "E-Ink hardware refresh: FBInk waveform control available" <<<"$DIAGNOSTICS"; then
+        pass "A device-specific FBInk build exposes image and waveform controls."
+        warn "A real E-Ink page refresh still needs verification on the target reader."
+    else
+        warn "No device-specific FBInk waveform backend was detected; software E-Ink rendering remains available."
+    fi
     if grep -Fq "Secret Service CLI: " <<<"$DIAGNOSTICS"; then
         if grep -Fq "Secret Service CLI: not installed" <<<"$DIAGNOSTICS"; then
             warn "secret-tool is missing; credentials will not persist in the Linux keyring."
