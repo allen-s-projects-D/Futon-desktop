@@ -151,6 +151,32 @@ jobs:
           file "$OUTPUT"
           test -s "$OUTPUT"
 
+      - name: Install and smoke-test desktop packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB=(desktop/build/compose/binaries/main/deb/*.deb)
+          test -s "${DEB[0]}"
+          sudo apt-get install --yes "${DEB[0]}"
+          command -v futon
+          futon --version | grep -F "Futon Desktop 10.0.0"
+          sudo apt-get remove --yes futon
+
+          APPIMAGE="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
+          chmod +x "$APPIMAGE"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --version | grep -F "Futon Desktop 10.0.0"
+
+          FLATPAK="desktop/build/outputs/futon-linux-${{ matrix.arch }}.flatpak"
+          flatpak install --user --noninteractive --assumeyes "$FLATPAK"
+          flatpak run --user --command=futon io.github.landwarderer.futon --version | grep -F "Futon Desktop 10.0.0"
+          flatpak uninstall --user --assumeyes io.github.landwarderer.futon
+
+          PORTABLE="desktop/build/outputs/futon-linux-portable.tar.gz"
+          DESTINATION="$RUNNER_TEMP/futon-portable"
+          mkdir -p "$DESTINATION"
+          tar -xzf "$PORTABLE" -C "$DESTINATION"
+          "$DESTINATION/bin/futon" --version | grep -F "Futon Desktop 10.0.0"
+
       - name: Upload Linux packages and portable application
         uses: actions/upload-artifact@v4
         with:
@@ -163,3 +189,57 @@ jobs:
             desktop/build/outputs/futon-linux-*.AppImage
           if-no-files-found: error
           retention-days: 14
+
+  distro-smoke:
+    name: Install packages on supported Linux families
+    needs:
+      - linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download x86-64 packages
+        uses: actions/download-artifact@v4
+        with:
+          name: futon-linux-x86_64
+          path: artifacts
+
+      - name: Install and run Debian package on Debian
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            debian:stable-slim bash -lc '
+              apt-get update
+              apt-get install --yes /artifacts/*.deb
+              futon --version | grep -F "Futon Desktop 10.0.0"
+              dpkg -s futon >/dev/null
+            '
+
+      - name: Install and run RPM package on Fedora
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            fedora:latest bash -lc '
+              dnf install --assumeyes /artifacts/*.rpm
+              futon --version | grep -F "Futon Desktop 10.0.0"
+              rpm -q futon
+            '
+
+      - name: Run portable archive on Arch Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            archlinux:latest bash -lc '
+              pacman -Sy --noconfirm --needed \
+                alsa-lib fontconfig freetype2 \
+                libx11 libxext libxrender libxtst libxi libxrandr \
+                libxfixes libxcursor libxinerama libxcb libxkbcommon
+              mkdir -p /opt/futon
+              tar -xzf /artifacts/futon-linux-portable.tar.gz -C /opt/futon
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+            '

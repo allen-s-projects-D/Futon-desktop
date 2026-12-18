@@ -214,6 +214,15 @@ private enum class Destination(val label: String) {
 }
 
 fun main(args: Array<String>) {
+    if (args.contains("--version") || args.contains("-V")) {
+        println("Futon Desktop 10.0.0")
+        return
+    }
+    if (args.contains("--help") || args.contains("-h")) {
+        println("Futon Desktop 10.0.0")
+        println("Usage: futon [--version] [--help] [--background-download-worker]")
+        return
+    }
     if (args.contains("--background-download-worker")) {
         DesktopBackgroundDownloadWorker.run()
         return
