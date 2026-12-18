@@ -5247,8 +5247,14 @@ private fun ExtensionManagementScreen(
                                         if (imagePages.isNotEmpty()) {
                                             extensionPageUrls = imagePages
                                             extensionPageIndex = 0
-                                            extensionPageHeaders = (source as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource)
-                                                ?.requestHeaders.orEmpty()
+                                            extensionPageHeaders = buildMap {
+                                                putAll(
+                                                    (source as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource)
+                                                        ?.requestHeaders.orEmpty(),
+                                                )
+                                                pages.firstNotNullOfOrNull { it.referer }
+                                                    ?.let { put("Referer", it) }
+                                            }
                                             readingContent = null
                                             extensionPageImage = withContext(Dispatchers.IO) {
                                                 loadRemoteImage(
