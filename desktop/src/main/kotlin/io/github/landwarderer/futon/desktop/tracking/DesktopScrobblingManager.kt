@@ -697,6 +697,7 @@ class DesktopScrobblingManager(
             }
             DesktopTrackingService.SHIKIMORI -> {
                 val response = getJson("https://shikimori.one/api/v2/mangas/" + link.externalMangaId, token)
+                val userRate = getJson("https://shikimori.one/api/v2/user_rates/" + link.entryId, token)
                 val picture = response["image"]?.jsonObject
                 val urlPart = response["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 DesktopTrackingMetadata(
@@ -708,8 +709,9 @@ class DesktopScrobblingManager(
                     coverUrl = picture?.get("original")?.jsonPrimitive?.contentOrNull
                         ?: picture?.get("preview")?.jsonPrimitive?.contentOrNull ?: link.coverUrl,
                     synopsis = response["description"]?.jsonPrimitive?.contentOrNull,
-                    providerStatus = null,
-                    score = response["score"]?.jsonPrimitive?.contentOrNull,
+                    providerStatus = userRate["status"]?.jsonPrimitive?.contentOrNull,
+                    score = userRate["score"]?.jsonPrimitive?.contentOrNull,
+                    progress = userRate["chapters"]?.jsonPrimitive?.contentOrNull,
                     chapters = response["chapters"]?.jsonPrimitive?.contentOrNull,
                     volumes = response["volumes"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull {
