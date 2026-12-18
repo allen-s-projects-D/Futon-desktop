@@ -91,8 +91,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_ROOT="desktop/build/compose/binaries/main/app"
-          test -d "$APP_ROOT"
+          APP_ROOT="desktop/build/compose/binaries/main/app/futon"
+          test -x "$APP_ROOT/bin/futon"
+          test -d "$APP_ROOT/lib/runtime"
           mkdir -p desktop/build/outputs
           tar -C "$APP_ROOT" -czf desktop/build/outputs/futon-linux-portable.tar.gz .
 
@@ -131,7 +132,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_ROOT="desktop/build/compose/binaries/main/app"
+          APP_ROOT="desktop/build/compose/binaries/main/app/futon"
           APP_DIR="desktop/build/appimage/Futon.AppDir"
           TOOL="desktop/build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
           OUTPUT="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
@@ -246,6 +247,8 @@ jobs:
           DESTINATION="$RUNNER_TEMP/futon-portable"
           mkdir -p "$DESTINATION"
           tar -xzf "$PORTABLE" -C "$DESTINATION"
+          test -x "$DESTINATION/bin/futon"
+          test -d "$DESTINATION/lib/runtime"
           "$DESTINATION/bin/futon" --version | grep -F "Futon Desktop 10.0.0"
 
       - name: Upload Linux packages and portable application

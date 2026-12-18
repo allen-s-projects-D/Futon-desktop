@@ -30,7 +30,7 @@ modules:
       - install -Dm0644 futon.svg /app/share/icons/hicolor/scalable/apps/io.github.landwarderer.futon.svg
     sources:
       - type: dir
-        path: ../build/compose/binaries/main/app
+        path: ../build/compose/binaries/main/app/futon
       - type: file
         path: futon.desktop
       - type: file
