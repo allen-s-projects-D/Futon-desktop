@@ -23,6 +23,74 @@ class DesktopNovelServiceTest {
     }
 
     @Test
+    fun desktopSourceRegistryMatchesAndroidNovelParserSourceIdsAndDomains() {
+        val androidSourceBaseUrls = linkedMapOf(
+            "freewebnovel" to "https://freewebnovel.com",
+            "lnori" to "https://lnori.com",
+            "royalroad" to "https://www.royalroad.com",
+            "scribblehub" to "https://www.scribblehub.com",
+            "ranobes" to "https://ranobes.net",
+            "wuxiaworld" to "https://www.wuxiaworld.com",
+            "lncrawler" to "https://lncrawler.monster",
+            "novelroll" to "https://novelroll.com",
+            "lightnovelworld" to "https://lightnovelworld.net",
+            "novelnuku" to "https://novelnuku.com",
+            "lunovel" to "https://lunovel.me",
+            "scrollerspub" to "https://www.scrollerspub.com",
+            "katnovels" to "https://www.katnovels.com",
+        )
+        val desktopSources = DesktopNovelCatalog.sources.associateBy { it.id }
+        assertEquals(androidSourceBaseUrls.keys, desktopSources.keys)
+        androidSourceBaseUrls.forEach { (id, baseUrl) ->
+            val desktopSource = checkNotNull(desktopSources[id])
+            assertEquals(baseUrl, desktopSource.baseUrl, "$id base URL must match the Android source registry")
+            assertTrue(desktopSource.resultSelector.isNotBlank(), "$id must have a catalogue selector")
+            assertTrue(desktopSource.titleSelector.isNotBlank(), "$id must have a title selector")
+            assertTrue(desktopSource.chapterSelector.isNotBlank(), "$id must have a chapter selector")
+            assertTrue(desktopSource.readerSelector.isNotBlank(), "$id must have a reader selector")
+            assertTrue(
+                desktopSource.resolve(desktopSource.searchUrl("The Glass Archive", 3)).startsWith(baseUrl),
+                "$id paged search URL must stay on its Android source host",
+            )
+            assertTrue(
+                desktopSource.resolve(desktopSource.catalogUrl(2)).startsWith(baseUrl),
+                "$id catalogue URL must stay on its Android source host",
+            )
+        }
+    }
+
+    @Test
+    fun lnoriCataloguePaginationUsesDistinctHundredItemWindows() = kotlinx.coroutines.runBlocking {
+        val html = buildString {
+            repeat(205) { index ->
+                val item = index + 1
+                append(
+                    """<article class="card" data-t="Novel $item" data-a="Author" data-d="2024" data-v="1" data-rel="${300 - item}" data-tags="Fantasy"><a href="/series/$item"><img src="/covers/$item.jpg"></a></article>""",
+                )
+            }
+        }
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                assertEquals("/library", chain.request().url.encodedPath)
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(html.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val service = DesktopNovelService(client)
+        val firstPage = service.search("lnori", "", 1)
+        val secondPage = service.search("lnori", "", 2)
+        assertEquals(100, firstPage.size)
+        assertEquals(100, secondPage.size)
+        assertTrue(firstPage.map { it.id }.toSet().intersect(secondPage.map { it.id }.toSet()).isEmpty())
+        assertEquals(100, firstPage.size)
+    }
+
+    @Test
     fun sourceSearchUrlsEncodeQueryAndPage() {
         val royalRoad = DesktopNovelCatalog.sources.first { it.id == "royalroad" }
         assertEquals("https://www.royalroad.com/fictions/search?title=The+Beginning&page=2", royalRoad.searchUrl("The Beginning", 2))
