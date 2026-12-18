@@ -30,6 +30,19 @@ else
     echo "Optional FFmpeg codec fallback: unavailable (AVIF uses bundled ImageIO)."
 fi
 
+FBINK="${FUTON_FBINK:-fbink}"
+if { [[ "$FBINK" == */* && -x "$FBINK" ]] || { [[ "$FBINK" != */* ]] && command -v "$FBINK" >/dev/null 2>&1; }; }; then
+    FBINK_HELP="$("$FBINK" --help 2>&1 || true)"
+    if grep -Fq -- "--image" <<<"$FBINK_HELP" && grep -Fq -- "--waveform" <<<"$FBINK_HELP"; then
+        echo "E-Ink hardware backend: device-specific FBInk image and waveform controls detected."
+        echo "A real panel refresh must still be tested on the target E-Ink reader."
+    else
+        echo "E-Ink hardware backend: generic FBInk detected without waveform support."
+    fi
+else
+    echo "E-Ink hardware backend: FBInk not found; software E-Ink rendering remains available."
+fi
+
 if command -v secret-tool >/dev/null 2>&1; then
     echo "Linux Secret Service CLI: available."
 else
