@@ -2,6 +2,8 @@ package io.github.landwarderer.futon.desktop.novel
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,7 +20,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * JVM-only Wuxiaworld gRPC-Web client.
@@ -30,24 +31,38 @@ internal class DesktopWuxiaworldClient(
     private val httpClient: OkHttpClient,
     private val source: DesktopNovelSource,
 ) {
-    private val cache = ConcurrentHashMap<String, List<DesktopNovel>>()
+    private val catalogMutex = Mutex()
+    private var cachedCatalog: List<DesktopNovel>? = null
 
     suspend fun search(query: String, page: Int): List<DesktopNovel> {
         val safePage = page.coerceAtLeast(1)
         return try {
             if (query.isNotBlank()) {
-                val response = callGrpc(
+                val first = callGrpc(
                     "wuxiaworld.api.v2.Novels/SearchNovels",
-                    buildSearchRequest(query.trim(), sortType = 1, sortDirection = 1, count = 30),
+                    buildSearchRequest(query.trim(), sortType = 1, sortDirection = 1, count = 100),
                 ) ?: return searchHtml(query, safePage)
-                val novels = parseSearchResponse(response).first
-                novels.drop((safePage - 1) * 30).take(30)
-            } else {
-                val sortKey = "popular"
-                val novels = cache[sortKey] ?: synchronized(cache) {
-                    cache[sortKey] ?: runBlockingFetchAll().also { if (it.isNotEmpty()) cache[sortKey] = it }
+                val (firstBatch, firstCursor) = parseSearchResponse(first)
+                val all = firstBatch.toMutableList()
+                var cursor = firstCursor
+                var pages = 1
+                while (all.size >= 100 && cursor != null && pages < MAX_SEARCH_PAGES) {
+                    val nextResponse = callGrpc(
+                        "wuxiaworld.api.v2.Novels/SearchNovels",
+                        buildSearchRequest(query.trim(), 1, 1, 100, cursor),
+                    ) ?: break
+                    val (batch, nextCursor) = parseSearchResponse(nextResponse)
+                    if (batch.isEmpty() || nextCursor == cursor) break
+                    all += batch
+                    cursor = nextCursor
+                    pages++
                 }
-                novels.drop((safePage - 1) * 30).take(30).ifEmpty {
+                all.distinctBy { it.id }.drop((safePage - 1) * PAGE_SIZE).take(PAGE_SIZE)
+            } else {
+                val novels = catalogMutex.withLock {
+                    cachedCatalog ?: fetchAllNovels().also { if (it.isNotEmpty()) cachedCatalog = it }
+                }
+                novels.drop((safePage - 1) * PAGE_SIZE).take(PAGE_SIZE).ifEmpty {
                     searchHtml(query, safePage)
                 }
             }
@@ -95,23 +110,22 @@ internal class DesktopWuxiaworldClient(
         )
     }
 
-    private fun runBlockingFetchAll(): List<DesktopNovel> {
-        // The suspend path below is invoked through a tiny coroutine bridge only for this cache fill.
-        return kotlinx.coroutines.runBlocking(Dispatchers.IO) { fetchAllNovels() }
-    }
-
     private suspend fun fetchAllNovels(): List<DesktopNovel> {
-        val first = callGrpc(
-            "wuxiaworld.api.v2.Novels/SearchNovels",
-            buildSearchRequest(null, sortType = 1, sortDirection = 1, count = 100),
-        ) ?: return emptyList()
-        val (batch, lastId) = parseSearchResponse(first)
-        if (batch.size < 100 || lastId == null) return batch
-        val second = callGrpc(
-            "wuxiaworld.api.v2.Novels/SearchNovels",
-            buildSearchRequest(null, sortType = 1, sortDirection = 1, count = 100, searchAfterId = lastId),
-        ) ?: return batch
-        return (batch + parseSearchResponse(second).first).distinctBy { it.id }
+        val novels = mutableListOf<DesktopNovel>()
+        var cursor: Int? = null
+        var pages = 0
+        do {
+            val response = callGrpc(
+                "wuxiaworld.api.v2.Novels/SearchNovels",
+                buildSearchRequest(null, 1, 1, 100, cursor),
+            ) ?: break
+            val (batch, nextCursor) = parseSearchResponse(response)
+            if (batch.isEmpty() || nextCursor == cursor) break
+            novels += batch
+            pages++
+            cursor = nextCursor
+        } while (novels.size < MAX_CACHED_NOVELS && pages < MAX_SEARCH_PAGES && cursor != null)
+        return novels.distinctBy { it.id }.take(MAX_CACHED_NOVELS)
     }
 
     private suspend fun searchHtml(query: String, page: Int): List<DesktopNovel> {
@@ -164,7 +178,7 @@ internal class DesktopWuxiaworldClient(
                 val wire = tag and 7
                 if (wire == 2) {
                     val length = reader.readLength()
-                    if (field == 1) return parseNovelProto(reader.subReader(length))
+                    if (field == 1) return parseNovelProto(reader.subReader(length)).novel
                     reader.skip(length)
                 } else reader.skipByWire(wire)
             }
@@ -294,7 +308,11 @@ internal class DesktopWuxiaworldClient(
 
     private fun buildGetNovelRequest(slug: String): ByteArray {
         val bytes = slug.toByteArray(Charsets.UTF_8)
-        return byteArrayOf(0x12, encodeVarint(bytes.size.toLong()).single()) + bytes
+        return ByteArrayOutputStream().apply {
+            write(0x12)
+            write(encodeVarint(bytes.size.toLong()))
+            write(bytes)
+        }.toByteArray()
     }
 
     private fun parseSearchResponse(bytes: ByteArray): Pair<List<DesktopNovel>, Int?> {
