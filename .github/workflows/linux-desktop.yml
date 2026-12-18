@@ -192,7 +192,10 @@ jobs:
           "$FUTON_BIN" --version | grep -F "Futon Desktop 10.0.0"
           FUTON_BIN="$FUTON_BIN" bash desktop/scripts/verify-linux-install.sh
           set +e
-          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 "$FUTON_BIN"
+          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env \
+            LIBGL_ALWAYS_SOFTWARE=1 \
+            SKIKO_RENDER_API=SOFTWARE \
+            "$FUTON_BIN"
           GUI_STATUS=$?
           set -e
           if [[ "$GUI_STATUS" -ne 124 && "$GUI_STATUS" -ne 137 ]]; then
