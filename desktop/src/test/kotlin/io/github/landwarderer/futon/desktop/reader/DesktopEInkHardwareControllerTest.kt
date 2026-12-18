@@ -19,7 +19,7 @@ class DesktopEInkHardwareControllerTest {
             """
             #!/bin/sh
             if [ "${dollar}1" = "--help" ]; then
-              printf '%s\\n' 'Usage: fbink --image file=PATH'
+              printf '%s\n' 'Usage: fbink --image file=PATH'
               exit 0
             fi
             exit 99
@@ -40,10 +40,10 @@ class DesktopEInkHardwareControllerTest {
             """
             #!/bin/sh
             if [ "${dollar}1" = "--help" ]; then
-              printf '%s\\n' 'Usage: fbink --image --waveform'
+              printf '%s\n' 'Usage: fbink --image --waveform'
               exit 0
             fi
-            printf '%s\\n' "${dollar}@" > "$argumentsFile"
+            printf '%s\n' "${dollar}@" > "$argumentsFile"
             for argument in "${dollar}@"; do
               case "${dollar}argument" in
                 file=*)
