@@ -65,7 +65,7 @@ object FirefoxCookieImporter {
         val query = """
             SELECT host, name, value, path, expiry, isSecure, isHttpOnly
             FROM moz_cookies
-            WHERE expiry > ?
+            WHERE expiry = 0 OR expiry > ?
         """.trimIndent()
         connection.prepareStatement(query).use { statement ->
             statement.setLong(1, System.currentTimeMillis() / 1_000L)
@@ -95,7 +95,7 @@ object FirefoxCookieImporter {
                             value(value)
                             if (domainCookie) domain(cookieHost) else hostOnlyDomain(cookieHost)
                             path(path)
-                            expiresAt(expirySeconds * 1_000L)
+                            if (expirySeconds > 0L) expiresAt(expirySeconds * 1_000L)
                             if (rows.getInt("isSecure") != 0) secure()
                             if (rows.getInt("isHttpOnly") != 0) httpOnly()
                         }.build()

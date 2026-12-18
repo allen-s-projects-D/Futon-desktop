@@ -39,13 +39,14 @@ class FirefoxCookieImporterTest {
                 insert("reader.example.org", "host", "yes", future)
                 insert("other.org", "foreign", "no", future)
                 insert(".example.org", "expired", "no", 1)
+                insert(".example.org", "session", "temporary", 0)
             }
         }
         val imported = FirefoxCookieImporter.readCookies(
             database,
             HttpUrl.get("https://reader.example.org/chapter/1"),
         )
-        assertEquals(setOf("domain", "host"), imported.cookies.map { it.name }.toSet())
+        assertEquals(setOf("domain", "host", "session"), imported.cookies.map { it.name }.toSet())
         assertTrue(imported.cookies.all { it.secure && it.httpOnly })
     }
 
