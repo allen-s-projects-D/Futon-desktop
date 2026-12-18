@@ -136,14 +136,21 @@ jobs:
           TOOL="desktop/build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
           OUTPUT="desktop/build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
           mkdir -p "$APP_DIR/usr/lib/futon" "$APP_DIR/usr/bin" desktop/build/outputs
-          cp -a "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
+          # Dereference app-image symlinks so the standalone tree has no
+          # references back to the build or installation prefix.
+          cp -aL "$APP_ROOT/." "$APP_DIR/usr/lib/futon/"
           cat > "$APP_DIR/AppRun" <<'EOF'
           #!/bin/sh
           HERE="$(dirname "$(readlink -f "$0")")"
-          export PATH="$HERE/usr/bin:$PATH"
-          exec "$HERE/usr/lib/futon/bin/futon" "$@"
+          APP_ROOT="$HERE/usr/lib/futon"
+          export PATH="$HERE/usr/bin:$APP_ROOT/bin:$PATH"
+          export LD_LIBRARY_PATH="$APP_ROOT/lib:$APP_ROOT/lib/runtime/lib:$APP_ROOT/lib/runtime/lib/server:$APP_ROOT/lib/app${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$APP_ROOT/bin/futon" "$@"
           EOF
           chmod +x "$APP_DIR/AppRun"
+          test -x "$APP_DIR/usr/lib/futon/bin/futon"
+          file "$APP_DIR/usr/lib/futon/bin/futon"
+          "$APP_DIR/AppRun" --version | grep -F "Futon Desktop 10.0.0"
           ln -sf ../lib/futon/bin/futon "$APP_DIR/usr/bin/futon"
           cat > "$APP_DIR/futon.desktop" <<'EOF'
           [Desktop Entry]
