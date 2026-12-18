@@ -38,8 +38,10 @@ jobs:
 
           for attempt in 1 2 3; do
             echo "Debug APK build attempt $attempt of 3"
+            set +e
             ./gradlew assembleDebug --stacktrace --info --no-build-cache --no-configuration-cache 2>&1 | tee "$log_file"
             build_status=${PIPESTATUS[0]}
+            set -e
 
             if [[ "$build_status" -eq 0 ]]; then
               exit 0
