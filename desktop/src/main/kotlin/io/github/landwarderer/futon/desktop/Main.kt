@@ -4235,9 +4235,13 @@ private fun TrackingScreen(
     var localMenu by remember { mutableStateOf(false) }
     var serviceMenu by remember { mutableStateOf(false) }
     var trackingStatusMenu by remember { mutableStateOf(false) }
+    var providerMetadata by remember(selectedService, selectedLocalId) {
+        mutableStateOf<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingMetadata?>(null)
+    }
 
     val user = users[selectedService]
     val localItem = library.firstOrNull { it.id == selectedLocalId }
+    val linkedEntries = manager.linkedEntries(selectedService)
 
     Column(Modifier.fillMaxSize().widthIn(max = 980.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Tracking and scrobbling", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -4450,7 +4454,47 @@ private fun TrackingScreen(
                     localItem?.let { item ->
                         val linked = manager.linkedTitle(selectedService, item.id)
                         if (linked != null) {
-                            Text("Currently linked to: " + linked, color = Gold, fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Currently linked to: " + linked, modifier = Modifier.weight(1f), color = Gold, fontSize = 12.sp)
+                                TextButton(
+                                    onClick = {
+                                        manager.unlink(selectedService, item.id)
+                                        providerMetadata = null
+                                        message = "Removed the local tracking link. The provider list entry was not changed."
+                                    },
+                                    enabled = !busy,
+                                ) { Text("Unlink") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true; failure = null
+                                            try {
+                                                providerMetadata = manager.loadMetadata(selectedService, item.id)
+                                                message = "Provider metadata refreshed."
+                                            } catch (error: CancellationException) {
+                                                throw error
+                                            } catch (error: Throwable) {
+                                                failure = error.message ?: "Unable to refresh provider metadata."
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                ) { Text("Refresh metadata") }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val entry = manager.linkedEntries(selectedService, item.id).firstOrNull()
+                                                ?: error("This tracking link no longer exists.")
+                                            java.awt.Desktop.getDesktop().browse(java.net.URI(entry.url))
+                                        }.onFailure { failure = it.message ?: "Unable to open provider title." }
+                                    },
+                                    enabled = !busy,
+                                ) { Text("Open provider title") }
+                            }
                             Text("Provider list entry", fontWeight = FontWeight.SemiBold)
                             Box {
                                 OutlinedButton(onClick = { trackingStatusMenu = true }) {
@@ -4513,6 +4557,85 @@ private fun TrackingScreen(
                                 },
                                 enabled = !busy && (trackingScore.isBlank() || trackingScore.toIntOrNull()?.let { it in 0..10 } == true),
                             ) { Text("Update provider entry") }
+                        }
+                    }
+                }
+            }
+            if (linkedEntries.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Linked titles on " + selectedService.label, fontWeight = FontWeight.SemiBold)
+                        linkedEntries.forEach { entry ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.title, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        (library.firstOrNull { it.id == entry.sourceKey }?.title ?: entry.sourceKey) +
+                                            " • provider ID " + entry.externalMangaId,
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        selectedLocalId = entry.sourceKey
+                                        providerMetadata = null
+                                        trackingScore = ""
+                                        trackingComment = ""
+                                    },
+                                ) { Text("Manage") }
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            java.awt.Desktop.getDesktop().browse(java.net.URI(entry.url))
+                                        }.onFailure { failure = it.message ?: "Unable to open provider title." }
+                                    },
+                                ) { Text("Open") }
+                                TextButton(
+                                    onClick = {
+                                        manager.unlink(entry.service, entry.sourceKey)
+                                        if (selectedLocalId == entry.sourceKey) providerMetadata = null
+                                        message = "Removed the local link for " + entry.title + "."
+                                    },
+                                ) { Text("Unlink") }
+                            }
+                            HorizontalDivider(color = PanelRaised)
+                        }
+                    }
+                }
+            }
+            providerMetadata?.let { metadata ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Provider metadata", fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                            if (metadata.coverUrl != null) {
+                                RemoteCover(metadata.coverUrl, Modifier.size(76.dp, 108.dp))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(metadata.title, fontWeight = FontWeight.Medium)
+                                Text(metadata.url, color = Muted, fontSize = 10.sp)
+                                val facts = listOfNotNull(
+                                    metadata.providerStatus?.let { "Status: " + it },
+                                    metadata.score?.let { "Score: " + it },
+                                    metadata.progress?.let { "Progress: " + it },
+                                    metadata.chapters?.let { "Chapters: " + it },
+                                    metadata.volumes?.let { "Volumes: " + it },
+                                )
+                                if (facts.isNotEmpty()) Text(facts.joinToString(" • "), color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                        metadata.genres.takeIf { it.isNotEmpty() }?.let {
+                            Text("Genres: " + it.joinToString(", "), color = Muted, fontSize = 11.sp)
+                        }
+                        metadata.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                            SelectionContainer {
+                                Text(synopsis, maxLines = 6, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
