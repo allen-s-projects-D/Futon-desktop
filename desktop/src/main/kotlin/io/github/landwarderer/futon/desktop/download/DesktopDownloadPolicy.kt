@@ -263,7 +263,11 @@ object DesktopDownloadNotifications {
 object DesktopBackgroundServiceInstaller {
     private const val UNIT_NAME = "futon-download-worker"
     private val userUnitDirectory: Path
-        get() = Path.of(System.getProperty("user.home"), ".config", "systemd", "user")
+        get() {
+            val configHome = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }?.let(Path::of)
+                ?: Path.of(System.getProperty("user.home"), ".config")
+            return configHome.resolve("systemd").resolve("user")
+        }
 
     fun isInstalled(): Boolean =
         Files.isRegularFile(userUnitDirectory.resolve(UNIT_NAME + ".service")) &&
@@ -390,6 +394,8 @@ object DesktopBackgroundServiceInstaller {
         }
     }
 
-    private fun quoteSystemd(value: String): String =
-        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%") + "\""
+    private fun quoteSystemd(value: String): String {
+        require('\n' !in value && '\r' !in value) { "Systemd values cannot contain line breaks." }
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%") + "\""
+    }
 }
