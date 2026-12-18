@@ -5,6 +5,7 @@ import io.github.landwarderer.futon.desktop.security.LinuxSecretService
 import kotlinx.serialization.Serializable
 import okhttp3.Cookie
 import okhttp3.HttpUrl
+import java.net.URI
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
