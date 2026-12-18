@@ -31,7 +31,7 @@ object DesktopEInkHardwareController {
                 execute(listOf(candidate, "--help"), PROBE_TIMEOUT_SECONDS)
             }.getOrNull().orEmpty()
             val normalized = output.lowercase()
-            normalized.contains("--image") && normalized.contains("--waveform")
+            normalized.contains("--image") && normalized.contains("-w, --waveform mode")
         }
     }
 
