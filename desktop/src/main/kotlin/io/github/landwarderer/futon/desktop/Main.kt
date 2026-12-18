@@ -247,13 +247,11 @@ private fun FutonDesktopApp() {
     val readerSettingsLoad = remember { runCatching { readerSettingsStore.load() } }
     val savedReaderSettings = readerSettingsLoad.getOrDefault(DesktopReaderSettings())
     val novelReaderSettingsStore = remember { DesktopNovelReaderSettingsStore() }
-    val savedNovelReaderSettings = remember {
-        runCatching { novelReaderSettingsStore.load() }.getOrDefault(DesktopNovelReaderSettings())
-    }
+    val novelReaderSettingsLoad = remember { runCatching { novelReaderSettingsStore.load() } }
+    val savedNovelReaderSettings = novelReaderSettingsLoad.getOrDefault(DesktopNovelReaderSettings())
     val downloadPolicyStore = remember { DesktopDownloadPolicyStore() }
-    val savedDownloadPolicy = remember {
-        runCatching { downloadPolicyStore.load() }.getOrDefault(DesktopDownloadPolicy())
-    }
+    val downloadPolicyLoad = remember { runCatching { downloadPolicyStore.load() } }
+    val savedDownloadPolicy = downloadPolicyLoad.getOrDefault(DesktopDownloadPolicy())
     val novelDownloadManager = remember {
         DesktopNovelDownloadManager(novelService, libraryStore, policyStore = downloadPolicyStore)
     }
@@ -347,6 +345,12 @@ private fun FutonDesktopApp() {
     var readerSettingsLoadError by remember {
         mutableStateOf(readerSettingsLoad.exceptionOrNull()?.message)
     }
+    var novelReaderSettingsLoadError by remember {
+        mutableStateOf(novelReaderSettingsLoad.exceptionOrNull()?.message)
+    }
+    var downloadPolicyLoadError by remember {
+        mutableStateOf(downloadPolicyLoad.exceptionOrNull()?.message)
+    }
     var sourceTestRunning by remember { mutableStateOf(false) }
     var sourceTestMessage by remember { mutableStateOf<String?>(null) }
     var pendingOfflineNovel by remember { mutableStateOf<DesktopNovelDownloadItem?>(null) }
@@ -411,17 +415,28 @@ private fun FutonDesktopApp() {
         )
     }
 
-    LaunchedEffect(downloadPolicy) {
+    LaunchedEffect(downloadPolicy, downloadPolicyLoadError) {
+        if (downloadPolicyLoadError != null) return@LaunchedEffect
         runCatching { downloadPolicyStore.save(downloadPolicy.validated()) }
             .onFailure {
-                errorMessage = it.message ?: "Unable to save download policy."
-                downloadPolicy = runCatching { downloadPolicyStore.load() }.getOrDefault(DesktopDownloadPolicy())
+                downloadPolicyLoadError = it.message ?: "Unable to save download policy."
+                errorMessage = downloadPolicyLoadError
             }
     }
 
-    LaunchedEffect(novelReaderSettings) {
+    LaunchedEffect(novelReaderSettings, novelReaderSettingsLoadError) {
+        if (novelReaderSettingsLoadError != null) return@LaunchedEffect
         runCatching { novelReaderSettingsStore.save(novelReaderSettings.validated()) }
-            .onFailure { errorMessage = it.message ?: "Unable to save light-novel reader preferences." }
+            .onFailure {
+                novelReaderSettingsLoadError = it.message ?: "Unable to save light-novel reader preferences."
+                errorMessage = novelReaderSettingsLoadError
+            }
+    }
+
+    LaunchedEffect(downloadPolicyLoadError, novelReaderSettingsLoadError) {
+        listOfNotNull(downloadPolicyLoadError, novelReaderSettingsLoadError).firstOrNull()?.let {
+            errorMessage = it + " Change a setting to replace the invalid saved file."
+        }
     }
 
     LaunchedEffect(syncState.enabled) {
@@ -923,7 +938,10 @@ private fun FutonDesktopApp() {
                             destination = Destination.Novels
                         },
                         policy = downloadPolicy,
-                        onPolicyChange = { downloadPolicy = it },
+                        onPolicyChange = {
+                            downloadPolicy = it
+                            downloadPolicyLoadError = null
+                        },
                         backgroundServiceInstalled = backgroundServiceInstalled,
                         backgroundServiceMessage = backgroundServiceMessage,
                         onInstallBackgroundService = {
@@ -1054,7 +1072,10 @@ private fun FutonDesktopApp() {
                         speechService = speechService,
                         speechAvailable = speechAvailable,
                         readerSettings = novelReaderSettings,
-                        onReaderSettingsChange = { novelReaderSettings = it },
+                        onReaderSettingsChange = {
+                            novelReaderSettings = it
+                            novelReaderSettingsLoadError = null
+                        },
                         onDownloadedNovelOpened = { pendingOfflineNovel = null },
                         onLibraryChanged = ::refreshLibrary,
                     )
