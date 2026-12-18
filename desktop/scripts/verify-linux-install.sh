@@ -84,14 +84,22 @@ if command -v ldd >/dev/null 2>&1; then
             -name 'libglassgtk3.so' \
         \) -print 2>/dev/null | head -n 20
     )
-    if ((${#NATIVE_LIBS[@]} == 0)); then
+    if (("${#NATIVE_LIBS[@]}" == 0)); then
         warn "Could not locate bundled Java GUI libraries for ldd inspection."
     else
+        # jpackage's bundled JRE keeps libjvm.so and AWT libraries outside the
+        # host linker cache. Include the application image's own shared-library
+        # directories so ldd evaluates the same runtime the launcher uses.
+        mapfile -t NATIVE_LIBRARY_DIRS < <(
+            find "$NATIVE_ROOT" -type f -name '*.so' -printf '%h\n' 2>/dev/null | sort -u
+        )
+        NATIVE_LD_LIBRARY_PATH="$(IFS=:; printf '%s' "${NATIVE_LIBRARY_DIRS[*]}")"
         NATIVE_MISSING=0
         for LIB in "${NATIVE_LIBS[@]}"; do
-            if ldd "$LIB" 2>&1 | grep -Fq 'not found'; then
+            LDD_OUTPUT="$(LD_LIBRARY_PATH="$NATIVE_LD_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$LIB" 2>&1 || true)"
+            if grep -Fq 'not found' <<<"$LDD_OUTPUT"; then
                 printf '%s\n' "Missing native dependency referenced by $LIB:"
-                ldd "$LIB" 2>&1 | grep -F 'not found' || true
+                grep -F 'not found' <<<"$LDD_OUTPUT" || true
                 NATIVE_MISSING=1
             fi
         done
@@ -100,7 +108,7 @@ if command -v ldd >/dev/null 2>&1; then
         else
             fail "One or more bundled Java GUI libraries have unresolved native dependencies."
         fi
-    fi
+    fii
 else
     warn "ldd is unavailable; native shared-library dependencies were not inspected."
 fi
