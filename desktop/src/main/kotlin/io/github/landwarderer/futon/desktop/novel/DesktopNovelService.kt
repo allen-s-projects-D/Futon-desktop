@@ -135,6 +135,7 @@ class DesktopNovelService(
 ) {
     val sources: List<DesktopNovelSource> = DesktopNovelCatalog.sources
     private val lnoriCacheMutex = Mutex()
+    private val sourceSortOrder = mapOf("royalroad" to "popular")
     private var lnoriCache: Pair<Long, List<DesktopNovel>>? = null
 
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
@@ -147,7 +148,19 @@ class DesktopNovelService(
             val ajaxResults = searchKatNovels(source, query)
             if (ajaxResults.isNotEmpty()) return ajaxResults
         }
-        val url = if (query.isBlank()) source.catalogUrl(page) else source.searchUrl(query, page)
+        val url = when (source.id) {
+            "royalroad" -> if (query.isNotBlank()) {
+                source.searchUrl(query, page)
+            } else {
+                val route = when (sourceSortOrder[source.id]) {
+                    "newest" -> "new"
+                    "updated" -> "latest-updates"
+                    else -> "best-rated"
+                }
+                "${source.baseUrl}/fictions/$route?page=${page.coerceAtLeast(1)}"
+            }
+            else -> if (query.isBlank()) source.catalogUrl(page) else source.searchUrl(query, page)
+        }
         val body = fetchText(url, source)
         if (source.id == "scrollerspub" && body.trimStart().startsWith("{")) {
             return parseScrollerSearch(source, body)
@@ -209,6 +222,7 @@ class DesktopNovelService(
             )
         }
         val document = Jsoup.parse(fetchText(url, source), url)
+        if (source.id == "royalroad") return detailsRoyalRoad(source, novel, document)
         if (source.id == "ranobes") {
             return detailsRanobes(source, novel, document)
         }
@@ -342,6 +356,14 @@ class DesktopNovelService(
             return DesktopNovelContent(html, text)
         }
         val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
+        if (source.id == "royalroad") {
+            val article = document.selectFirst(".chapter-content") ?: document.body()
+            article.select("script, style, .portlet-title, .author-note-portlet .btn, nav, form, button").remove()
+            val html = article.html().take(MAX_CHAPTER_HTML_CHARS)
+            val text = article.text().take(MAX_CHAPTER_TEXT_CHARS)
+            require(text.isNotBlank()) { "Royal Road returned empty chapter content." }
+            return DesktopNovelContent(html, text)
+        }
         if (source.id == "novelroll") {
             val article = document.selectFirst("article.prose, article.chapter-section, article") ?: document.body()
             article.select(
@@ -530,6 +552,33 @@ class DesktopNovelService(
             parseFragment(jsonValue(response, "html"))
         }
         return chapters.values.toList().ifEmpty { parseLinks(detailDocument) }
+    }
+
+    private fun detailsRoyalRoad(
+        source: DesktopNovelSource,
+        novel: DesktopNovel,
+        document: org.jsoup.nodes.Document,
+    ): DesktopNovelDetails {
+        val cover = document.selectFirst(".cover-art-container img, img.cover")
+            ?.let { it.absUrl("src").ifBlank { it.attr("src") } }
+            ?.takeIf(String::isNotBlank) ?: novel.coverUrl
+        val description = document.selectFirst(".description .portlet-body")
+            ?.text()?.trim()?.takeIf(String::isNotBlank) ?: novel.description
+        val author = document.selectFirst("h4 a[href*='/profile/']")
+            ?.text()?.trim()?.takeIf(String::isNotBlank) ?: novel.author
+        val chapterRows = document.select("#chapters tbody tr")
+        val chapters = chapterRows.mapIndexedNotNull { index, row ->
+            val link = row.selectFirst("a[href]") ?: return@mapIndexedNotNull null
+            val raw = link.absUrl("href").ifBlank { link.attr("href") }
+            val chapterUrl = runCatching { source.resolve(raw) }.getOrNull()
+                ?: return@mapIndexedNotNull null
+            val title = link.text().trim().ifBlank { "Chapter ${index + 1}" }
+            DesktopNovelChapter(chapterUrl, title, chapterUrl, index)
+        }
+        return DesktopNovelDetails(
+            novel.copy(coverUrl = cover, description = description, author = author),
+            chapters,
+        )
     }
 
     private suspend fun detailsRanobes(
