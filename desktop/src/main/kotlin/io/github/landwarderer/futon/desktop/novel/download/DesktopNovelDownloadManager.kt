@@ -1,5 +1,9 @@
 package io.github.landwarderer.futon.desktop.novel.download
 
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadConstraints
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadNotifications
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadProcessLock
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.novel.DesktopNovel
