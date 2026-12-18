@@ -271,6 +271,9 @@ object DesktopBackgroundServiceInstaller {
 
     fun install(): String {
         val launcher = detectLauncher()
+        val dataHome = System.getenv("XDG_DATA_HOME")
+            ?.takeIf { it.isNotBlank() }
+            ?: Path.of(System.getProperty("user.home"), ".local", "share").toString()
         Files.createDirectories(userUnitDirectory)
         val service = """
             [Unit]
@@ -280,6 +283,7 @@ object DesktopBackgroundServiceInstaller {
 
             [Service]
             Type=oneshot
+            Environment=XDG_DATA_HOME=${quoteSystemd(dataHome)}
             ExecStart=$launcher --background-download-worker
             TimeoutStartSec=6h
         """.trimIndent() + "\n"
@@ -288,8 +292,8 @@ object DesktopBackgroundServiceInstaller {
             Description=Resume queued Futon downloads periodically
 
             [Timer]
-            OnBootSec=2min
-            OnUnitActiveSec=5min
+            OnCalendar=*:0/5
+            AccuracySec=1min
             Persistent=true
             Unit=$UNIT_NAME.service
 
@@ -301,7 +305,17 @@ object DesktopBackgroundServiceInstaller {
         runSystemctl("daemon-reload")
         runSystemctl("enable", "--now", UNIT_NAME + ".timer")
         runSystemctl("start", "--no-block", UNIT_NAME + ".service")
-        return "Background download scheduling is enabled. Queued work resumes while your user session is active."
+        val lingeringEnabled = runCatching {
+            runLoginctl("enable-linger")
+            runLoginctl("show-user", "--property=Linger", "--value").trim() == "yes"
+        }.getOrDefault(false)
+        return if (lingeringEnabled) {
+            "Background downloads are scheduled every five minutes and can continue after logout and resume after reboot. " +
+                "Systemd user lingering is enabled for this account; remove the scheduler to stop Futon jobs."
+        } else {
+            "Background downloads are scheduled every five minutes while your login session is active. " +
+                "This system could not enable systemd lingering; run 'loginctl enable-linger' to allow work after logout."
+        }
     }
 
     fun uninstall(): String {
@@ -347,6 +361,19 @@ object DesktopBackgroundServiceInstaller {
             val output = process.inputStream.bufferedReader().use { it.readText() }.take(500)
             throw IOException(output.ifBlank { "systemctl " + args.joinToString(" ") + " failed." })
         }
+    }
+
+    private fun runLoginctl(vararg args: String): String {
+        val process = ProcessBuilder(listOf("loginctl") + args).redirectErrorStream(true).start()
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IOException("loginctl did not respond.")
+        }
+        val output = process.inputStream.bufferedReader().use { it.readText().trim() }.take(500)
+        if (process.exitValue() != 0) {
+            throw IOException(output.ifBlank { "loginctl " + args.joinToString(" ") + " failed." })
+        }
+        return output
     }
 
     private fun writeAtomic(destination: Path, contents: String) {
