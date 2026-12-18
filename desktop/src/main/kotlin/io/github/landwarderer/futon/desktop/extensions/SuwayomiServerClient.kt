@@ -241,8 +241,10 @@ class SuwayomiServerClient(
         ensureAuthenticated()
         return try {
             rawGraphQl(query, variables, authorizationHeader())
-        } catch (failure: SuwayomiHttpException) {
-            if (failure.statusCode != 401 || refreshToken.isNullOrBlank()) throw failure
+        } catch (failure: IOException) {
+            val unauthorized = failure is SuwayomiUnauthorizedException ||
+                (failure as? SuwayomiHttpException)?.statusCode == 401
+            if (!unauthorized || refreshToken.isNullOrBlank()) throw failure
             try {
                 refreshAccessToken()
             } catch (cancelled: CancellationException) {
@@ -371,8 +373,14 @@ class SuwayomiServerClient(
             val root = json.parseToJsonElement(responseBody).jsonObject
             val errors = root["errors"]?.jsonArray.orEmpty()
             if (errors.isNotEmpty()) {
-                val message = errors.joinToString("; ") { error ->
+                val messages = errors.map { error ->
                     error.jsonObject["message"]?.jsonPrimitive?.contentOrNull ?: "GraphQL request failed"
+                }
+                val message = messages.joinToString("; ")
+                if (messages.any { it.contains("Unauthorized", ignoreCase = true) }) {
+                    throw SuwayomiUnauthorizedException(
+                        "Suwayomi rejected the current session: " + message.take(600),
+                    )
                 }
                 throw IOException("Suwayomi GraphQL error: " + message.take(600))
             }
@@ -404,6 +412,8 @@ class SuwayomiServerClient(
         const val MAX_GRAPHQL_RESPONSE_CHARS = 16 * 1024 * 1024
         const val MAX_COOKIE_HEADER_CHARS = 32_768
     }
+
+    private class SuwayomiUnauthorizedException(message: String) : IOException(message)
 
     private class SuwayomiHttpException(
         val statusCode: Int,
