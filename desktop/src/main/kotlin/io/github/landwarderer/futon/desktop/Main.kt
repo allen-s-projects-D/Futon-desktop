@@ -135,6 +135,7 @@ import io.github.landwarderer.futon.desktop.source.FirefoxCookieImporter
 import io.github.landwarderer.futon.desktop.source.FirefoxCookieProfile
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieImporter
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
+import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
@@ -3967,8 +3968,53 @@ private fun SourceAuthenticationScreen(
                             selectedChromiumProfile?.let { profile ->
                                 Text(profile.cookiesDatabase.toString(), color = Muted, fontSize = 10.sp)
                             }
+                            Text("Portable cookies.txt export", fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "Import a Netscape-format cookies.txt exported by a browser extension. This also works for Safari exports on macOS.",
+                                    color = Muted,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val sourceUrl = when {
+                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                selectedSource != null -> {
+                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                                }
+                                                else -> error("Choose a source first.")
+                                            }
+                                            val dialog = FileDialog(
+                                                null as java.awt.Frame?,
+                                                "Select exported cookies.txt",
+                                                FileDialog.LOAD,
+                                            )
+                                            dialog.file = "cookies.txt"
+                                            dialog.isVisible = true
+                                            val selectedFile = dialog.file ?: error("No cookie export was selected.")
+                                            val directory = dialog.directory ?: error("The cookie export path is invalid.")
+                                            val imported = NetscapeCookieImporter.readCookies(
+                                                Path.of(directory, selectedFile),
+                                                sourceUrl,
+                                            )
+                                            val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
+                                            persisted = result.persistedToKeyring
+                                            message = result.message
+                                        }.onFailure {
+                                            message = it.message ?: "Unable to import the cookies.txt export."
+                                        }
+                                    },
+                                    enabled = selectedSource != null || selectedNovelSource != null,
+                                ) { Text("Import cookies.txt") }
+                            }
                             Text(
-                                "Chromium v11 cookies require the browser's Linux keyring secret. Safari profiles are not available on Linux.",
+                                "Automatic challenge solving is not performed. Complete the challenge in your browser, then export and import the matching cookies.",
                                 color = Muted,
                                 fontSize = 10.sp,
                             )
