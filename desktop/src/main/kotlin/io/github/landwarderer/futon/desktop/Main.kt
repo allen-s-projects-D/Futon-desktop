@@ -4655,12 +4655,18 @@ private fun ExtensionManagementScreen(
             error = null
             extensionPageImage = null
             try {
+                val suwayomiSource = selectedSource as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource
+                val refreshedHeaders = suwayomiSource?.imageRequestHeadersForPage().orEmpty()
+                val pageHeaders = buildMap {
+                    putAll(refreshedHeaders)
+                    extensionPageHeaders["Referer"]?.let { put("Referer", it) }
+                }
                 extensionPageImage = withContext(Dispatchers.IO) {
                     loadRemoteImage(
                         context,
                         null,
                         imageUrl,
-                        requestHeaders = extensionPageHeaders,
+                        requestHeaders = pageHeaders,
                     )
                 }
                 extensionPageIndex = index
@@ -5236,21 +5242,21 @@ private fun ExtensionManagementScreen(
                                         if (imagePages.isNotEmpty()) {
                                             extensionPageUrls = imagePages
                                             extensionPageIndex = 0
-                                            extensionPageHeaders = buildMap {
-                                                putAll(
-                                                    (source as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource)
-                                                        ?.requestHeaders.orEmpty(),
-                                                )
+                                            val suwayomiHeaders = (source as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource)
+                                                ?.imageRequestHeadersForPage().orEmpty()
+                                            val pageHeaders = buildMap {
+                                                putAll(suwayomiHeaders)
                                                 pages.firstNotNullOfOrNull { it.referer }
                                                     ?.let { put("Referer", it) }
                                             }
+                                            extensionPageHeaders = pageHeaders
                                             readingContent = null
                                             extensionPageImage = withContext(Dispatchers.IO) {
                                                 loadRemoteImage(
                                                     context,
                                                     null,
                                                     imagePages.first(),
-                                                    requestHeaders = extensionPageHeaders,
+                                                    requestHeaders = pageHeaders,
                                                 )
                                             }
                                         } else {
