@@ -63,6 +63,8 @@ jobs:
         run: |
           bash -n desktop/scripts/verify-linux-install.sh
           bash -n scripts/linux-device-smoke.sh
+          bash -n scripts/tests/linux-device-smoke-test.sh
+          bash scripts/tests/linux-device-smoke-test.sh
 
       - name: Inspect desktop test runtime dependencies
         working-directory: desktop
