@@ -171,7 +171,9 @@ object DesktopMediaService {
         val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return extension in setOf(
             "jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff",
-            "avif", "heic", "heif", "jxl", "tga", "psd", "ico", "pnm", "ppm",
+            "avif", "heic", "heif", "jxl", "tga", "psd", "ico",
+            "pcx", "pict", "pct", "icns", "iff", "ilbm", "lbm",
+            "pnm", "pbm", "pgm", "ppm", "hdr", "sgi", "rgb", "rgba", "bw", "xwd",
         )
     }
 
