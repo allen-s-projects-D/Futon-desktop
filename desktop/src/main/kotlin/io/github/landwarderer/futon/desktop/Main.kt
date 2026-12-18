@@ -129,6 +129,9 @@ import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.config.ConfigKey
+import okhttp3.HttpUrl
+import io.github.landwarderer.futon.desktop.source.FirefoxCookieImporter
+import io.github.landwarderer.futon.desktop.source.FirefoxCookieProfile
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
@@ -3482,6 +3485,11 @@ private fun SourceAuthenticationScreen(
     var cookies by remember(sessionName) { mutableStateOf(savedSession.cookieHeader) }
     var message by remember(sessionName) { mutableStateOf<String?>(null) }
     var persisted by remember(sessionName) { mutableStateOf(sessionManager.isPersisted(sessionName)) }
+    val firefoxProfiles = remember { FirefoxCookieImporter.discoverProfiles() }
+    var selectedFirefoxProfile by remember(firefoxProfiles) {
+        mutableStateOf(firefoxProfiles.firstOrNull())
+    }
+    var firefoxProfileMenuExpanded by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     fun saveSourceConfig(key: String, value: String?) {
@@ -3687,6 +3695,90 @@ private fun SourceAuthenticationScreen(
                             persisted = result.persistedToKeyring
                             message = result.message
                         }) { Text("Save session") }
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Browser cookie import", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "After completing a login or browser challenge in Firefox, import only cookies matching this source. Cookies retain their domain, path, expiry, Secure and HttpOnly rules.",
+                                color = Muted,
+                                fontSize = 11.sp,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    OutlinedButton(
+                                        onClick = { firefoxProfileMenuExpanded = true },
+                                        enabled = firefoxProfiles.isNotEmpty(),
+                                    ) {
+                                        Text(selectedFirefoxProfile?.name ?: "No Firefox profile found")
+                                    }
+                                    DropdownMenu(
+                                        expanded = firefoxProfileMenuExpanded,
+                                        onDismissRequest = { firefoxProfileMenuExpanded = false },
+                                    ) {
+                                        firefoxProfiles.forEach { profile ->
+                                            DropdownMenuItem(
+                                                text = { Text(profile.name) },
+                                                onClick = {
+                                                    selectedFirefoxProfile = profile
+                                                    firefoxProfileMenuExpanded = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            val sourceUrl = when {
+                                                selectedNovelSource != null -> HttpUrl.get(selectedNovelSource.baseUrl)
+                                                selectedSource != null -> {
+                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                                }
+                                                else -> error("Choose a source first.")
+                                            }
+                                            val database = selectedFirefoxProfile?.cookiesDatabase ?: run {
+                                                val dialog = FileDialog(
+                                                    null as java.awt.Frame?,
+                                                    "Select Firefox cookies.sqlite",
+                                                    FileDialog.LOAD,
+                                                )
+                                                dialog.file = "cookies.sqlite"
+                                                dialog.isVisible = true
+                                                val file = dialog.file ?: error("No Firefox cookie database was selected.")
+                                                val directory = dialog.directory ?: error("The Firefox database path is invalid.")
+                                                Path.of(directory, file)
+                                            }
+                                            FirefoxCookieImporter.readCookies(database, sourceUrl).also { imported ->
+                                                val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
+                                                persisted = result.persistedToKeyring
+                                                message = result.message
+                                            }
+                                        }.onFailure {
+                                            message = it.message ?: "Unable to import Firefox cookies."
+                                        }
+                                    },
+                                    enabled = firefoxProfiles.isNotEmpty() || selectedSource != null || selectedNovelSource != null,
+                                ) { Text("Import Firefox cookies") }
+                            }
+                            if (selectedFirefoxProfile != null) {
+                                Text(
+                                    selectedFirefoxProfile!!.directory.toString(),
+                                    color = Muted,
+                                    fontSize = 10.sp,
+                                )
+                            } else {
+                                Text(
+                                    "No default profile was discovered. Choose cookies.sqlite from your Firefox profile directory.",
+                                    color = Muted,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (selectedSource != null) {
