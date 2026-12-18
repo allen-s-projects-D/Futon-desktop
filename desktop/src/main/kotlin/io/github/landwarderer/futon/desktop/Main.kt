@@ -1968,7 +1968,7 @@ private fun DownloadsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Run when Futon is closed", fontWeight = FontWeight.Medium)
-                            Text("A systemd user timer resumes queued work during your login session.", color = Muted, fontSize = 11.sp)
+                            Text("A five-minute systemd timer resumes queued work. After-logout and post-reboot runs require systemd lingering, which Futon will request when you enable this option.", color = Muted, fontSize = 11.sp)
                         }
                         if (backgroundServiceInstalled) OutlinedButton(onClick = onRemoveBackgroundService) { Text("Disable") }
                         else Button(onClick = onInstallBackgroundService) { Text("Enable") }
