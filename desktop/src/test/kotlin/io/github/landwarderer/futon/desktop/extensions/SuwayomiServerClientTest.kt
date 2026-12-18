@@ -223,6 +223,49 @@ class SuwayomiServerClientTest {
     }
 
     @Test
+    fun reauthenticatesWhenNearExpiryJwtHasNoRefreshToken() = runBlocking {
+        fun tokenExpiringSoon(): String {
+            val payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                """{"exp":${System.currentTimeMillis() / 1_000L + 30L}}""".toByteArray(Charsets.UTF_8),
+            )
+            return "header." + payload + ".signature"
+        }
+
+        var loginCount = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            when {
+                body.contains("FutonSuwayomiLogin") -> {
+                    loginCount += 1
+                    val token = if (loginCount == 1) tokenExpiringSoon() else "fresh-access-token"
+                    mockResponse(
+                        request,
+                        200,
+                        """{"data":{"login":{"accessToken":"$token"}}}""",
+                    )
+                }
+                body.contains("FutonSuwayomiSources") -> mockResponse(
+                    request,
+                    200,
+                    """{"data":{"sources":{"nodes":[]}}}""",
+                )
+                else -> error("Unexpected Suwayomi request: " + body.take(200))
+            }
+        }.build()
+        val client = SuwayomiServerClient(
+            baseUrl = "http://localhost:4567",
+            username = "reader",
+            password = "secret",
+            httpClient = http,
+        )
+
+        assertTrue(client.discoverSources().isEmpty())
+        assertEquals("Bearer fresh-access-token", client.imageRequestHeadersForPage()["Authorization"])
+        assertEquals(2, loginCount)
+    }
+
+    @Test
     fun simpleLoginCookieIsUsedForGraphQlAndImageRequests() = runBlocking {
         var request: Request? = null
         val http = OkHttpClient.Builder().addInterceptor { chain ->
