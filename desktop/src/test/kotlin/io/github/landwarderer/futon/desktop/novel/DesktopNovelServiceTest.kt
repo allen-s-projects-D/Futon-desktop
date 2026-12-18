@@ -60,6 +60,107 @@ class DesktopNovelServiceTest {
     }
 
     @Test
+    fun lnoriFiltersRequireEveryIncludedTagAndExcludeAnyExcludedTag() {
+        val service = DesktopNovelService(OkHttpClient())
+        val catalog = listOf(
+            DesktopNovel(
+                id = "a",
+                sourceId = "lnori",
+                sourceName = "Lnori",
+                title = "Alpha",
+                url = "https://lnori.com/series/a",
+                author = "Author",
+                tags = listOf("fantasy", "action"),
+            ),
+            DesktopNovel(
+                id = "b",
+                sourceId = "lnori",
+                sourceName = "Lnori",
+                title = "Beta",
+                url = "https://lnori.com/series/b",
+                author = "Other",
+                tags = listOf("fantasy"),
+            ),
+            DesktopNovel(
+                id = "c",
+                sourceId = "lnori",
+                sourceName = "Lnori",
+                title = "Gamma",
+                url = "https://lnori.com/series/c",
+                tags = listOf("fantasy", "action", "horror"),
+            ),
+        )
+
+        val filtered = service.filterLnoriCatalog(
+            catalog,
+            query = "",
+            page = 1,
+            options = DesktopNovelSearchOptions(
+                includeTags = setOf("Fantasy", "ACTION"),
+                excludeTags = setOf("horror"),
+            ),
+        )
+
+        assertEquals(listOf("Alpha"), filtered.map { it.title })
+    }
+
+    @Test
+    fun lnoriSearchUsesTitleAndAuthorAndSupportsAndroidSortModes() {
+        val service = DesktopNovelService(OkHttpClient())
+        val catalog = listOf(
+            DesktopNovel(
+                id = "z",
+                sourceId = "lnori",
+                sourceName = "Lnori",
+                title = "The Glass Archive",
+                url = "https://lnori.com/series/z",
+                author = "Author Z",
+                publishedYear = 2022,
+                sourceRelevance = 20,
+            ),
+            DesktopNovel(
+                id = "a",
+                sourceId = "lnori",
+                sourceName = "Lnori",
+                title = "Glass",
+                url = "https://lnori.com/series/a",
+                author = "Other",
+                publishedYear = 2024,
+                sourceRelevance = 10,
+            ),
+            DesktopNovel(
+                id = "b",
+                sourceId = "lnori",
+                sourceName = "Lnori",
+                title = "A Story",
+                url = "https://lnori.com/series/b",
+                author = "Glass Author",
+                publishedYear = 2025,
+                sourceRelevance = 5,
+            ),
+        )
+
+        val queryResults = service.filterLnoriCatalog(catalog, "glass author", 1)
+        assertEquals(listOf("A Story"), queryResults.map { it.title })
+
+        val alphabetical = service.filterLnoriCatalog(
+            catalog,
+            "",
+            1,
+            DesktopNovelSearchOptions(sortOrder = DesktopNovelSortOrder.ALPHABETICAL),
+        )
+        assertEquals(listOf("A Story", "Glass", "The Glass Archive"), alphabetical.map { it.title })
+
+        val newest = service.filterLnoriCatalog(
+            catalog,
+            "",
+            1,
+            DesktopNovelSearchOptions(sortOrder = DesktopNovelSortOrder.NEWEST),
+        )
+        assertEquals(listOf("A Story", "Glass", "The Glass Archive"), newest.map { it.title })
+    }
+
+    @Test
     fun lnoriCataloguePaginationUsesDistinctHundredItemWindows() = kotlinx.coroutines.runBlocking {
         val html = buildString {
             repeat(205) { index ->
