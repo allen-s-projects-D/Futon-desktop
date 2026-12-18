@@ -88,8 +88,11 @@ class SuwayomiServerClient(
         var reauthenticate = false
         authMutex.withLock {
             val token = accessToken
-            if (token != null && !refreshToken.isNullOrBlank() && tokenExpiresSoon(token)) {
+            if (token != null && tokenExpiresSoon(token)) {
                 try {
+                    if (refreshToken.isNullOrBlank()) {
+                        throw IOException("Suwayomi did not issue a refresh token.")
+                    }
                     refreshAccessToken()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -290,15 +293,21 @@ class SuwayomiServerClient(
         } catch (failure: IOException) {
             val unauthorized = failure is SuwayomiUnauthorizedException ||
                 (failure as? SuwayomiHttpException)?.statusCode == 401
-            if (!unauthorized || refreshToken.isNullOrBlank()) throw failure
+            if (!unauthorized) throw failure
+            if (refreshToken.isNullOrBlank() && authUsername.isBlank()) throw failure
             try {
+                if (refreshToken.isNullOrBlank()) {
+                    throw IOException("Suwayomi did not issue a refresh token.")
+                }
                 refreshAccessToken()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                if (authUsername.isBlank()) throw failure
                 accessToken = null
                 refreshToken = null
                 authenticationInitialized = false
+                useBasicAuthentication = false
                 ensureAuthenticated()
             }
             rawGraphQl(query, variables, authorizationHeader())
