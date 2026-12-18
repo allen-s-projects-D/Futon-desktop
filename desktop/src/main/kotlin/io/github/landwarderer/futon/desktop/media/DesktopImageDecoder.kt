@@ -8,6 +8,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import javax.imageio.stream.ImageInputStream
 
 /**
  * Multi-codec decoder for remote pages and CBZ archives.
@@ -38,8 +39,14 @@ object DesktopImageDecoder {
         return decodeWithFfmpeg(bytes)?.let(::validateDimensions)
     }
 
-    private fun decodeWithImageIo(bytes: ByteArray): BufferedImage? {
-        val stream = ImageIO.createImageInputStream(ByteArrayInputStream(bytes)) ?: return null
+    private fun decodeWithImageIo(bytes: ByteArray): BufferedImage? =
+        decodeWithImageInput { ImageIO.createImageInputStream(ByteArrayInputStream(bytes)) }
+
+    private fun decodeWithImageIo(path: Path): BufferedImage? =
+        decodeWithImageInput { ImageIO.createImageInputStream(path.toFile()) }
+
+    private fun decodeWithImageInput(createInput: () -> ImageInputStream?): BufferedImage? {
+        val stream = createInput() ?: return null
         stream.use { input ->
             val readers = ImageIO.getImageReaders(input)
             if (!readers.hasNext()) return null
@@ -97,7 +104,7 @@ object DesktopImageDecoder {
             require(Files.size(output) <= MAX_DECODED_PNG_BYTES) {
                 "Decoded image exceeds the desktop image limit."
             }
-            return ImageIO.read(output.toFile())?.let(::validateDimensions)
+            return decodeWithImageIo(output)
         } finally {
             Files.deleteIfExists(input)
             Files.deleteIfExists(output)
