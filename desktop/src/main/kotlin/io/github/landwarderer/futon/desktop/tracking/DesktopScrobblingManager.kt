@@ -819,7 +819,7 @@ class DesktopScrobblingManager(
                     volumes = response["num_volumes"]?.jsonPrimitive?.contentOrNull,
                     volumeProgress = listEntry?.get("num_volumes_read")?.jsonPrimitive?.contentOrNull,
                     communityRating = response["mean"]?.jsonPrimitive?.contentOrNull,
-                    rank = shikimoriMetadataRank(response),
+                    rank = response["rank"]?.jsonPrimitive?.contentOrNull,
                     popularity = response["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.orEmpty(),
                     scoreScale = trackingScoreScale(service),
