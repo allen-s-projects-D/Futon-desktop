@@ -23,7 +23,7 @@ EOF
 cat >"$FAKE_FBINK" <<'EOF'
 #!/usr/bin/env sh
 if [ "${1:-}" = "--help" ]; then
-    printf '%s\n' 'Usage: fbink -g --image -W --waveform'
+    printf '%s\n' 'Usage: fbink -g --image -W, --waveform MODE'
     exit 0
 fi
 printf '%s\n' "$@" >"$FBINK_ARGS_LOG"
