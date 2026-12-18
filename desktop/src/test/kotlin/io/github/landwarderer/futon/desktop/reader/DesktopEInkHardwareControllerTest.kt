@@ -4,7 +4,6 @@ import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
-import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -51,9 +50,6 @@ exit 0
         )
 
         val image = BufferedImage(8, 6, BufferedImage.TYPE_BYTE_GRAY)
-        val expectedPng = directory.resolve("expected-page.png")
-        ImageIO.write(image, "png", expectedPng)
-
         DesktopEInkHardwareController.refresh(
             image = image,
             waveform = "GC16",
