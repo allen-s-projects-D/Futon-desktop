@@ -1368,15 +1368,6 @@ private fun FutonDesktopApp() {
                                 val image = if (readerEinkMode) {
                                     page.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
                                 } else page.image
-                                if (readerEinkMode && readerEinkHardwareRefresh && image != null) {
-                                    withContext(Dispatchers.IO) {
-                                        DesktopEInkHardwareController.refresh(
-                                            image,
-                                            readerEinkWaveform,
-                                            readerEinkFlashEnabled,
-                                        )
-                                    }
-                                }
                                 ReaderPageContent(image = image?.toComposeImageBitmap(), text = page.text)
                             } else {
                                 val imageUrl = remotePageUrls.getOrNull(index)
@@ -1387,9 +1378,7 @@ private fun FutonDesktopApp() {
                                             selectedParser,
                                             imageUrl,
                                             if (readerEinkMode) readerEinkToneLevels else null,
-                                            refreshHardware = readerEinkMode && readerEinkHardwareRefresh,
-                                            hardwareWaveform = readerEinkWaveform,
-                                            hardwareFlash = readerEinkFlashEnabled,
+                                            refreshHardware = false,
                                         )
                                     } else null,
                                 )
