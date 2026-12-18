@@ -1758,7 +1758,6 @@ private fun LibraryRow(item: DesktopLibraryItem, onClick: () -> Unit) {
 }
 
 @Composable
-@Composable
 private fun ReaderScreen(
     title: String,
     chapterTitle: String?,
