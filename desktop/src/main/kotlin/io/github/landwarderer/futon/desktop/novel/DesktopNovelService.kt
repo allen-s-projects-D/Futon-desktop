@@ -445,8 +445,15 @@ class DesktopNovelService(
                 }
             val request = (postBody?.let(requestBuilder::post) ?: requestBuilder.get()).build()
             httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("HTTP ${response.code} while contacting ${source.name}.")
                 val body = response.body ?: throw IOException("${source.name} returned an empty response.")
+                if (!response.isSuccessful) {
+                    val sample = body.byteStream().use { it.readNBytes(64 * 1024) }
+                    val sampleText = String(sample, StandardCharsets.UTF_8)
+                    throw IOException(
+                        DesktopSourceChallengeDetector.message(source.name, response.code, sampleText)
+                            ?: "HTTP ${response.code} while contacting ${source.name}.",
+                    )
+                }
                 require(body.contentLength() < 0L || body.contentLength() <= MAX_RESPONSE_BYTES) {
                     "${source.name} returned a page larger than the desktop limit."
                 }
@@ -454,9 +461,12 @@ class DesktopNovelService(
                 require(bytes.size <= MAX_RESPONSE_BYTES.toInt()) {
                     "${source.name} returned a page larger than the desktop limit."
                 }
-                String(bytes, StandardCharsets.UTF_8)
+                val text = String(bytes, StandardCharsets.UTF_8)
+                DesktopSourceChallengeDetector.message(source.name, response.code, text)?.let {
+                    throw IOException(it)
+                }
+                text
             }
-        }
 
     private suspend fun searchKatNovels(source: DesktopNovelSource, query: String): List<DesktopNovel> {
         val body = FormBody.Builder()

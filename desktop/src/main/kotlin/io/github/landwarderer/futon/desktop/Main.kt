@@ -138,6 +138,7 @@ import io.github.landwarderer.futon.desktop.source.ChromiumCookieImporter
 import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
 import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
 import io.github.landwarderer.futon.desktop.source.SafariCookieImporter
+import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.io.ByteArrayInputStream
@@ -3524,8 +3525,24 @@ private suspend fun loadRemoteImage(
     parser?.source?.let { builder.tag(org.koitharu.kotatsu.parsers.model.MangaSource::class.java, it) }
     parser?.getRequestHeaders()?.forEach { (name, value) -> builder.header(name, value) }
     return context.httpClient.newCall(builder.build()).execute().use { response ->
-        if (!response.isSuccessful) return@use null
-        val bytes = response.body?.bytes() ?: return@use null
+        val responseBody = response.body ?: return@use null
+        if (!response.isSuccessful) {
+            val sample = responseBody.byteStream().use { it.readNBytes(64 * 1024) }
+            val message = DesktopSourceChallengeDetector.message(
+                parser?.source?.name ?: "This source",
+                response.code,
+                String(sample, Charsets.UTF_8),
+            )
+            throw IOException(message ?: "HTTP ${response.code} while loading the manga page.")
+        }
+        val bytes = responseBody.byteStream().use {
+            it.readNBytes(DesktopImageDecoder.MAX_ENCODED_BYTES + 1)
+        }
+        DesktopSourceChallengeDetector.message(
+            parser?.source?.name ?: "This source",
+            response.code,
+            String(bytes.take(64 * 1024).toByteArray(), Charsets.UTF_8),
+        )?.let { throw IOException(it) }
         val decoded = DesktopImageDecoder.decode(bytes) ?: return@use null
         val rendered = einkToneLevels?.let { DesktopEInkRenderer.render(decoded, it) } ?: decoded
         rendered.toComposeImageBitmap()
