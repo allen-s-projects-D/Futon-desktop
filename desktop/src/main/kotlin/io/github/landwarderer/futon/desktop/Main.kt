@@ -109,6 +109,9 @@ import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.novel.DesktopNovel
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelFilterOptions
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelSearchOptions
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelSortOrder
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadItem
@@ -2597,6 +2600,22 @@ private fun NovelWorkspace(
     var chapterContent by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var novelSearchOptions by remember { mutableStateOf(DesktopNovelSearchOptions()) }
+    var novelFilterOptions by remember { mutableStateOf(DesktopNovelFilterOptions()) }
+
+    LaunchedEffect(sourceId) {
+        novelSearchOptions = DesktopNovelSearchOptions()
+        novelFilterOptions = DesktopNovelFilterOptions()
+        if (sourceId == "lnori") {
+            try {
+                novelFilterOptions = service.filterOptions(sourceId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Unable to load Lnori filter options."
+            }
+        }
+    }
 
     fun search() {
         scope.launch {
@@ -2606,7 +2625,7 @@ private fun NovelWorkspace(
             activeChapterIndex = null
             chapterContent = null
             try {
-                results = service.search(sourceId, query)
+                results = service.search(sourceId, query, options = novelSearchOptions)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -2801,6 +2820,9 @@ private fun NovelWorkspace(
             results = results,
             loading = isLoading,
             error = errorMessage,
+            novelFilterOptions = novelFilterOptions,
+            novelSearchOptions = novelSearchOptions,
+            onNovelSearchOptionsChange = { novelSearchOptions = it },
             recent = libraryStore.load().filter {
                 it.format == "novel" ||
                     (it.format == "epub" && it.sourceName != null && it.url != null && it.chapterTitle != null)
@@ -2842,6 +2864,9 @@ private fun NovelBrowseScreen(
     results: List<DesktopNovel>,
     loading: Boolean,
     error: String?,
+    novelFilterOptions: DesktopNovelFilterOptions,
+    novelSearchOptions: DesktopNovelSearchOptions,
+    onNovelSearchOptionsChange: (DesktopNovelSearchOptions) -> Unit,
     recent: List<DesktopLibraryItem>,
     onSourceChanged: (String) -> Unit,
     onQueryChanged: (String) -> Unit,
@@ -2850,6 +2875,8 @@ private fun NovelBrowseScreen(
     onResume: (DesktopLibraryItem) -> Unit,
 ) {
     var sourceMenuExpanded by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+    var filtersExpanded by remember { mutableStateOf(false) }
     val selectedSource = sources.first { it.id == selectedSourceId }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Light novels", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -2873,6 +2900,75 @@ private fun NovelBrowseScreen(
                 label = { Text("Search novels") },
             )
             Button(onClick = onSearch, enabled = !loading) { Text("Search") }
+        }
+        if (selectedSourceId == "lnori") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { filtersExpanded = !filtersExpanded }) {
+                    val activeCount = novelSearchOptions.includeTags.size + novelSearchOptions.excludeTags.size
+                    Text(if (activeCount == 0) "Tag filters" else "Tag filters ($activeCount)")
+                }
+                Box {
+                    OutlinedButton(onClick = { sortMenuExpanded = true }) {
+                        Text("Sort: " + novelSearchOptions.sortOrder.name.lowercase().replaceFirstChar { it.uppercase() })
+                    }
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                    ) {
+                        DesktopNovelSortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = { Text(order.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                                onClick = {
+                                    onNovelSearchOptionsChange(novelSearchOptions.copy(sortOrder = order))
+                                    sortMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                Text("Include requires every selected tag; exclude removes any matching tag.", color = Muted, fontSize = 10.sp)
+            }
+            if (filtersExpanded) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Available Lnori tags", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text("Include", color = Muted, fontSize = 10.sp)
+                            Spacer(Modifier.width(20.dp))
+                            Text("Exclude", color = Muted, fontSize = 10.sp)
+                        }
+                        Column {
+                            novelFilterOptions.availableTags.forEach { tag ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(tag, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                                    Checkbox(
+                                        checked = tag in novelSearchOptions.includeTags,
+                                        onCheckedChange = { checked ->
+                                            val included = novelSearchOptions.includeTags.toMutableSet()
+                                            val excluded = novelSearchOptions.excludeTags - tag
+                                            if (checked) included += tag else included -= tag
+                                            onNovelSearchOptionsChange(
+                                                novelSearchOptions.copy(includeTags = included, excludeTags = excluded),
+                                            )
+                                        },
+                                    )
+                                    Checkbox(
+                                        checked = tag in novelSearchOptions.excludeTags,
+                                        onCheckedChange = { checked ->
+                                            val excluded = novelSearchOptions.excludeTags.toMutableSet()
+                                            val included = novelSearchOptions.includeTags - tag
+                                            if (checked) excluded += tag else excluded -= tag
+                                            onNovelSearchOptionsChange(
+                                                novelSearchOptions.copy(includeTags = included, excludeTags = excluded),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (error != null) Text(error, color = Color(0xFFFFB4A9))
         if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
