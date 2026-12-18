@@ -19,6 +19,7 @@ data class DesktopReaderSettings(
     val palette: String = "DARK",
     val fitMode: String = "CONTAIN",
     val orientationMode: String = "AUTO",
+    val rotationDegrees: Int = 0,
     val einkMode: Boolean = false,
     val einkFlashEnabled: Boolean = false,
     val einkFlashColor: String = "WHITE",
@@ -54,6 +55,7 @@ class DesktopReaderSettingsStore(
         require(settings.palette in PALETTES) { "Unknown reader palette." }
         require(settings.fitMode in FIT_MODES) { "Unknown reader image fit mode." }
         require(settings.orientationMode in ORIENTATION_MODES) { "Unknown reader orientation mode." }
+        require(settings.rotationDegrees in ROTATION_DEGREES) { "Reader rotation must be 0, 90, 180, or 270 degrees." }
         require(settings.einkFlashColor in EINK_FLASH_COLORS) { "Unknown E-Ink flash color." }
         require(settings.cropPercent in 0..40) { "Reader crop must be between 0 and 40 percent." }
         require(settings.tapLeftAction in TAP_ACTIONS) { "Unknown left tap action." }
@@ -98,6 +100,7 @@ class DesktopReaderSettingsStore(
         val PALETTES = setOf("LIGHT", "SEPIA", "DARK", "AMOLED")
         val FIT_MODES = setOf("CONTAIN", "COVER", "FILL_WIDTH", "FILL_HEIGHT")
         val ORIENTATION_MODES = setOf("AUTO", "PORTRAIT_PAGE", "LANDSCAPE_SPREAD")
+        val ROTATION_DEGREES = setOf(0, 90, 180, 270)
         val EINK_FLASH_COLORS = setOf("WHITE", "BLACK")
         val TAP_ACTIONS = setOf("PREVIOUS", "NEXT", "TOGGLE_CONTROLS", "NONE")
         val DIRECTORY_PERMISSIONS = setOf(

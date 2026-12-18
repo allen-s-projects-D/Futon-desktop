@@ -322,6 +322,7 @@ private fun FutonDesktopApp() {
     var readerOrientationMode by remember {
         mutableStateOf(runCatching { ReaderOrientationMode.valueOf(savedReaderSettings.orientationMode) }.getOrDefault(ReaderOrientationMode.AUTO))
     }
+    var readerRotationDegrees by remember { mutableStateOf(savedReaderSettings.rotationDegrees) }
     var readerEinkMode by remember { mutableStateOf(savedReaderSettings.einkMode) }
     var readerEinkFlashEnabled by remember { mutableStateOf(savedReaderSettings.einkFlashEnabled) }
     var readerEinkFlashColor by remember {
@@ -385,6 +386,7 @@ private fun FutonDesktopApp() {
         readerPalette,
         readerFitMode,
         readerOrientationMode,
+        readerRotationDegrees,
         readerEinkMode,
         readerEinkFlashEnabled,
         readerEinkFlashColor,
@@ -403,6 +405,7 @@ private fun FutonDesktopApp() {
                 palette = readerPalette.name,
                 fitMode = readerFitMode.name,
                 orientationMode = readerOrientationMode.name,
+                rotationDegrees = readerRotationDegrees,
                 einkMode = readerEinkMode,
                 einkFlashEnabled = readerEinkFlashEnabled,
                 einkFlashColor = readerEinkFlashColor,
@@ -1186,6 +1189,8 @@ private fun FutonDesktopApp() {
                         onFitModeChange = { readerFitMode = it },
                         orientationMode = readerOrientationMode,
                         onOrientationModeChange = { readerOrientationMode = it },
+                        rotationDegrees = readerRotationDegrees,
+                        onRotationDegreesChange = { readerRotationDegrees = it },
                         einkMode = readerEinkMode,
                         onEinkModeChange = { readerEinkMode = it },
                         einkFlashEnabled = readerEinkFlashEnabled,
@@ -2000,6 +2005,8 @@ private fun ReaderScreen(
     onFitModeChange: (ReaderFitMode) -> Unit,
     orientationMode: ReaderOrientationMode,
     onOrientationModeChange: (ReaderOrientationMode) -> Unit,
+    rotationDegrees: Int,
+    onRotationDegreesChange: (Int) -> Unit,
     einkMode: Boolean,
     onEinkModeChange: (Boolean) -> Unit,
     einkFlashEnabled: Boolean,
@@ -2166,6 +2173,9 @@ private fun ReaderScreen(
                         }
                     }
                     OutlinedButton(onClick = { onEinkModeChange(!einkMode) }) { Text(if (einkMode) "E-Ink on" else "E-Ink off") }
+                OutlinedButton(onClick = {
+                    onRotationDegreesChange((rotationDegrees + 90) % 360)
+                }) { Text("Rotate " + rotationDegrees + "°") }
                     OutlinedButton(onClick = onBack) { Text("Close") }
                 }
             }
@@ -2309,6 +2319,7 @@ private fun ReaderScreen(
                                             modifier = Modifier.fillMaxSize().graphicsLayer(
                                                 scaleX = zoom * imageScale,
                                                 scaleY = zoom * imageScale,
+                                                rotationZ = rotationDegrees.toFloat(),
                                             ),
                                             contentScale = imageContentScale,
                                             colorFilter = imageFilter,
@@ -2326,6 +2337,7 @@ private fun ReaderScreen(
                         modifier = Modifier.fillMaxSize().graphicsLayer(
                             scaleX = zoom * imageScale,
                             scaleY = zoom * imageScale,
+                            rotationZ = rotationDegrees.toFloat(),
                         ),
                         contentScale = imageContentScale,
                         colorFilter = imageFilter,
