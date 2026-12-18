@@ -27,6 +27,51 @@ class DesktopNovelServiceTest {
 
 
     @Test
+    fun parsesDomCatalogFixturesForSevenAndroidSourceAdapters() {
+        val fixtures = mapOf(
+            "freewebnovel" to """
+                <div class="li-row"><div class="tit"><a href="/novel/glass" title="The Glass Archive">The Glass Archive</a></div>
+                <div class="pic"><img src="/covers/glass.jpg"></div><div class="desc">A mystery.</div></div>
+            """,
+            "royalroad" to """
+                <div class="fiction-list-item"><h2 class="fiction-title"><a href="/fiction/1/glass">The Glass Archive</a></h2>
+                <img src="/covers/glass.jpg"><div class="fiction-description">A mystery.</div><span class="author">A. Author</span></div>
+            """,
+            "scribblehub" to """
+                <div class="search_main_box"><div class="search_title"><a href="/series/1/glass">The Glass Archive</a></div>
+                <div class="search_img"><img src="/covers/glass.jpg"></div><div class="search_body">A mystery.</div>
+                <span title="Author"><a>A. Author</a></span></div>
+            """,
+            "ranobes" to """
+                <div class="rank-story"><h3 class="title"><a href="/novels/1-glass.html">The Glass Archive</a></h3>
+                <img src="/covers/glass.jpg"><div class="description">A mystery.</div>
+                <a href="/authors/author">A. Author</a></div>
+            """,
+            "novelroll" to """
+                <section class="flex relative flex-col"><a data-card-link-type="title" href="/novel/glass">The Glass Archive</a>
+                <img src="/posters/glass.jpg"><div class="prose">A mystery.</div><span class="author">A. Author</span></section>
+            """,
+            "lightnovelworld" to """
+                <article class="maindet"><h2 itemprop="headline"><a href="/novel/glass">The Glass Archive</a></h2>
+                <div class="mdthumb"><img src="/covers/glass.jpg"></div><div class="contexcerpt">A mystery.</div></article>
+            """,
+            "novelnuku" to """
+                <article class="maindet"><h2 itemprop="headline"><a href="/novel/glass">The Glass Archive</a></h2>
+                <div class="mdthumb"><img src="/covers/glass.jpg"></div><div class="contexcerpt">A mystery.</div></article>
+            """,
+        )
+        val service = DesktopNovelService(okhttp3.OkHttpClient())
+        fixtures.forEach { (id, html) ->
+            val source = DesktopNovelCatalog.sources.first { it.id == id }
+            val parsed = service.parseSearchDocument(source, html)
+            assertEquals(1, parsed.size, "$id should parse exactly one catalogue card")
+            assertEquals("The Glass Archive", parsed.single().title, "$id title selector")
+            assertTrue(parsed.single().url.startsWith(source.baseUrl), "$id result URL must stay on source host")
+            assertTrue(parsed.single().coverUrl?.contains("glass.jpg") == true, "$id cover selector")
+        }
+    }
+
+    @Test
     fun parsesLnoriLibraryCardsAndMetadata() {
         val service = DesktopNovelService(okhttp3.OkHttpClient())
         val source = DesktopNovelCatalog.sources.first { it.id == "lnori" }

@@ -160,7 +160,15 @@ class DesktopNovelService(
         if (source.id == "scrollerspub" && body.trimStart().startsWith("{")) {
             return parseScrollerSearch(source, body)
         }
-        val document = Jsoup.parse(body, url)
+        return parseSearchDocument(source, body, url)
+    }
+
+    internal fun parseSearchDocument(
+        source: DesktopNovelSource,
+        body: String,
+        documentUrl: String = source.baseUrl,
+    ): List<DesktopNovel> {
+        val document = Jsoup.parse(body, documentUrl)
         val cards = document.select(source.resultSelector).ifEmpty {
             document.select("a[href*='/novel/'], a[href*='/series/'], a[href*='/fiction/']")
         }
