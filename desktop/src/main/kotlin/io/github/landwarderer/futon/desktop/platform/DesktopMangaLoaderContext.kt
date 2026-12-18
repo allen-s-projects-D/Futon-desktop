@@ -123,14 +123,15 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
     override fun getDefaultUserAgent(): String = UserAgents.FIREFOX_DESKTOP
 
     override fun requestBrowserAction(parser: org.koitharu.kotatsu.parsers.MangaParser, url: String): Nothing {
+        val browserUri = io.github.landwarderer.futon.desktop.source.sourceBrowserActionUri(parser.domain, url)
         runCatching {
             check(Desktop.isDesktopSupported()) { "A desktop browser is not available" }
-            Desktop.getDesktop().browse(URI(url))
+            Desktop.getDesktop().browse(browserUri)
         }.getOrElse {
-            throw IllegalStateException("Open this URL in a browser to complete the source verification: $url", it)
+            throw IllegalStateException("Open this source URL in a browser to complete verification: $browserUri", it)
         }
         throw UnsupportedOperationException(
-            "The verification page was opened in your browser. Browser cookies are not imported into Futon yet.",
+            "The source verification page was opened. Complete it in your browser, then return to Sources → Authentication and import that browser profile's cookies.",
         )
     }
 

@@ -37,6 +37,34 @@ class DesktopSourceSessionManagerTest {
     }
 
     @Test
+    fun browserHandoffAllowsOnlyTheConfiguredSourceAndSubdomainsOverHttp() {
+        assertEquals(
+            "https://verify.example.org/login?challenge=1",
+            sourceBrowserActionUri("example.org", "https://verify.example.org/login?challenge=1").toString(),
+        )
+        assertEquals(
+            "http://example.org/verify",
+            sourceBrowserActionUri("example.org", "http://example.org/verify").toString(),
+        )
+    }
+
+    @Test
+    fun browserHandoffRejectsOtherHostsAndNonWebSchemes() {
+        assertFailsWith<IllegalArgumentException> {
+            sourceBrowserActionUri("example.org", "https://example.org.attacker.net/")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            sourceBrowserActionUri("example.org", "https://attacker.net/")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            sourceBrowserActionUri("example.org", "file:///etc/passwd")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            sourceBrowserActionUri("example.org", "javascript:alert(1)")
+        }
+    }
+
+    @Test
     fun sourceCredentialsAreLimitedToTheSourceHostAndItsSubdomains() {
         assertTrue(isSourceHostOrSubdomain("example.org", "example.org"))
         assertTrue(isSourceHostOrSubdomain("example.org", "www.example.org"))

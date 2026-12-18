@@ -69,6 +69,20 @@ internal fun isSourceHostOrSubdomain(sourceDomain: String, requestHost: String):
 }
 
 
+internal fun sourceBrowserActionUri(sourceDomain: String, rawUrl: String): URI {
+    val uri = URI(rawUrl).normalize()
+    val scheme = uri.scheme?.lowercase()
+    require(scheme == "http" || scheme == "https") {
+        "Source verification links must use HTTP or HTTPS."
+    }
+    val host = uri.host?.lowercase()
+        ?: throw IllegalArgumentException("The source verification link has no valid host.")
+    require(isSourceHostOrSubdomain(sourceDomain, host)) {
+        "The source verification link points outside the configured source domain."
+    }
+    return uri
+}
+
 /** Stores per-source cookies and custom headers in Linux Secret Service, never in JSON files. */
 class DesktopSourceSessionManager(
     private val secretStore: DesktopSecretStore = LinuxSecretService(),
