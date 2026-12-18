@@ -4582,6 +4582,7 @@ private fun ExtensionManagementScreen(
     var suwayomiBaseUrl by remember { mutableStateOf("http://127.0.0.1:4567") }
     var suwayomiUsername by remember { mutableStateOf("") }
     var suwayomiPassword by remember { mutableStateOf("") }
+    var suwayomiCookie by remember { mutableStateOf("") }
     var suwayomiClient by remember {
         mutableStateOf<io.github.landwarderer.futon.desktop.extensions.SuwayomiServerClient?>(null)
     }
@@ -4693,10 +4694,11 @@ private fun ExtensionManagementScreen(
                     suwayomiClient ?: throw IllegalStateException("Connect a Suwayomi server first.")
                 } else {
                     io.github.landwarderer.futon.desktop.extensions.SuwayomiServerClient(
-                        suwayomiBaseUrl,
-                        suwayomiUsername,
-                        suwayomiPassword,
-                        context.httpClient,
+                        baseUrl = suwayomiBaseUrl,
+                        username = suwayomiUsername,
+                        password = suwayomiPassword,
+                        cookieHeader = suwayomiCookie,
+                        httpClient = context.httpClient,
                     )
                 }
                 val discovered = client.discoverSources()
@@ -4710,6 +4712,7 @@ private fun ExtensionManagementScreen(
                     chapters = emptyList()
                 }
                 suwayomiPassword = ""
+                suwayomiCookie = ""
                 extensionPageUrls = emptyList()
                 extensionPageImage = null
                 if (discovered.isEmpty()) {
@@ -4829,6 +4832,21 @@ private fun ExtensionManagementScreen(
                         enabled = suwayomiClient == null && !connectingSuwayomi,
                     )
                 }
+                OutlinedTextField(
+                    value = suwayomiCookie,
+                    onValueChange = { suwayomiCookie = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Session cookie (optional, for simple_login)") },
+                    placeholder = { Text("session=…; suwayomi-server-token=…") },
+                    singleLine = true,
+                    enabled = suwayomiClient == null && !connectingSuwayomi,
+                )
+                Text(
+                    "Supports ui_login JWT, basic_auth, and a browser session cookie for simple_login. " +
+                        "Open Suwayomi in your browser, sign in, and paste its session cookie only when using simple_login.",
+                    color = Muted,
+                    fontSize = 10.sp,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (suwayomiClient != null) {
@@ -4850,6 +4868,7 @@ private fun ExtensionManagementScreen(
                             suwayomiSources = emptyList()
                             suwayomiUsername = ""
                             suwayomiPassword = ""
+                            suwayomiCookie = ""
                             extensionPageUrls = emptyList()
                             extensionPageImage = null
                             extensionPageHeaders = emptyMap()
