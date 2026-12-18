@@ -72,12 +72,14 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
             if (source != null && credentialsBelongToSource) {
                 val session = sourceSessions.load(source.name)
                 session.headers.forEach { (name, value) -> builder.header(name, value) }
-                if (session.cookieHeader.isNotBlank()) {
-                    val existingCookies = original.header("Cookie").orEmpty()
-                    val mergedCookies = listOf(existingCookies, session.cookieHeader)
-                        .filter { it.isNotBlank() }
-                        .joinToString("; ")
-                    builder.header("Cookie", mergedCookies)
+                val browserCookies = sourceSessions.browserCookiesFor(source.name, original.url)
+                val cookieParts = listOf(
+                    original.header("Cookie").orEmpty(),
+                    session.cookieHeader,
+                    browserCookies.joinToString("; ") { it.name + "=" + it.value },
+                ).filter { it.isNotBlank() }
+                if (cookieParts.isNotEmpty()) {
+                    builder.header("Cookie", cookieParts.joinToString("; "))
                 }
             }
             chain.proceed(builder.build())

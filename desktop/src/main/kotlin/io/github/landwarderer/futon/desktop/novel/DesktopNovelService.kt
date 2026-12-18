@@ -248,9 +248,12 @@ class DesktopNovelService(
                 .header("Referer", referer ?: "${source.baseUrl}/")
                 .apply {
                     session.headers.forEach { (name, value) -> header(name, value) }
+                    val browserCookies = sourceSessions.browserCookiesFor(source.name, request.url)
                     val cookieParts = listOfNotNull(
                         "toc_show=10000; toc_sorder=asc".takeIf { source.id == "scribblehub" },
                         session.cookieHeader.takeIf { it.isNotBlank() },
+                        browserCookies.joinToString("; ") { it.name + "=" + it.value }
+                            .takeIf { browserCookies.isNotEmpty() },
                     )
                     if (cookieParts.isNotEmpty()) header("Cookie", cookieParts.joinToString("; "))
                 }

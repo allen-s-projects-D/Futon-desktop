@@ -3,6 +3,8 @@ package io.github.landwarderer.futon.desktop.source
 import io.github.landwarderer.futon.desktop.security.DesktopSecretStore
 import io.github.landwarderer.futon.desktop.security.LinuxSecretService
 import kotlinx.serialization.Serializable
+import okhttp3.Cookie
+import okhttp3.HttpUrl
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -13,8 +15,44 @@ import java.util.concurrent.ConcurrentHashMap
 data class DesktopSourceSession(
     val headers: Map<String, String> = emptyMap(),
     val cookieHeader: String = "",
+    val browserCookies: List<DesktopStoredCookie> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
 )
+
+@Serializable
+data class DesktopStoredCookie(
+    val name: String,
+    val value: String,
+    val domain: String,
+    val path: String,
+    val expiresAt: Long,
+    val secure: Boolean,
+    val httpOnly: Boolean,
+    val hostOnly: Boolean,
+) {
+    fun toCookie(): Cookie = Cookie.Builder().apply {
+        name(name)
+        value(value)
+        if (hostOnly) hostOnlyDomain(domain) else domain(domain)
+        path(path)
+        expiresAt(expiresAt)
+        if (secure) secure()
+        if (httpOnly) httpOnly()
+    }.build()
+
+    companion object {
+        fun fromCookie(cookie: Cookie) = DesktopStoredCookie(
+            name = cookie.name,
+            value = cookie.value,
+            domain = cookie.domain,
+            path = cookie.path,
+            expiresAt = cookie.expiresAt,
+            secure = cookie.secure,
+            httpOnly = cookie.httpOnly,
+            hostOnly = cookie.hostOnly,
+        )
+    }
+}
 
 data class DesktopSourceSessionSaveResult(
     val savedForCurrentRun: Boolean,
@@ -48,7 +86,11 @@ class DesktopSourceSessionManager(
         val cookie = cookieHeader.trim()
         require(cookie.length <= MAX_COOKIE_LENGTH) { "Cookie header is too large." }
         require('\n' !in cookie && '\r' !in cookie) { "Cookie values must be entered on one line." }
-        val session = DesktopSourceSession(headers = headers, cookieHeader = cookie)
+        val session = load(sourceName).copy(
+            headers = headers,
+            cookieHeader = cookie,
+            updatedAt = System.currentTimeMillis(),
+        )
         sessions[sourceName] = session
         val persisted = secretStore.isAvailable() &&
             secretStore.put(secretKey(sourceName), json.encodeToString(session))
@@ -68,6 +110,31 @@ class DesktopSourceSessionManager(
         sessions[sourceName] = decoded
         return decoded
     }
+
+    fun importBrowserCookies(sourceName: String, cookies: List<Cookie>): DesktopSourceSessionSaveResult {
+        require(sourceName.isNotBlank()) { "Choose a source before importing browser cookies." }
+        require(cookies.size in 1..500) { "Firefox returned no cookies or too many cookies for this source." }
+        val previous = load(sourceName)
+        val imported = cookies.map(DesktopStoredCookie::fromCookie)
+        val merged = (previous.browserCookies.filterNot { old ->
+            imported.any { next -> next.name == old.name && next.domain == old.domain && next.path == old.path }
+        } + imported).distinctBy { it.name + ":" + it.domain + ":" + it.path }
+        val session = previous.copy(browserCookies = merged, updatedAt = System.currentTimeMillis())
+        sessions[sourceName] = session
+        val persisted = secretStore.isAvailable() &&
+            secretStore.put(secretKey(sourceName), json.encodeToString(session))
+        val message = if (persisted) {
+            "Imported " + cookies.size + " Firefox cookies and saved them in Linux Secret Service."
+        } else {
+            "Imported " + cookies.size + " Firefox cookies for this run. Unlock Linux Secret Service to persist them."
+        }
+        return DesktopSourceSessionSaveResult(true, persisted, message)
+    }
+
+    fun browserCookiesFor(sourceName: String, url: HttpUrl): List<Cookie> =
+        load(sourceName).browserCookies.mapNotNull { stored ->
+            runCatching { stored.toCookie() }.getOrNull()
+        }.filter { it.matches(url) }
 
     fun clear(sourceName: String): Boolean {
         sessions.remove(sourceName)

@@ -28,6 +28,7 @@ dependencies {
 
     add("implementation", "org.apache.pdfbox:pdfbox:3.0.5")
     add("implementation", "org.jsoup:jsoup:1.21.1")
+    add("implementation", "org.xerial:sqlite-jdbc:3.55.0.0")
     add("implementation", "com.twelvemonkeys.imageio:imageio-webp:3.15.3")
     add("implementation", "com.twelvemonkeys.imageio:imageio-tiff:3.15.3")
 

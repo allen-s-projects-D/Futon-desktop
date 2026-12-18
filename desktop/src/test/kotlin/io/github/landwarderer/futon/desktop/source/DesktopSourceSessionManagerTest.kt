@@ -54,4 +54,25 @@ class DesktopSourceSessionManagerTest {
         assertFalse(manager.current("Example").headers.containsKey("Authorization"))
         assertFalse(manager.isPersisted("Example"))
     }
+
+    @Test
+    fun browserCookiesAreStoredAndOnlySentToMatchingHostPaths() {
+        val secrets = InMemoryDesktopSecretStore()
+        val manager = DesktopSourceSessionManager(secrets)
+        val domainCookie = okhttp3.Cookie.Builder()
+            .name("session").value("secret").domain("example.org").path("/")
+            .expiresAt(System.currentTimeMillis() + 60_000).secure().httpOnly().build()
+        val hostCookie = okhttp3.Cookie.Builder()
+            .name("host-only").value("only").hostOnlyDomain("reader.example.org").path("/chapter")
+            .expiresAt(System.currentTimeMillis() + 60_000).build()
+        manager.importBrowserCookies("Reader", listOf(domainCookie, hostCookie))
+        val restored = DesktopSourceSessionManager(secrets)
+        val page = okhttp3.HttpUrl.get("https://reader.example.org/chapter/1")
+        assertEquals(setOf("session", "host-only"), restored.browserCookiesFor("Reader", page).map { it.name }.toSet())
+        val otherSubdomain = okhttp3.HttpUrl.get("https://cdn.example.org/chapter/1")
+        assertEquals(setOf("session"), restored.browserCookiesFor("Reader", otherSubdomain).map { it.name }.toSet())
+        val otherPath = okhttp3.HttpUrl.get("https://reader.example.org/")
+        assertEquals(setOf("session"), restored.browserCookiesFor("Reader", otherPath).map { it.name }.toSet())
+    }
+
 }
