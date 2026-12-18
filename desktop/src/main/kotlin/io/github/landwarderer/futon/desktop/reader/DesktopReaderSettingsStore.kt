@@ -24,6 +24,8 @@ data class DesktopReaderSettings(
     val einkToneLevels: Int = 4,
     val einkFlashEnabled: Boolean = false,
     val einkFlashColor: String = "WHITE",
+    val einkHardwareRefresh: Boolean = false,
+    val einkWaveform: String = "AUTO",
     val cropPercent: Int = 0,
     val tapLeftAction: String = "PREVIOUS",
     val tapCenterAction: String = "TOGGLE_CONTROLS",
@@ -59,6 +61,7 @@ class DesktopReaderSettingsStore(
         require(settings.rotationDegrees in ROTATION_DEGREES) { "Reader rotation must be 0, 90, 180, or 270 degrees." }
         require(settings.einkToneLevels in EINK_TONE_LEVELS) { "E-Ink tone levels must be 2, 4, or 16." }
         require(settings.einkFlashColor in EINK_FLASH_COLORS) { "Unknown E-Ink flash color." }
+        require(settings.einkWaveform in EINK_WAVEFORMS) { "Unknown E-Ink hardware waveform." }
         require(settings.cropPercent in 0..40) { "Reader crop must be between 0 and 40 percent." }
         require(settings.tapLeftAction in TAP_ACTIONS) { "Unknown left tap action." }
         require(settings.tapCenterAction in TAP_ACTIONS) { "Unknown center tap action." }
@@ -105,6 +108,7 @@ class DesktopReaderSettingsStore(
         val ROTATION_DEGREES = setOf(0, 90, 180, 270)
         val EINK_TONE_LEVELS = setOf(2, 4, 16)
         val EINK_FLASH_COLORS = setOf("WHITE", "BLACK")
+        val EINK_WAVEFORMS = DesktopEInkHardwareController.supportedWaveforms
         val TAP_ACTIONS = setOf("PREVIOUS", "NEXT", "TOGGLE_CONTROLS", "NONE")
         val DIRECTORY_PERMISSIONS = setOf(
             PosixFilePermission.OWNER_READ,
