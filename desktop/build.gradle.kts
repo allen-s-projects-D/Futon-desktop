@@ -60,8 +60,11 @@ compose.desktop {
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnitPlatform()
-    // The Compose desktop plugin customizes the JVM Test task. Keep optional native/codec
-    // runtime artifacts on that worker's classpath as well as on the packaged app runtime.
-    classpath += configurations.getByName("runtimeOnly")
-    classpath += configurations.getByName("testRuntimeOnly")
+    // Compose Desktop customizes Test workers; include the resolved JVM test runtime explicitly.
+    val desktopTestRuntime = configurations.getByName("testRuntimeClasspath")
+    classpath += desktopTestRuntime
+    doFirst {
+        logger.lifecycle("Desktop testRuntimeClasspath: " + desktopTestRuntime.files.joinToString { it.name })
+        logger.lifecycle("Desktop Test worker classpath: " + classpath.files.joinToString { it.name })
+    }
 }

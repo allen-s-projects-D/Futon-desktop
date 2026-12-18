@@ -62,9 +62,13 @@ jobs:
       - name: Validate physical-host verification script
         run: bash -n desktop/scripts/verify-linux-install.sh
 
+      - name: Inspect desktop test runtime dependencies
+        working-directory: desktop
+        run: ../gradlew --no-daemon --console=plain dependencies --configuration testRuntimeClasspath
+
       - name: Run desktop tests and checks
         working-directory: desktop
-        run: ../gradlew --no-daemon --stacktrace test check
+        run: ../gradlew --no-daemon --console=plain --stacktrace test check
 
       - name: Upload desktop test reports
         if: always()
