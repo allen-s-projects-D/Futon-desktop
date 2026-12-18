@@ -130,6 +130,7 @@ class DesktopNovelService(
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
         val source = source(sourceId)
         if (source.id == "lncrawler") return searchLncrawler(source, query, page)
+        if (source.id == "lunovel") return searchLuNovel(source, query, page)
         if (source.id == "katnovels" && query.isNotBlank()) {
             val ajaxResults = searchKatNovels(source, query)
             if (ajaxResults.isNotEmpty()) return ajaxResults
@@ -180,6 +181,7 @@ class DesktopNovelService(
         val source = source(novel.sourceId)
         val url = source.resolve(novel.url)
         if (source.id == "lncrawler") return detailsLncrawler(source, novel)
+        if (source.id == "lunovel") return detailsLuNovel(source, novel)
         if (source.id == "scrollerspub") {
             val slugOrId = url.trimEnd('/').substringAfterLast('/')
             val response = Json.parseToJsonElement(
@@ -275,6 +277,24 @@ class DesktopNovelService(
             val text = article.text().take(MAX_CHAPTER_TEXT_CHARS)
             require(text.isNotBlank()) { "KatNovels returned empty chapter content." }
             return DesktopNovelContent(html, text)
+        }
+        if (source.id == "lunovel") {
+            val chapterId = url.substringAfterLast("/chapters/").substringBefore("?").toLongOrNull()
+                ?: throw IOException("LuNovel returned an invalid chapter identifier.")
+            val response = Json.parseToJsonElement(
+                fetchText("$LUNOVEL_API_BASE/chapters/$chapterId", source, referer = source.baseUrl),
+            ).jsonObject
+            val rawText = jsonValue(response, "content")
+            require(rawText.isNotBlank()) { "LuNovel returned empty chapter content." }
+            val html = rawText.split(Regex("\\r?\\n\\s*\\r?\\n"))
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .joinToString("\\n") { "<p>${escapeHtml(it).replace("\\n", "<br>")}</p>" }
+            val parsed = Jsoup.parseBodyFragment(html, source.baseUrl)
+            return DesktopNovelContent(
+                parsed.body().html().take(MAX_CHAPTER_HTML_CHARS),
+                parsed.body().text().take(MAX_CHAPTER_TEXT_CHARS),
+            )
         }
         if (source.id == "lncrawler") {
             val response = Json.parseToJsonElement(fetchText(url, source, referer = source.baseUrl)).jsonObject
@@ -574,6 +594,120 @@ class DesktopNovelService(
         }
     }
 
+    private suspend fun searchLuNovel(
+        source: DesktopNovelSource,
+        query: String,
+        page: Int,
+    ): List<DesktopNovel> {
+        val responseUrl = if (query.isNotBlank()) {
+            val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8)
+            "$LUNOVEL_API_BASE/search?q=$encoded&type=all&page=${page.coerceAtLeast(1)}&limit=20"
+        } else {
+            "$LUNOVEL_API_BASE/novels?page=${page.coerceAtLeast(1)}&limit=20&sort=updated"
+        }
+        val root = Json.parseToJsonElement(fetchText(responseUrl, source)).jsonObject
+        val items = root["data"]?.jsonArray ?: root["novels"]?.jsonArray ?: return emptyList()
+        return items.mapNotNull { item ->
+            val value = item.jsonObject
+            if (jsonValue(value, "_type").isNotBlank() &&
+                jsonValue(value, "_type") != "novel" &&
+                value["chapterCount"] == null
+            ) return@mapNotNull null
+            parseLuNovelItem(source, value)
+        }
+    }
+
+    private suspend fun detailsLuNovel(
+        source: DesktopNovelSource,
+        novel: DesktopNovel,
+    ): DesktopNovelDetails {
+        val slug = novel.url.substringAfterLast("/novel/").trimEnd('/').substringBefore('/')
+            .ifBlank { novel.id }
+        val response = Json.parseToJsonElement(
+            fetchText("$LUNOVEL_API_BASE/novels/$slug", source),
+        ).jsonObject
+        val parsed = parseLuNovelItem(source, response)?.copy(url = novel.url) ?: novel
+        return DesktopNovelDetails(
+            parsed.copy(
+                title = jsonValue(response, "title").ifBlank { parsed.title },
+                author = jsonValue(response, "author").ifBlank { parsed.author },
+                description = jsonValue(response, "synopsis").ifBlank {
+                    jsonValue(response, "description")
+                }.ifBlank { parsed.description },
+            ),
+            loadLuNovelChapters(source, slug),
+        )
+    }
+
+    private fun parseLuNovelItem(source: DesktopNovelSource, value: JsonObject): DesktopNovel? {
+        val id = jsonValue(value, "id")
+        val slug = jsonValue(value, "slug").ifBlank { id }
+        val title = jsonValue(value, "title")
+        if (slug.isBlank() || title.isBlank()) return null
+        val url = source.resolve("${source.baseUrl}/novel/$slug")
+        val rawCover = jsonValue(value, "coverUrl")
+        val author = jsonValue(value, "authorName").ifBlank { jsonValue(value, "author") }
+        val description = jsonValue(value, "description").ifBlank { jsonValue(value, "synopsis") }
+        return DesktopNovel(
+            id = slug,
+            sourceId = source.id,
+            sourceName = source.name,
+            title = title,
+            url = url,
+            coverUrl = rawCover.takeIf(String::isNotBlank)?.let(::resolveLuNovelCover),
+            description = description.takeIf(String::isNotBlank),
+            author = author.takeIf(String::isNotBlank),
+        )
+    }
+
+    private suspend fun loadLuNovelChapters(
+        source: DesktopNovelSource,
+        slug: String,
+    ): List<DesktopNovelChapter> {
+        val chapters = LinkedHashMap<String, DesktopNovelChapter>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages && page <= 100) {
+            val response = Json.parseToJsonElement(
+                fetchText(
+                    "$LUNOVEL_API_BASE/novels/$slug/chapters?page=$page&limit=100&sort=oldest",
+                    source,
+                ),
+            ).jsonObject
+            totalPages = jsonValue(response, "totalPages").toIntOrNull()?.coerceIn(1, 100) ?: 1
+            val items = response["data"]?.jsonArray ?: break
+            if (items.isEmpty()) break
+            items.forEach { item ->
+                val value = item.jsonObject
+                val id = jsonValue(value, "id").ifBlank { return@forEach }
+                val number = jsonValue(value, "chapterNumber").toDoubleOrNull()
+                val title = jsonValue(value, "title").ifBlank {
+                    "Chapter " + (number?.toString() ?: (chapters.size + 1).toString())
+                }
+                val url = source.resolve("${source.baseUrl}/novel/$slug/chapters/$id")
+                chapters.putIfAbsent(id, DesktopNovelChapter(id, title, url, chapters.size))
+            }
+            page++
+        }
+        return chapters.values.toList()
+    }
+
+    private fun resolveLuNovelCover(raw: String): String? {
+        val uri = runCatching { URI(raw.takeIf { it.startsWith("http") } ?: "https://img.lunovel.me/" + raw.trimStart('/')) }
+            .getOrNull() ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) ||
+            !uri.host.equals(LUNOVEL_IMAGE_HOST, ignoreCase = true)
+        ) return null
+        return uri.toString()
+    }
+
+    private fun escapeHtml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+
     private suspend fun searchLncrawler(
         source: DesktopNovelSource,
         query: String,
@@ -775,6 +909,8 @@ class DesktopNovelService(
 
     companion object {
         private const val LNCRAWLER_API_HOST = "api.lncrawler.monster"
+        private const val LUNOVEL_API_BASE = "https://api.lunovel.me/api/v1"
+        private const val LUNOVEL_IMAGE_HOST = "img.lunovel.me"
         private const val MAX_RESPONSE_BYTES = 16L * 1024L * 1024L
         private const val MAX_CHAPTER_HTML_CHARS = 8_000_000
         private const val MAX_CHAPTER_TEXT_CHARS = 4_000_000
