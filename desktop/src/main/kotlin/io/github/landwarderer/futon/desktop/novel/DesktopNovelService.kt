@@ -548,9 +548,9 @@ class DesktopNovelService(
         val author = document.select("a[href*='/authors/'], a[href*='/author/'], a[href*='/translater/']")
             .map { it.text().trim() }.filter(String::isNotBlank).firstOrNull() ?: novel.author
         val id = Regex("/novels/(\\d+)-").find(novel.url)?.groupValues?.get(1)
-        val chapterIndexUrl = document.selectFirst("a[href*='/chapters/']")
-            ?.absUrl("href")?.takeIf(String::isNotBlank)
-            ?: id?.let { "${source.baseUrl}/chapters/$it/" }
+        val chapterIndexUrl = id?.let { "${source.baseUrl}/chapters/$it/" }
+            ?: document.selectFirst("a[href*='/chapters/']")
+                ?.absUrl("href")?.takeIf(String::isNotBlank)
         val chapters = chapterIndexUrl?.let { loadRanobesChapters(source, it, document) }
             ?: parseRanobesChapterLinks(source, document)
         return DesktopNovelDetails(
@@ -564,7 +564,7 @@ class DesktopNovelService(
         firstPageUrl: String,
         detailDocument: org.jsoup.nodes.Document,
     ): List<DesktopNovelChapter> {
-        val maxPages = 50
+        val maxPages = RANOBES_CHAPTER_MAX_PAGES
         val firstDocument = Jsoup.parse(fetchText(firstPageUrl, source), firstPageUrl)
         val firstData = parseRanobesEmbeddedChapterData(firstDocument)
             ?: return parseRanobesChapterLinks(source, firstDocument).ifEmpty {
@@ -731,44 +731,7 @@ class DesktopNovelService(
                 cached.second
             } else {
                 val document = Jsoup.parse(fetchText("${source.baseUrl}/library", source), source.baseUrl)
-                val fresh = document.select("article.card").mapNotNull { card ->
-                    val title = card.attr("data-t").trim().ifBlank {
-                        card.selectFirst(".card-title, h2, h3")?.text()?.trim().orEmpty()
-                    }
-                    if (title.isBlank()) return@mapNotNull null
-                    val link = card.selectFirst("a[href*='/series/']") ?: card.selectFirst("a[href]")
-                        ?: return@mapNotNull null
-                    val rawUrl = link.absUrl("href").ifBlank { link.attr("href") }
-                    val url = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@mapNotNull null
-                    val author = card.attr("data-a").trim().ifBlank {
-                        card.selectFirst(".popup-author")?.text()?.substringBefore('(')?.trim().orEmpty()
-                    }
-                    val tags = card.attr("data-tags").split(',')
-                        .map(String::trim).filter(String::isNotBlank)
-                        .map { it.lowercase(Locale.ROOT) }
-                    val image = card.selectFirst("img")
-                    val coverRaw = image?.absUrl("data-src").orEmpty()
-                        .ifBlank { image?.absUrl("src").orEmpty() }
-                        .ifBlank { image?.attr("data-src").orEmpty() }
-                        .ifBlank { image?.attr("src").orEmpty() }
-                    val cover = coverRaw.takeIf(String::isNotBlank)
-                        ?.let { runCatching { source.resolve(it) }.getOrNull() }
-                    DesktopNovel(
-                        id = url,
-                        sourceId = source.id,
-                        sourceName = source.name,
-                        title = title,
-                        url = url,
-                        coverUrl = cover,
-                        description = card.selectFirst(".popup-description")?.text()?.trim()
-                            ?.takeIf(String::isNotBlank),
-                        author = author.takeIf(String::isNotBlank),
-                        tags = tags,
-                        publishedYear = card.attr("data-d").toIntOrNull(),
-                        volumeCount = card.attr("data-v").toIntOrNull(),
-                        sourceRelevance = card.attr("data-rel").toIntOrNull(),
-                    )
-                }
+                val fresh = parseLnoriCatalogDocument(source, document)
                 lnoriCache = System.currentTimeMillis() to fresh
                 fresh
             }
@@ -797,6 +760,58 @@ class DesktopNovelService(
         return ordered.drop(start).take(pageSize)
     }
 
+    internal fun parseLnoriCatalogHtml(source: DesktopNovelSource, html: String): List<DesktopNovel> =
+        parseLnoriCatalogDocument(source, Jsoup.parse(html, source.baseUrl))
+
+    private fun parseLnoriCatalogDocument(
+        source: DesktopNovelSource,
+        document: org.jsoup.nodes.Document,
+    ): List<DesktopNovel> = document.select("article.card").mapNotNull { card ->
+        val title = card.attr("data-t").trim().ifBlank {
+            card.selectFirst(".card-title, h2, h3")?.text()?.trim().orEmpty()
+        }
+        if (title.isBlank()) return@mapNotNull null
+        val link = card.selectFirst("a[href*='/series/']") ?: card.selectFirst("a[href]")
+            ?: return@mapNotNull null
+        val rawUrl = link.absUrl("href").ifBlank { link.attr("href") }
+        val url = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@mapNotNull null
+        val author = card.attr("data-a").trim().ifBlank {
+            card.selectFirst(".popup-author")?.text()?.substringBefore('(')?.trim().orEmpty()
+        }
+        val tags = card.attr("data-tags").split(',')
+            .map(String::trim).filter(String::isNotBlank)
+            .map { it.lowercase(Locale.ROOT) }
+        val image = card.selectFirst("img")
+        val coverRaw = image?.absUrl("data-src").orEmpty()
+            .ifBlank { image?.absUrl("src").orEmpty() }
+            .ifBlank { image?.attr("data-src").orEmpty() }
+            .ifBlank { image?.attr("src").orEmpty() }
+        val cover = coverRaw.takeIf(String::isNotBlank)
+            ?.let { runCatching { source.resolve(it) }.getOrNull() }
+        DesktopNovel(
+            id = url,
+            sourceId = source.id,
+            sourceName = source.name,
+            title = title,
+            url = url,
+            coverUrl = cover,
+            description = card.selectFirst(".popup-description")?.text()?.trim()
+                ?.takeIf(String::isNotBlank),
+            author = author.takeIf(String::isNotBlank),
+            tags = tags,
+            publishedYear = card.attr("data-d").toIntOrNull(),
+            volumeCount = card.attr("data-v").toIntOrNull(),
+            sourceRelevance = card.attr("data-rel").toIntOrNull(),
+        )
+    }
+
+    internal fun parseLnoriChapterHtml(
+        source: DesktopNovelSource,
+        seriesUrl: String,
+        html: String,
+    ): List<DesktopNovelChapter> =
+        parseLnoriChapters(source, seriesUrl, Jsoup.parse(html, seriesUrl))
+
     private suspend fun detailsLnori(
         source: DesktopNovelSource,
         novel: DesktopNovel,
@@ -819,7 +834,7 @@ class DesktopNovelService(
         )
     }
 
-    private fun parseLnoriChapters(
+    internal fun parseLnoriChapters(
         source: DesktopNovelSource,
         seriesUrl: String,
         document: org.jsoup.nodes.Document,
