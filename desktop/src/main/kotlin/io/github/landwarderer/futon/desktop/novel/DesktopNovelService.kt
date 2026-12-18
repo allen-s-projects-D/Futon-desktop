@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -129,6 +130,10 @@ class DesktopNovelService(
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
         val source = source(sourceId)
         if (source.id == "lncrawler") return searchLncrawler(source, query, page)
+        if (source.id == "katnovels" && query.isNotBlank()) {
+            val ajaxResults = searchKatNovels(source, query)
+            if (ajaxResults.isNotEmpty()) return ajaxResults
+        }
         val url = if (query.isBlank()) source.catalogUrl(page) else source.searchUrl(query, page)
         val body = fetchText(url, source)
         if (source.id == "scrollerspub" && body.trimStart().startsWith("{")) {
@@ -226,12 +231,39 @@ class DesktopNovelService(
             chapters.putIfAbsent(chapter.id, chapter)
         }
         val updatedNovel = novel.copy(title = title, coverUrl = cover, description = description, author = author)
-        return DesktopNovelDetails(updatedNovel, chapters.values.toList())
+        val sourceChapters = when (source.id) {
+            "katnovels" -> loadKatNovelsChapters(source, url)
+            "freewebnovel" -> loadFreeWebNovelChapters(source, url, document)
+            else -> chapters.values.toList()
+        }
+        return DesktopNovelDetails(updatedNovel, sourceChapters)
     }
 
     suspend fun read(chapter: DesktopNovelChapter, sourceId: String): DesktopNovelContent {
         val source = source(sourceId)
         val url = source.resolve(chapter.url)
+        if (source.id == "katnovels") {
+            val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
+            val article = document.selectFirst(
+                "article#cr-reading-content, #cr-reading-content, article.cr-content-area, .reading-content",
+            ) ?: document.body()
+            val blocked = article.selectFirst(".content-blocked, .premium-block") != null
+            article.select(
+                "script, style, iframe, .kts-wrap, .cr-bottom-nav, .cr-chapter-header, " +
+                    "#novel-reading-nav-head, input, .action-icon, .content-blocked",
+            ).remove()
+            if (blocked && article.select("p").isEmpty()) {
+                return DesktopNovelContent(
+                    "<div class=\"reading-content\"><p>[Locked chapter; unlock it through the source.]</p></div>",
+                    "[Locked chapter; unlock it through the source.]",
+                )
+            }
+            article.select("p").filter { it.text().replace("\u00a0", "").isBlank() }.forEach { it.remove() }
+            val html = article.html().take(MAX_CHAPTER_HTML_CHARS)
+            val text = article.text().take(MAX_CHAPTER_TEXT_CHARS)
+            require(text.isNotBlank()) { "KatNovels returned empty chapter content." }
+            return DesktopNovelContent(html, text)
+        }
         if (source.id == "lncrawler") {
             val response = Json.parseToJsonElement(fetchText(url, source, referer = source.baseUrl)).jsonObject
             val rawHtml = jsonValue(response, "body")
@@ -274,7 +306,13 @@ class DesktopNovelService(
         return DesktopNovelContent(html = html, text = text)
     }
 
-    private suspend fun fetchText(url: String, source: DesktopNovelSource, referer: String? = null): String =
+    private suspend fun fetchText(
+        url: String,
+        source: DesktopNovelSource,
+        referer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap(),
+        postBody: FormBody? = null,
+    ): String =
         withContext(Dispatchers.IO) {
             val requestUri = URI(url)
             val sourceHost = URI(source.baseUrl).host
@@ -287,7 +325,7 @@ class DesktopNovelService(
                 io.github.landwarderer.futon.desktop.source.DesktopSourceSession()
             }
             val requestUrl = url.toHttpUrl()
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(requestUrl)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
@@ -295,6 +333,7 @@ class DesktopNovelService(
                 .header("Referer", referer ?: "${source.baseUrl}/")
                 .apply {
                     session.headers.forEach { (name, value) -> header(name, value) }
+                    extraHeaders.forEach { (name, value) -> header(name, value) }
                     val browserCookies = sourceSessions.browserCookiesFor(source.name, requestUrl)
                     val cookieParts = listOfNotNull(
                         "toc_show=10000; toc_sorder=asc".takeIf { source.id == "scribblehub" },
@@ -304,8 +343,7 @@ class DesktopNovelService(
                     )
                     if (cookieParts.isNotEmpty()) header("Cookie", cookieParts.joinToString("; "))
                 }
-                .get()
-                .build()
+            val request = (postBody?.let(requestBuilder::post) ?: requestBuilder.get()).build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code} while contacting ${source.name}.")
                 val body = response.body ?: throw IOException("${source.name} returned an empty response.")
@@ -319,6 +357,158 @@ class DesktopNovelService(
                 String(bytes, StandardCharsets.UTF_8)
             }
         }
+
+    private suspend fun searchKatNovels(source: DesktopNovelSource, query: String): List<DesktopNovel> {
+        val body = FormBody.Builder()
+            .add("action", "wp-novel-search-novel")
+            .add("title", query.trim())
+            .build()
+        val response = Json.parseToJsonElement(
+            fetchText(
+                "${source.baseUrl}/wp-admin/admin-ajax.php",
+                source,
+                referer = source.baseUrl,
+                extraHeaders = mapOf("X-Requested-With" to "XMLHttpRequest"),
+                postBody = body,
+            ),
+        ).jsonObject
+        if (response["success"]?.jsonPrimitive?.contentOrNull != "true") return emptyList()
+        val entries = response["data"]?.jsonArray ?: return emptyList()
+        return entries.mapNotNull { entry ->
+            val value = entry.jsonObject
+            val title = jsonValue(value, "title").trim()
+            val rawUrl = jsonValue(value, "url").trim()
+            if (title.isBlank() || rawUrl.isBlank()) return@mapNotNull null
+            val url = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@mapNotNull null
+            DesktopNovel(
+                id = url,
+                sourceId = source.id,
+                sourceName = source.name,
+                title = title,
+                url = url,
+            )
+        }.take(100)
+    }
+
+    private suspend fun loadFreeWebNovelChapters(
+        source: DesktopNovelSource,
+        novelUrl: String,
+        detailDocument: org.jsoup.nodes.Document,
+    ): List<DesktopNovelChapter> {
+        fun parseLinks(document: org.jsoup.nodes.Document): List<DesktopNovelChapter> {
+            val links = document.select("#idData li a").ifEmpty {
+                document.select("ul.ul-list5:last-of-type li a").ifEmpty {
+                    document.select("ul.ul-list5 li a")
+                }
+            }
+            val unique = LinkedHashMap<String, DesktopNovelChapter>()
+            links.forEach { link ->
+                val raw = link.absUrl("href").ifEmpty { link.attr("href") }
+                val url = runCatching { source.resolve(raw) }.getOrNull() ?: return@forEach
+                if (url == novelUrl) return@forEach
+                val title = link.attr("title").ifBlank { link.text().trim() }
+                    .ifBlank { "Chapter ${unique.size + 1}" }
+                unique.putIfAbsent(url, DesktopNovelChapter(url, title, url, unique.size))
+            }
+            return unique.values.toList()
+        }
+
+        val totalChapters = detailDocument.selectFirst("#indexListPage")
+            ?.attr("data-total-chapters")?.toIntOrNull() ?: 0
+        if (totalChapters in 1..40 || detailDocument.selectFirst("#indexListPage") == null) {
+            val direct = parseLinks(detailDocument)
+            if (direct.isNotEmpty()) return direct
+        }
+
+        val totalPages: Int
+        val chapters = LinkedHashMap<String, DesktopNovelChapter>()
+        val firstUrl = "$novelUrl?ajax=chapters&page=1&pageSize=200"
+        val firstBody = fetchText(
+            firstUrl,
+            source,
+            referer = novelUrl,
+            extraHeaders = mapOf(
+                "Accept" to "application/json, text/javascript, */*; q=0.01",
+                "X-Requested-With" to "XMLHttpRequest",
+            ),
+        )
+        val first = Json.parseToJsonElement(firstBody).jsonObject
+        if (jsonValue(first, "code").toIntOrNull() != 200) return parseLinks(detailDocument)
+        totalPages = jsonValue(first, "totalPage").toIntOrNull()?.coerceIn(1, 100) ?: 1
+
+        fun parseFragment(html: String) {
+            val fragment = Jsoup.parseBodyFragment(html, source.baseUrl)
+            val anchors = fragment.select("#idData li a, ul.ul-list5 li a, li a")
+            anchors.forEach { link ->
+                val raw = link.absUrl("href").ifEmpty { link.attr("href") }
+                val url = runCatching { source.resolve(raw) }.getOrNull() ?: return@forEach
+                val title = link.attr("title").ifBlank { link.text().trim() }
+                if (title.isBlank()) return@forEach
+                chapters.putIfAbsent(url, DesktopNovelChapter(url, title, url, chapters.size))
+            }
+        }
+        parseFragment(jsonValue(first, "html"))
+        for (page in 2..totalPages) {
+            val response = Json.parseToJsonElement(
+                fetchText(
+                    "$novelUrl?ajax=chapters&page=$page&pageSize=200",
+                    source,
+                    referer = novelUrl,
+                    extraHeaders = mapOf(
+                        "Accept" to "application/json, text/javascript, */*; q=0.01",
+                        "X-Requested-With" to "XMLHttpRequest",
+                    ),
+                ),
+            ).jsonObject
+            parseFragment(jsonValue(response, "html"))
+        }
+        return chapters.values.toList().ifEmpty { parseLinks(detailDocument) }
+    }
+
+    private suspend fun loadKatNovelsChapters(
+        source: DesktopNovelSource,
+        novelUrl: String,
+    ): List<DesktopNovelChapter> {
+        val cleanUrl = novelUrl.trimEnd('/')
+        val firstHtml = fetchText(
+            "$cleanUrl/ajax/chapters/?t=1",
+            source,
+            referer = novelUrl,
+            extraHeaders = mapOf("X-Requested-With" to "XMLHttpRequest"),
+            postBody = FormBody.Builder().build(),
+        )
+        if (firstHtml.isBlank()) return emptyList()
+        val first = Jsoup.parseBodyFragment(firstHtml, source.baseUrl)
+        val totalPages = first.select(".pagination span.page a[data-page]")
+            .mapNotNull { it.attr("data-page").toIntOrNull() }
+            .maxOrNull()?.coerceIn(1, 100) ?: 1
+        val raw = LinkedHashMap<String, DesktopNovelChapter>()
+
+        fun parseRows(fragment: org.jsoup.nodes.Document) {
+            fragment.select("li.wp-novel-chapter").forEach { row ->
+                val link = row.selectFirst("a[href]") ?: return@forEach
+                val title = link.text().trim()
+                if (title.isBlank()) return@forEach
+                val href = link.absUrl("href").ifEmpty { link.attr("href") }
+                val url = runCatching { source.resolve(href) }.getOrNull() ?: return@forEach
+                raw.putIfAbsent(url, DesktopNovelChapter(url, title, url, raw.size))
+            }
+        }
+        parseRows(first)
+        for (page in 2..totalPages) {
+            val html = fetchText(
+                "$cleanUrl/ajax/chapters/?t=$page",
+                source,
+                referer = novelUrl,
+                extraHeaders = mapOf("X-Requested-With" to "XMLHttpRequest"),
+                postBody = FormBody.Builder().build(),
+            )
+            parseRows(Jsoup.parseBodyFragment(html, source.baseUrl))
+        }
+        return raw.values.toList().asReversed().mapIndexed { index, chapter ->
+            chapter.copy(index = index)
+        }
+    }
 
     private suspend fun searchLncrawler(
         source: DesktopNovelSource,
