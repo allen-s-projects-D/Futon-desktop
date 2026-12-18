@@ -319,8 +319,9 @@ jobs:
             opensuse/leap:latest bash -lc '
               set -euo pipefail
               zypper --non-interactive refresh
-              RPM_PATH="$(find /artifacts -type f -name "*.rpm" -print -quit)"
-              test -n "$RPM_PATH"
+              RPM_FILES=(/artifacts/desktop/build/compose/binaries/main/rpm/*.rpm)
+              test -f "${RPM_FILES[0]}"
+              RPM_PATH="${RPM_FILES[0]}"
               zypper --non-interactive install "$RPM_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
