@@ -141,7 +141,7 @@ enum class DesktopNovelSortOrder {
 data class DesktopNovelSearchOptions(
     val includeTags: Set<String> = emptySet(),
     val excludeTags: Set<String> = emptySet(),
-    val sortOrder: DesktopNovelSortOrder = DesktopNovelSortOrder.RELEVANCE,
+    val sortOrder: DesktopNovelSortOrder = DesktopNovelSortOrder.POPULARITY,
 )
 
 data class DesktopNovelFilterOptions(
