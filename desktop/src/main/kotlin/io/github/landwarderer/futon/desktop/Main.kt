@@ -3836,7 +3836,50 @@ private fun ExtensionManagementScreen(
     var readingContent by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var catalogMode by remember(selectedSourceId) { mutableStateOf("POPULAR") }
+    var catalogPage by remember(selectedSourceId) { mutableStateOf(1) }
+    var searchFilters by remember(selectedSourceId) {
+        mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopFilter>>(emptyList())
+    }
+    var filterMenus by remember { mutableStateOf(emptySet<String>()) }
     val selectedSource = sources.firstOrNull { it.id == selectedSourceId }
+
+    LaunchedEffect(selectedSource) {
+        searchFilters = try {
+            selectedSource?.searchFilters().orEmpty()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Throwable) {
+            error = failure.message ?: "Unable to load extension source filters."
+            emptyList()
+        }
+        catalogPage = 1
+    }
+
+    fun loadCatalog(page: Int = catalogPage) {
+        val source = selectedSource ?: return
+        scope.launch {
+            loading = true
+            error = null
+            try {
+                catalogPage = page.coerceAtLeast(1)
+                results = when (catalogMode) {
+                    "LATEST" -> source.latestUpdates(catalogPage)
+                    "SEARCH" -> source.search(query, catalogPage, searchFilters)
+                    else -> source.popular(catalogPage)
+                }
+                selectedManga = null
+                chapters = emptyList()
+                readingContent = null
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Throwable) {
+                error = failure.message ?: "Extension catalogue request failed."
+            } finally {
+                loading = false
+            }
+        }
+    }
 
     fun chooseExtension() {
         val dialog = FileDialog(null as java.awt.Frame?, "Install signed Futon Desktop extension", FileDialog.LOAD)
@@ -4069,43 +4112,109 @@ private fun ExtensionManagementScreen(
                                     selectedManga = null
                                     chapters = emptyList()
                                     readingContent = null
+                                    catalogPage = 1
+                                    catalogMode = "POPULAR"
                                     menuExpanded = false
                                 },
                             )
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.weight(1f),
-                    label = { Text("Search extension source") },
-                    singleLine = true,
-                )
-                Button(
-                    onClick = {
-                        val source = selectedSource ?: return@Button
-                        scope.launch {
-                            loading = true
-                            error = null
-                            try {
-                                results = source.search(query)
-                                selectedManga = null
-                                chapters = emptyList()
-                                readingContent = null
-                            } catch (failure: CancellationException) {
-                                throw failure
-                            } catch (failure: Throwable) {
-                                error = failure.message ?: "Extension search failed."
-                            } finally {
-                                loading = false
-                            }
-                        }
-                    },
+                if (catalogMode == "SEARCH") {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Search extension source") },
+                        singleLine = true,
+                    )
+                } else {
+                    Text(
+                        if (catalogMode == "LATEST") "Latest updates" else "Popular catalogue",
+                        modifier = Modifier.weight(1f),
+                        color = Muted,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { catalogMode = "POPULAR"; loadCatalog(1) },
                     enabled = !loading && selectedSource != null,
+                ) { Text("Popular") }
+                OutlinedButton(
+                    onClick = { catalogMode = "LATEST"; loadCatalog(1) },
+                    enabled = !loading && selectedSource?.supportsLatestUpdates == true,
+                ) { Text("Latest") }
+                Button(
+                    onClick = { catalogMode = "SEARCH"; loadCatalog(1) },
+                    enabled = !loading && selectedSource != null && query.isNotBlank(),
                 ) { Text("Search") }
             }
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            if (selectedManga == null && readingContent == null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Page " + catalogPage + " • " + results.size + " results",
+                        modifier = Modifier.weight(1f),
+                        color = Muted,
+                        fontSize = 11.sp,
+                    )
+                    OutlinedButton(
+                        onClick = { loadCatalog((catalogPage - 1).coerceAtLeast(1)) },
+                        enabled = !loading && catalogPage > 1,
+                    ) { Text("Previous") }
+                    OutlinedButton(
+                        onClick = { loadCatalog(catalogPage + 1) },
+                        enabled = !loading && results.isNotEmpty(),
+                    ) { Text("Next") }
+                }
+            }
+            if (catalogMode == "SEARCH" && searchFilters.isNotEmpty() && selectedManga == null && readingContent == null) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Source filters", fontWeight = FontWeight.SemiBold)
+                        searchFilters.forEach { filter ->
+                            if (filter.options.isNotEmpty()) {
+                                Box {
+                                    OutlinedButton(onClick = { filterMenus = filterMenus + filter.id }) {
+                                        Text(filter.label + ": " + (filter.value ?: "Any"))
+                                    }
+                                    DropdownMenu(
+                                        expanded = filter.id in filterMenus,
+                                        onDismissRequest = { filterMenus = filterMenus - filter.id },
+                                    ) {
+                                        (listOf("") + filter.options).forEach { option ->
+                                            DropdownMenuItem(
+                                                text = { Text(option.ifBlank { "Any" }) },
+                                                onClick = {
+                                                    searchFilters = searchFilters.map {
+                                                        if (it.id == filter.id) it.copy(value = option.ifBlank { null }) else it
+                                                    }
+                                                    filterMenus = filterMenus - filter.id
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = filter.value.orEmpty(),
+                                    onValueChange = { value ->
+                                        searchFilters = searchFilters.map {
+                                            if (it.id == filter.id) it.copy(value = value) else it
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text(filter.label) },
+                                    singleLine = true,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { loadCatalog(1) },
+                            enabled = !loading && query.isNotBlank(),
+                        ) { Text("Apply filters") }
+                    }
+                }
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (readingContent != null) {
                     item {
