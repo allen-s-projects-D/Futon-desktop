@@ -177,6 +177,8 @@ jobs:
           test "${#DEB_FILES[@]}" -gt 0
           DEB_PATH="$(realpath "${DEB_FILES[0]}")"
           dpkg-deb --info "$DEB_PATH"
+          # Minimal CI images may omit the standard XDG system menu directory.
+          sudo mkdir -p /usr/share/desktop-directories
           sudo apt-get install --yes "$DEB_PATH"
           command -v futon
           futon --version | grep -F "Futon Desktop 10.0.0"
@@ -240,6 +242,7 @@ jobs:
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             debian:stable-slim bash -lc '
               apt-get update
+              mkdir -p /usr/share/desktop-directories
               apt-get install --yes /artifacts/*.deb
               futon --version | grep -F "Futon Desktop 10.0.0"
               dpkg -s futon >/dev/null
@@ -252,6 +255,7 @@ jobs:
           docker run --rm \
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             fedora:latest bash -lc '
+              mkdir -p /usr/share/desktop-directories
               dnf install --assumeyes /artifacts/*.rpm
               futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
