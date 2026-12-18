@@ -31,11 +31,13 @@ dependencies {
     add("implementation", "org.xerial:sqlite-jdbc:3.53.2.0")
     add("runtimeOnly", "org.xerial:sqlite-jdbc:3.53.2.0")
     add("testRuntimeOnly", "org.xerial:sqlite-jdbc:3.53.2.0")
+    add("testImplementation", "org.xerial:sqlite-jdbc:3.53.2.0")
     add("implementation", "com.twelvemonkeys.imageio:imageio-webp:3.15.3")
     add("implementation", "com.twelvemonkeys.imageio:imageio-tiff:3.15.3")
     add("implementation", "org.adelheid:leblon-imageio-avif:0.3.0")
     add("runtimeOnly", "org.adelheid:leblon-imageio-avif:0.3.0")
     add("testRuntimeOnly", "org.adelheid:leblon-imageio-avif:0.3.0")
+    add("testImplementation", "org.adelheid:leblon-imageio-avif:0.3.0")
 
     add("testImplementation", "org.jetbrains.kotlin:kotlin-test:2.2.10")
     add("testImplementation", "org.junit.jupiter:junit-jupiter:5.12.2")

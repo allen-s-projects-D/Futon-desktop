@@ -25,7 +25,16 @@ class ChromiumCookieImporterTest {
 
     @Test
     fun importsOnlyCookiesForTheSelectedHost() {
-        Class.forName("org.sqlite.JDBC")
+        try {
+            Class.forName("org.sqlite.JDBC")
+        } catch (error: ClassNotFoundException) {
+            val resources = java.lang.ClassLoader.getSystemResources("org/sqlite/JDBC.class").toList()
+            throw AssertionError(
+                "SQLite JDBC driver missing from test runtime. Resources: $resources; " +
+                    "classpath: " + System.getProperty("java.class.path"),
+                error,
+            )
+        }
         val db = Files.createTempFile("futon-chromium-cookies", ".sqlite")
         val expires = System.currentTimeMillis() * 1_000L + 11_644_473_600_000_000L + 3_600_000_000L
         DriverManager.getConnection("jdbc:sqlite:" + db.toAbsolutePath()).use { connection ->

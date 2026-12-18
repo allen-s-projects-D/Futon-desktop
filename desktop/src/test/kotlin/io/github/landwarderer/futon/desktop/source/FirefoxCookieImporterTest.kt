@@ -11,7 +11,16 @@ import kotlin.test.assertTrue
 class FirefoxCookieImporterTest {
     @Test
     fun importsOnlyUnexpiredCookiesMatchingTheRequestedSourceHost() {
-        Class.forName("org.sqlite.JDBC")
+        try {
+            Class.forName("org.sqlite.JDBC")
+        } catch (error: ClassNotFoundException) {
+            val resources = java.lang.ClassLoader.getSystemResources("org/sqlite/JDBC.class").toList()
+            throw AssertionError(
+                "SQLite JDBC driver missing from test runtime. Resources: $resources; " +
+                    "classpath: " + System.getProperty("java.class.path"),
+                error,
+            )
+        }
         val database = Files.createTempFile("futon-firefox-cookies", ".sqlite")
         val connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath())
         connection.use { db ->

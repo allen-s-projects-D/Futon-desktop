@@ -23,7 +23,10 @@ class DesktopImageDecoderTest {
         assertTrue(
             providers.hasNext(),
             "The bundled pure-Java AVIF ImageIO reader must be registered. " +
-                "Reader SPI service descriptors: " + serviceFiles.joinToString(),
+                "Reader SPI service descriptors: " + serviceFiles.joinToString() +
+                    "; ImageIO classes: " + ImageIO::class.java.protectionDomain.codeSource?.location +
+                    "; AVIF reader classes: " + java.lang.ClassLoader.getSystemResources("META-INF/services/javax.imageio.spi.ImageReaderSpi").toList() +
+                    "; classpath: " + System.getProperty("java.class.path"),
         )
     }
 
