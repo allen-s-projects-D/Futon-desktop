@@ -5386,9 +5386,9 @@ private fun TrackingScreen(
                                     metadata.volumeProgress?.let { "Volumes read: " + it },
                                     metadata.chapters?.let { "Total chapters: " + it },
                                     metadata.volumes?.let { "Total volumes: " + it },
-                                    metadata.communityRating?.let { "Community rating: " + it },
-                                    metadata.rank?.let { "Provider rank: " + it },
-                                    metadata.popularity?.let { "Popularity rank/count: " + it },
+                                    metadata.communityRating?.let { metadata.communityRatingLabel + ": " + it },
+                                    metadata.rank?.let { metadata.rankLabel + ": " + it },
+                                    metadata.popularity?.let { metadata.popularityLabel + ": " + it },
                                 ).joinToString(" · ")
                                 if (facts.isNotBlank()) Text(facts, color = Muted, fontSize = 11.sp)
                             }
