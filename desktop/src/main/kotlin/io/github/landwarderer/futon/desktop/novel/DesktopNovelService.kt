@@ -140,6 +140,7 @@ class DesktopNovelService(
 
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
         val source = source(sourceId)
+        if (source.id == "wuxiaworld") return DesktopWuxiaworldClient(httpClient, source).search(query, page)
         if (source.id == "lncrawler") return searchLncrawler(source, query, page)
         if (source.id == "lunovel") return searchLuNovel(source, query, page)
         if (source.id == "lnori") return searchLnori(source, query, page)
@@ -205,6 +206,7 @@ class DesktopNovelService(
     suspend fun details(novel: DesktopNovel): DesktopNovelDetails {
         val source = source(novel.sourceId)
         val url = source.resolve(novel.url)
+        if (source.id == "wuxiaworld") return DesktopWuxiaworldClient(httpClient, source).details(novel)
         if (source.id == "lncrawler") return detailsLncrawler(source, novel)
         if (source.id == "lunovel") return detailsLuNovel(source, novel)
         if (source.id == "lnori") return detailsLnori(source, novel)
@@ -356,6 +358,14 @@ class DesktopNovelService(
             return DesktopNovelContent(html, text)
         }
         val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
+        if (source.id == "wuxiaworld") {
+            val article = document.selectFirst(".chapter-body, .fr-view, .chapter-content, #chapter-content") ?: document.body()
+            article.select("script, style, iframe, button, .chapter-nav, .ad-box").remove()
+            val html = article.html().take(MAX_CHAPTER_HTML_CHARS)
+            val text = article.text().take(MAX_CHAPTER_TEXT_CHARS)
+            require(text.isNotBlank()) { "Wuxiaworld returned empty chapter content." }
+            return DesktopNovelContent(html, text)
+        }
         if (source.id == "royalroad") {
             val article = document.selectFirst(".chapter-content") ?: document.body()
             article.select("script, style, .portlet-title, .author-note-portlet .btn, nav, form, button").remove()
