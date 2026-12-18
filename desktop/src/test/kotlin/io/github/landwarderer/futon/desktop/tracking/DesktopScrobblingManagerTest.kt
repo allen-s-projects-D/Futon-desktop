@@ -72,6 +72,27 @@ class DesktopScrobblingManagerTest {
     }
 
     @Test
+    fun providerScoresExplainTheirNativeScales() {
+        assertEquals("AniList account scale", trackingScoreScale(DesktopTrackingService.ANILIST))
+        assertEquals("out of 10", trackingScoreScale(DesktopTrackingService.MYANIMELIST))
+        assertEquals("out of 20", trackingScoreScale(DesktopTrackingService.KITSU))
+        assertEquals("out of 10", trackingScoreScale(DesktopTrackingService.SHIKIMORI))
+    }
+
+    @Test
+    fun metadataAvailabilityExplainsFieldsNotReturnedByProvider() {
+        val kitsu = DesktopTrackingMetadata(
+            service = DesktopTrackingService.KITSU,
+            externalMangaId = "1",
+            title = "Example",
+            url = "https://kitsu.app/manga/example",
+        )
+        val notes = desktopTrackingMetadataAvailabilityNotes(kitsu)
+        assertTrue(notes.any { it.contains("volume progress") })
+        assertTrue(notes.any { it == "Synopsis" })
+    }
+
+    @Test
     fun allFourProvidersAreAvailable() {
         assertEquals(4, DesktopTrackingService.entries.size)
     }

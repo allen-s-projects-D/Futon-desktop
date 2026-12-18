@@ -108,7 +108,35 @@ data class DesktopTrackingMetadata(
     val rank: String? = null,
     val popularity: String? = null,
     val genres: List<String> = emptyList(),
+    val scoreScale: String? = null,
+    val availabilityNotes: List<String> = emptyList(),
 )
+
+internal fun desktopTrackingMetadataAvailabilityNotes(metadata: DesktopTrackingMetadata): List<String> = buildList {
+    if (metadata.synopsis.isNullOrBlank()) add("Synopsis")
+    if (metadata.chapters.isNullOrBlank()) add("Total chapter count")
+    if (metadata.volumes.isNullOrBlank()) add("Total volume count")
+    if (metadata.communityRating.isNullOrBlank()) add("Community rating")
+    if (metadata.rank.isNullOrBlank()) add("Provider rank")
+    if (metadata.popularity.isNullOrBlank()) add("Popularity")
+    if (metadata.genres.isEmpty()) add("Genres")
+    if (metadata.volumeProgress.isNullOrBlank()) {
+        when (metadata.service) {
+            DesktopTrackingService.KITSU ->
+                add("Kitsu's manga library-entry API does not return volume progress.")
+            DesktopTrackingService.SHIKIMORI ->
+                add("Shikimori did not return volume progress for this entry.")
+            else -> Unit
+        }
+    }
+}
+
+internal fun trackingScoreScale(service: DesktopTrackingService): String = when (service) {
+    DesktopTrackingService.ANILIST -> "AniList account scale"
+    DesktopTrackingService.MYANIMELIST -> "out of 10"
+    DesktopTrackingService.KITSU -> "out of 20"
+    DesktopTrackingService.SHIKIMORI -> "out of 10"
+}
 
 @Serializable
 private data class DesktopTrackingCredentials(
@@ -626,7 +654,7 @@ class DesktopScrobblingManager(
                         "query",
                         "query (\$entryId: Int!) { MediaList(id: \$entryId) { status score progress progressVolumes media { " +
                             "id title { userPreferred } siteUrl description coverImage { large } averageScore meanScore " +
-                            "popularity chapters volumes genres } } }",
+                            "popularity chapters volumes genres rankings { rank type context } } } }",
                     )
                     put("variables", buildJsonObject { put("entryId", link.entryId.toInt()) })
                 }
@@ -646,9 +674,14 @@ class DesktopScrobblingManager(
                     chapters = media["chapters"]?.jsonPrimitive?.contentOrNull,
                     volumes = media["volumes"]?.jsonPrimitive?.contentOrNull,
                     volumeProgress = listEntry["progressVolumes"]?.jsonPrimitive?.contentOrNull,
-                    communityRating = media["averageScore"]?.jsonPrimitive?.contentOrNull,
+                    communityRating = media["averageScore"]?.jsonPrimitive?.contentOrNull
+                        ?: media["meanScore"]?.jsonPrimitive?.contentOrNull,
+                    rank = media["rankings"]?.jsonArray
+                        ?.firstOrNull { it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "RATED" }
+                        ?.jsonObject?.get("rank")?.jsonPrimitive?.contentOrNull,
                     popularity = media["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = media["genres"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+                    scoreScale = trackingScoreScale(service),
                 )
             }
             DesktopTrackingService.MYANIMELIST -> {
@@ -677,6 +710,7 @@ class DesktopScrobblingManager(
                     rank = response["rank"]?.jsonPrimitive?.contentOrNull,
                     popularity = response["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.orEmpty(),
+                    scoreScale = trackingScoreScale(service),
                 )
             }
             DesktopTrackingService.KITSU -> {
@@ -718,6 +752,7 @@ class DesktopScrobblingManager(
                     rank = attrs?.get("ratingRank")?.jsonPrimitive?.contentOrNull,
                     popularity = attrs?.get("popularityRank")?.jsonPrimitive?.contentOrNull,
                     genres = categories,
+                    scoreScale = trackingScoreScale(service),
                 )
             }
             DesktopTrackingService.SHIKIMORI -> {
@@ -747,21 +782,25 @@ class DesktopScrobblingManager(
                         it.jsonObject["russian"]?.jsonPrimitive?.contentOrNull
                             ?: it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
                     }.orEmpty(),
+                    scoreScale = trackingScoreScale(service),
                 )
             }
         }
+        val normalizedMetadata = metadata.copy(
+            availabilityNotes = desktopTrackingMetadataAvailabilityNotes(metadata),
+        )
         synchronized(links) {
             val index = links.indexOfFirst { it.service == service && it.sourceKey == sourceKey }
             if (index >= 0) {
                 links[index] = links[index].copy(
-                    title = metadata.title,
-                    externalUrl = metadata.url,
-                    coverUrl = metadata.coverUrl,
+                    title = normalizedMetadata.title,
+                    externalUrl = normalizedMetadata.url,
+                    coverUrl = normalizedMetadata.coverUrl,
                 )
                 saveLinks()
             }
         }
-        return metadata
+        return normalizedMetadata
     }
 
     fun disconnect(service: DesktopTrackingService) {

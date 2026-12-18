@@ -5094,7 +5094,9 @@ private fun TrackingScreen(
                                 Text(metadata.url, color = Muted, fontSize = 10.sp)
                                 val facts = listOfNotNull(
                                     metadata.providerStatus?.let { "Status: " + it },
-                                    metadata.score?.let { "Your score: " + it },
+                                    metadata.score?.let {
+                                        "Your score: " + it + (metadata.scoreScale?.let { scale -> " ($scale)" } ?: "")
+                                    },
                                     metadata.progress?.let { "Chapters read: " + it },
                                     metadata.volumeProgress?.let { "Volumes read: " + it },
                                     metadata.chapters?.let { "Total chapters: " + it },
@@ -5108,6 +5110,13 @@ private fun TrackingScreen(
                         }
                         metadata.genres.takeIf { it.isNotEmpty() }?.let {
                             Text("Genres: " + it.joinToString(" · "), color = Muted, fontSize = 11.sp)
+                        }
+                        metadata.availabilityNotes.takeIf { it.isNotEmpty() }?.let { notes ->
+                            Text(
+                                "Not returned for this title: " + notes.joinToString(" · "),
+                                color = Muted,
+                                fontSize = 10.sp,
+                            )
                         }
                         metadata.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
                             SelectionContainer {
