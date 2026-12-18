@@ -140,6 +140,42 @@ class SuwayomiServerClientTest {
     }
 
     @Test
+    fun refreshesExpiredJwtWhenGraphQlReturnsUnauthorizedErrorWithHttp200() = runBlocking {
+        val requests = mutableListOf<Pair<Request, String>>()
+        var sourceAttempts = 0
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
+            requests += request to body
+            when {
+                body.contains("FutonSuwayomiLogin") ->
+                    mockResponse(request, 200, """{"data":{"login":{"accessToken":"old-access","refreshToken":"refresh-1"}}}""")
+                body.contains("FutonSuwayomiRefresh") ->
+                    mockResponse(request, 200, """{"data":{"refreshToken":{"accessToken":"new-access"}}}""")
+                else -> {
+                    sourceAttempts++
+                    if (request.header("Authorization") == "Bearer old-access") {
+                        mockResponse(request, 200, """{"errors":[{"message":"Unauthorized"}]}""")
+                    } else {
+                        mockResponse(request, 200, """{"data":{"sources":{"nodes":[]}}}""")
+                    }
+                }
+            }
+        }.build()
+        val client = SuwayomiServerClient(
+            baseUrl = "http://localhost:4567",
+            username = "reader",
+            password = "secret",
+            httpClient = http,
+        )
+
+        assertTrue(client.discoverSources().isEmpty())
+        assertEquals(2, sourceAttempts)
+        assertEquals("Bearer new-access", requests.last().first.header("Authorization"))
+        assertEquals("Bearer new-access", client.imageRequestHeaders["Authorization"])
+    }
+
+    @Test
     fun simpleLoginCookieIsUsedForGraphQlAndImageRequests() = runBlocking {
         var request: Request? = null
         val http = OkHttpClient.Builder().addInterceptor { chain ->
