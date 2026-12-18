@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+GUI_SMOKE=false
+case "${1:-}" in
+    "")
+        ;;
+    --gui-smoke)
+        GUI_SMOKE=true
+        ;;
+    --help|-h)
+        printf 'Usage: %s [--gui-smoke]\\n' "$0"
+        printf 'Set FUTON_BIN to the installed Futon launcher when it is not on PATH.\\n'
+        exit 0
+        ;;
+    *)
+        printf 'Unknown option: %s\\nUse --help for usage.\\n' "$1" >&2
+        exit 2
+        ;;
+esac
+
 APP="${FUTON_BIN:-futon}"
 EXPECTED_VERSION="${FUTON_EXPECTED_VERSION:-10.0.0}"
 FAILURES=0
@@ -72,6 +90,88 @@ else
     fi
 fi
 
+printf '\\nPhysical environment:\\n'
+if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    printf '  Distribution: %s %s (%s)\\n' "${PRETTY_NAME:-unknown}" "${VERSION_ID:-}" "${ID:-unknown}"
+else
+    printf '  Distribution: unknown (/etc/os-release unavailable)\\n'
+fi
+printf '  Desktop: %s\\n' "${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-unknown}}"
+printf '  Session type: %s\\n' "${XDG_SESSION_TYPE:-unknown}"
+printf '  Display: %s\\n' "${WAYLAND_DISPLAY:-${DISPLAY:-not set}}"
+printf '  Runtime directory: %s\\n' "${XDG_RUNTIME_DIR:-not set}"
+
+if [[ -n "${WAYLAND_DISPLAY:-}" || -n "${DISPLAY:-}" ]]; then
+    pass "A graphical display endpoint is present."
+else
+    warn "No graphical endpoint is present; run with --gui-smoke from a logged-in desktop session to test the real window."
+fi
+
+if command -v glxinfo >/dev/null 2>&1; then
+    GLX_INFO="$(glxinfo -B 2>&1 | head -n 24 || true)"
+    printf '%s\\n' "$GLX_INFO"
+    if grep -qiE 'OpenGL renderer string:|OpenGL core profile renderer:' <<<"$GLX_INFO"; then
+        pass "OpenGL renderer information is available."
+    else
+        warn "OpenGL renderer information is unavailable; verify graphics drivers and Mesa."
+    fi
+elif command -v vulkaninfo >/dev/null 2>&1; then
+    VULKAN_INFO="$(vulkaninfo --summary 2>&1 | head -n 24 || true)"
+    printf '%s\\n' "$VULKAN_INFO"
+    if grep -qi "deviceName" <<<"$VULKAN_INFO"; then
+        pass "Vulkan device information is available."
+    else
+        warn "Vulkan device information is unavailable."
+    fi
+else
+    warn "Neither glxinfo nor vulkaninfo is installed; GPU-driver details were not inspected."
+fi
+
+if command -v xrandr >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
+    xrandr --current 2>&1 | grep -E ' connected|Screen ' | head -n 12 || true
+elif command -v wlr-randr >/dev/null 2>&1 && [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    wlr-randr 2>&1 | head -n 24 || true
+else
+    warn "Display layout tools are unavailable; connected monitor modes were not inspected."
+fi
+
+if command -v pactl >/dev/null 2>&1; then
+    if pactl info >/dev/null 2>&1; then
+        pass "PulseAudio/PipeWire audio server is reachable through pactl."
+    else
+        warn "pactl is installed but no user audio server is reachable."
+    fi
+elif command -v wpctl >/dev/null 2>&1; then
+    if wpctl status >/dev/null 2>&1; then
+        pass "PipeWire audio control is reachable through wpctl."
+    else
+        warn "wpctl is installed but no PipeWire session is reachable."
+    fi
+else
+    warn "No pactl/wpctl command found; desktop audio integration was not inspected."
+fi
+
+if $GUI_SMOKE; then
+    if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
+        fail "--gui-smoke requires a logged-in graphical session."
+    else
+        GUI_LOG="$(mktemp)"
+        set +e
+        timeout --signal=TERM --kill-after=5s 20s "$APP" >"$GUI_LOG" 2>&1
+        GUI_STATUS=$?
+        set -e
+        sed -n '1,100p' "$GUI_LOG"
+        rm -f "$GUI_LOG"
+        if [[ "$GUI_STATUS" -eq 124 || "$GUI_STATUS" -eq 137 ]]; then
+            pass "Futon remained open for the 20-second interactive GUI smoke test."
+        else
+            fail "Futon exited during the GUI smoke test (exit=$GUI_STATUS)."
+        fi
+    fi
+fi
+
 LAUNCHER_PATH="$(command -v "$APP" 2>/dev/null || printf '%s' "$APP")"
 LAUNCHER_PATH="$(readlink -f "$LAUNCHER_PATH" 2>/dev/null || printf '%s' "$LAUNCHER_PATH")"
 LAUNCHER_DIR="$(dirname "$LAUNCHER_PATH")"
@@ -114,25 +214,24 @@ else
 fi
 
 if command -v desktop-file-validate >/dev/null 2>&1; then
-    DESKTOP_FILE=""
-    for CANDIDATE in \
-        "$HOME/.local/share/applications/futon.desktop" \
-        "/usr/share/applications/futon.desktop" \
-        "/usr/local/share/applications/futon.desktop"
-    do
-        if [[ -f "$CANDIDATE" ]]; then
-            DESKTOP_FILE="$CANDIDATE"
-            break
-        fi
+    SEARCH_DIRS=()
+    for DIRECTORY in "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications; do
+        [[ -d "$DIRECTORY" ]] && SEARCH_DIRS+=("$DIRECTORY")
     done
-    if [[ -n "$DESKTOP_FILE" ]]; then
-        if desktop-file-validate "$DESKTOP_FILE"; then
-            pass "Desktop entry is valid: $DESKTOP_FILE."
-        else
-            fail "Desktop entry validation failed: $DESKTOP_FILE."
-        fi
+    mapfile -t DESKTOP_FILES < <(
+        (("${#SEARCH_DIRS[@]}" == 0)) || find "${SEARCH_DIRS[@]}" -type f \\
+            \\( -iname '*futon*.desktop' \\) -print 2>/dev/null | sort -u
+    )
+    if (("${#DESKTOP_FILES[@]}" > 0)); then
+        for DESKTOP_FILE in "${DESKTOP_FILES[@]}"; do
+            if desktop-file-validate "$DESKTOP_FILE"; then
+                pass "Desktop entry is valid: $DESKTOP_FILE."
+            else
+                fail "Desktop entry validation failed: $DESKTOP_FILE."
+            fi
+        done
     else
-        warn "No installed futon.desktop entry found."
+        warn "No Futon desktop entry found in user or system application directories."
     fi
 else
     warn "desktop-file-validate is unavailable; desktop entry integration was not checked."

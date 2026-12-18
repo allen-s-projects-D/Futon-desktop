@@ -301,6 +301,19 @@ jobs:
               rpm -q futon
             '
 
+      - name: Install and run RPM package on openSUSE Leap
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \\
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \\
+            opensuse/leap:latest bash -lc '
+              zypper --non-interactive refresh
+              zypper --non-interactive install /artifacts/*.rpm
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              rpm -q futon
+            '
+
       - name: Run portable archive on Arch Linux
         shell: bash
         run: |
