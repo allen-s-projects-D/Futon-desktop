@@ -45,9 +45,7 @@ object FirefoxCookieImporter {
         require(Files.isRegularFile(database)) { "Choose a Firefox profile cookies.sqlite database." }
         val host = sourceUrl.host.lowercase(Locale.ROOT)
         val cookies = mutableListOf<Cookie>()
-        val databaseUri = database.toAbsolutePath().normalize().toUri()
-        val jdbcUrl = "jdbc:sqlite:" + databaseUri + "?mode=ro"
-        DriverManager.getConnection(jdbcUrl).use { connection ->
+        DriverManager.getConnection(sqliteReadOnlyJdbcUrl(database)).use { connection ->
             connection.createStatement().use { statement ->
                 statement.execute("PRAGMA busy_timeout = 5000")
                 statement.execute("PRAGMA query_only = ON")

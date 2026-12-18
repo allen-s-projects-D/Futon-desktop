@@ -6,7 +6,6 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.TimeUnit
@@ -27,8 +26,8 @@ data class ChromiumCookieProfile(
 data class ChromiumCookieImportResult(val cookies: List<Cookie>, val sourceHost: String)
 
 object ChromiumCookieImporter {
-    private const val WINDOWS_EPOCH_OFFSET_MICROS = 11_644_473_600_000_000L
     private const val MAX_KEYRING_SECRET_CHARS = 4_096
+
     private data class Root(val label: String, val path: Path, val application: String)
 
     fun discoverProfiles(home: Path = Path.of(System.getProperty("user.home"))): List<ChromiumCookieProfile> {
@@ -58,16 +57,16 @@ object ChromiumCookieImporter {
         require(Files.isRegularFile(profile.cookiesDatabase)) { "The selected Chromium Cookies database no longer exists." }
         val secret = readKeyringSecret(profile.keyringApplication)
         val cookies = mutableListOf<Cookie>()
-        val uri = profile.cookiesDatabase.toAbsolutePath().normalize().toUri()
-        DriverManager.getConnection("jdbc:sqlite:$uri?mode=ro").use { db ->
+        DriverManager.getConnection(sqliteReadOnlyJdbcUrl(profile.cookiesDatabase)).use { db ->
             db.createStatement().use {
                 it.execute("PRAGMA busy_timeout = 5000")
                 it.execute("PRAGMA query_only = ON")
             }
-            readRows(db, sourceUrl, databaseVersion(db), secret, cookies)
+            readRows(db, sourceUrl, secret, cookies)
         }
         require(cookies.isNotEmpty()) {
-            "No decryptable, unexpired Chromium cookies matched \${sourceUrl.host}. Close the browser, unlock its Linux keyring, and retry."
+            "No decryptable, unexpired Chromium cookies matched \${sourceUrl.host}. " +
+                "Close the browser, unlock its Linux keyring, and retry."
         }
         return ChromiumCookieImportResult(
             cookies.distinctBy { it.name + "\u0000" + it.domain + "\u0000" + it.path },
@@ -75,22 +74,13 @@ object ChromiumCookieImporter {
         )
     }
 
-    private fun databaseVersion(db: Connection): Int = runCatching {
-        db.createStatement().use { statement ->
-            statement.executeQuery("SELECT value FROM meta WHERE key = 'version'").use { rows ->
-                if (rows.next()) rows.getInt(1) else 0
-            }
-        }
-    }.getOrDefault(0)
-
     private fun readRows(
         db: Connection,
         url: HttpUrl,
-        version: Int,
         secret: String?,
         output: MutableList<Cookie>,
     ) {
-        val now = System.currentTimeMillis() * 1_000L + WINDOWS_EPOCH_OFFSET_MICROS
+        val now = System.currentTimeMillis() * 1_000L + 11_644_473_600_000_000L
         val query = """
             SELECT host_key, name, value, path, expires_utc, is_secure, is_httponly, encrypted_value
             FROM cookies WHERE expires_utc = 0 OR expires_utc > ?
@@ -109,7 +99,7 @@ object ChromiumCookieImporter {
                     if (!hostMatch) continue
                     val encrypted = rows.getBytes("encrypted_value")
                     val value = if (encrypted != null && encrypted.isNotEmpty()) {
-                        decryptValue(encrypted, secret, host, version)
+                        decryptValue(encrypted, secret)
                     } else {
                         rows.getString("value")
                     } ?: continue
@@ -121,7 +111,7 @@ object ChromiumCookieImporter {
                             value(value)
                             if (domainCookie) domain(domain) else hostOnlyDomain(domain)
                             path(path)
-                            if (expiry > 0L) expiresAt(expiry / 1_000L - WINDOWS_EPOCH_OFFSET_MICROS / 1_000L)
+                            if (expiry > 0L) expiresAt(expiry / 1_000L - 11_644_473_600L)
                             if (rows.getInt("is_secure") != 0) secure()
                             if (rows.getInt("is_httponly") != 0) httpOnly()
                         }.build()
@@ -132,7 +122,7 @@ object ChromiumCookieImporter {
         }
     }
 
-    internal fun decryptValue(encrypted: ByteArray, keyringSecret: String?, hostKey: String, version: Int): String? {
+    internal fun decryptValue(encrypted: ByteArray, keyringSecret: String?): String? {
         if (encrypted.size < 3) return null
         val prefix = String(encrypted, 0, 3, StandardCharsets.US_ASCII)
         val password = when (prefix) {
@@ -148,26 +138,31 @@ object ChromiumCookieImporter {
                 init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ByteArray(16) { 0x20 }))
             }.doFinal(encrypted.copyOfRange(3, encrypted.size))
         }.getOrNull() ?: return null
-        val contents = if (version >= 24) {
-            if (plain.size < 32) return null
-            val expected = MessageDigest.getInstance("SHA-256").digest(hostKey.toByteArray(StandardCharsets.UTF_8))
-            if (!MessageDigest.isEqual(expected, plain.copyOfRange(0, 32))) return null
-            plain.copyOfRange(32, plain.size)
-        } else plain
-        return String(contents, StandardCharsets.UTF_8)
+        return String(plain, StandardCharsets.UTF_8)
     }
 
     private fun readKeyringSecret(application: String): String? {
-        val process = try {
-            ProcessBuilder("secret-tool", "lookup", "application", application).redirectErrorStream(true).start()
-        } catch (_: IOException) { return null }
-        if (!process.waitFor(3, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            return null
+        val lookups = listOf(
+            listOf("xdg:schema", "chrome_libsecret_os_crypt_password_v2", "application", application),
+            listOf("application", application),
+        )
+        for (attributes in lookups) {
+            val process = try {
+                ProcessBuilder(listOf("secret-tool", "lookup") + attributes)
+                    .redirectErrorStream(true)
+                    .start()
+            } catch (_: IOException) {
+                return null
+            }
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                continue
+            }
+            if (process.exitValue() != 0) continue
+            val secret = process.inputStream.bufferedReader().use { it.readText() }
+                .trimEnd('\r', '\n')
+            if (secret.isNotBlank() && secret.length <= MAX_KEYRING_SECRET_CHARS) return secret
         }
-        if (process.exitValue() != 0) return null
-        return process.inputStream.bufferedReader().use { it.readText() }
-            .trimEnd('\r', '\n')
-            .takeIf { it.isNotBlank() && it.length <= MAX_KEYRING_SECRET_CHARS }
+        return null
     }
 }
