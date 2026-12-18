@@ -2809,8 +2809,14 @@ private fun NovelWorkspace(
                 }
             },
             onDownloadAll = {
-                details.chapters.forEach { chapter -> downloadManager.enqueue(details.novel, chapter) }
-                errorMessage = null
+                details.chapters.filterNot { it.isLocked }.forEach { chapter ->
+                    downloadManager.enqueue(details.novel, chapter)
+                }
+                errorMessage = if (details.chapters.all { it.isLocked }) {
+                    "All listed chapters are marked as locked by the source."
+                } else {
+                    null
+                }
             },
         )
         else -> NovelBrowseScreen(
@@ -3034,11 +3040,21 @@ private fun NovelDetailsScreen(
                 Text(details.novel.author ?: details.novel.sourceName, color = Muted, fontSize = 12.sp)
             }
             OutlinedButton(onClick = onBack) { Text("Back") }
-            Button(onClick = onDownloadAll, enabled = !loading && details.chapters.isNotEmpty()) { Text("Download all") }
+            Button(
+                onClick = onDownloadAll,
+                enabled = !loading && details.chapters.any { !it.isLocked },
+            ) { Text("Download available") }
         }
         details.novel.description?.let { Text(it, color = Muted, maxLines = 5, overflow = TextOverflow.Ellipsis) }
         if (error != null) Text(error, color = Color(0xFFFFB4A9))
-        Text("${details.chapters.size} chapters", color = Muted, fontSize = 12.sp)
+        val availableChapters = details.chapters.count { !it.isLocked }
+        val lockedChapters = details.chapters.count { it.isLocked }
+        Text(
+            "${details.chapters.size} chapters • $availableChapters available" +
+                if (lockedChapters > 0) " • $lockedChapters locked" else "",
+            color = Muted,
+            fontSize = 12.sp,
+        )
         if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items(details.chapters, key = { it.id }) { chapter ->
@@ -3046,8 +3062,16 @@ private fun NovelDetailsScreen(
                     Modifier.fillMaxWidth().clickable { onRead(chapter.index) }.background(Panel, RoundedCornerShape(8.dp)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(chapter.title, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { onDownload(chapter.index) }, enabled = !loading) { Text("Download") }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(chapter.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (chapter.isLocked) {
+                            Text("Locked by source • unlock required", color = Muted, fontSize = 10.sp)
+                        }
+                    }
+                    TextButton(
+                        onClick = { onDownload(chapter.index) },
+                        enabled = !loading && !chapter.isLocked,
+                    ) { Text(if (chapter.isLocked) "Locked" else "Download") }
                     TextButton(onClick = { onRead(chapter.index) }, enabled = !loading) { Text("Read") }
                 }
             }
