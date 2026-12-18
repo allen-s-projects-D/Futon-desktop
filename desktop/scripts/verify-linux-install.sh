@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APP="\${FUTON_BIN:-futon}"
-EXPECTED_VERSION="\${FUTON_EXPECTED_VERSION:-10.0.0}"
+APP="${FUTON_BIN:-futon}"
+EXPECTED_VERSION="${FUTON_EXPECTED_VERSION:-10.0.0}"
 FAILURES=0
 WARNINGS=0
 
@@ -84,11 +84,11 @@ if command -v ldd >/dev/null 2>&1; then
             -name 'libglassgtk3.so' \
         \) -print 2>/dev/null | head -n 20
     )
-    if (("\${#NATIVE_LIBS[@]}" == 0)); then
+    if ((${#NATIVE_LIBS[@]} == 0)); then
         warn "Could not locate bundled Java GUI libraries for ldd inspection."
     else
         NATIVE_MISSING=0
-        for LIB in "\${NATIVE_LIBS[@]}"; do
+        for LIB in "${NATIVE_LIBS[@]}"; do
             if ldd "$LIB" 2>&1 | grep -Fq 'not found'; then
                 printf '%s\n' "Missing native dependency referenced by $LIB:"
                 ldd "$LIB" 2>&1 | grep -F 'not found' || true
