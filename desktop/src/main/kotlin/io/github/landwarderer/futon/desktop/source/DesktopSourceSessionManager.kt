@@ -29,13 +29,14 @@ data class DesktopStoredCookie(
     val secure: Boolean,
     val httpOnly: Boolean,
     val hostOnly: Boolean,
+    val sessionOnly: Boolean = false,
 ) {
     fun toCookie(): Cookie = Cookie.Builder().apply {
         name(name)
         value(value)
         if (hostOnly) hostOnlyDomain(domain) else domain(domain)
         path(path)
-        expiresAt(expiresAt)
+        if (!sessionOnly) expiresAt(expiresAt)
         if (secure) secure()
         if (httpOnly) httpOnly()
     }.build()
@@ -50,6 +51,7 @@ data class DesktopStoredCookie(
             secure = cookie.secure,
             httpOnly = cookie.httpOnly,
             hostOnly = cookie.hostOnly,
+            sessionOnly = !cookie.persistent,
         )
     }
 }
@@ -92,8 +94,7 @@ class DesktopSourceSessionManager(
             updatedAt = System.currentTimeMillis(),
         )
         sessions[sourceName] = session
-        val persisted = secretStore.isAvailable() &&
-            secretStore.put(secretKey(sourceName), json.encodeToString(session))
+        val persisted = persistSession(sourceName, session)
         val message = if (persisted) {
             "Source credentials saved to the Linux Secret Service."
         } else {
@@ -113,7 +114,7 @@ class DesktopSourceSessionManager(
 
     fun importBrowserCookies(sourceName: String, cookies: List<Cookie>): DesktopSourceSessionSaveResult {
         require(sourceName.isNotBlank()) { "Choose a source before importing browser cookies." }
-        require(cookies.size in 1..500) { "Firefox returned no cookies or too many cookies for this source." }
+        require(cookies.size in 1..500) { "The browser returned no cookies or too many cookies for this source." }
         val previous = load(sourceName)
         val imported = cookies.map(DesktopStoredCookie::fromCookie)
         val merged = (previous.browserCookies.filterNot { old ->
@@ -124,9 +125,9 @@ class DesktopSourceSessionManager(
         val persisted = secretStore.isAvailable() &&
             secretStore.put(secretKey(sourceName), json.encodeToString(session))
         val message = if (persisted) {
-            "Imported " + cookies.size + " Firefox cookies and saved them in Linux Secret Service."
+            "Imported " + cookies.size + " browser cookies and saved persistent cookies in Linux Secret Service."
         } else {
-            "Imported " + cookies.size + " Firefox cookies for this run. Unlock Linux Secret Service to persist them."
+            "Imported " + cookies.size + " browser cookies for this run. Unlock Linux Secret Service to persist them."
         }
         return DesktopSourceSessionSaveResult(true, persisted, message)
     }
@@ -139,6 +140,14 @@ class DesktopSourceSessionManager(
     fun clear(sourceName: String): Boolean {
         sessions.remove(sourceName)
         return secretStore.delete(secretKey(sourceName))
+    }
+
+    private fun persistSession(sourceName: String, session: DesktopSourceSession): Boolean {
+        val persistentSession = session.copy(
+            browserCookies = session.browserCookies.filterNot { it.sessionOnly },
+        )
+        return secretStore.isAvailable() &&
+            secretStore.put(secretKey(sourceName), json.encodeToString(persistentSession))
     }
 
     private fun parseHeaders(value: String): Map<String, String> {

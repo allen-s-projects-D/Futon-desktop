@@ -1,8 +1,9 @@
 package io.github.landwarderer.futon.desktop.source
 
 import okhttp3.HttpUrl
-import org.sqlite.SQLiteConfig
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.nio.file.Files
+import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -11,7 +12,7 @@ class FirefoxCookieImporterTest {
     @Test
     fun importsOnlyUnexpiredCookiesMatchingTheRequestedSourceHost() {
         val database = Files.createTempFile("futon-firefox-cookies", ".sqlite")
-        val connection = SQLiteConfig().createConnection("jdbc:sqlite:" + database)
+        val connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath().toUri() + "?mode=rw")
         connection.use { db ->
             db.createStatement().use { statement ->
                 statement.execute(
@@ -44,7 +45,7 @@ class FirefoxCookieImporterTest {
         }
         val imported = FirefoxCookieImporter.readCookies(
             database,
-            HttpUrl.get("https://reader.example.org/chapter/1"),
+            "https://reader.example.org/chapter/1".toHttpUrl(),
         )
         assertEquals(setOf("domain", "host", "session"), imported.cookies.map { it.name }.toSet())
         assertTrue(imported.cookies.all { it.secure && it.httpOnly })

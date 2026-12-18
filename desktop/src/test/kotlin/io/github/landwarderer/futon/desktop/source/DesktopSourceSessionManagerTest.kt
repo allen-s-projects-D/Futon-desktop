@@ -46,6 +46,23 @@ class DesktopSourceSessionManagerTest {
     }
 
     @Test
+    fun browserSessionCookiesRemainInMemoryAndAreNotPersistedAsLongLivedCredentials() {
+        val secrets = InMemoryDesktopSecretStore()
+        val manager = DesktopSourceSessionManager(secrets)
+        val cookie = okhttp3.Cookie.Builder()
+            .name("session").value("temporary").hostOnlyDomain("example.org").path("/")
+            .secure().build()
+
+        val imported = manager.importBrowserCookies("Reader", listOf(cookie))
+        assertTrue(imported.persistedToKeyring)
+        assertEquals(
+            setOf("session"),
+            manager.browserCookiesFor("Reader", okhttp3.HttpUrl.get("https://example.org/")).map { it.name }.toSet(),
+        )
+        assertTrue(DesktopSourceSessionManager(secrets).load("Reader").browserCookies.isEmpty())
+    }
+
+    @Test
     fun clearingAHostRemovesInMemoryAndKeyringSession() {
         val secrets = InMemoryDesktopSecretStore()
         val manager = DesktopSourceSessionManager(secrets)
