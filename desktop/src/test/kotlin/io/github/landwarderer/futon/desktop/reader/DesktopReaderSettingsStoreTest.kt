@@ -17,6 +17,16 @@ class DesktopReaderSettingsStoreTest {
                 displayMode = "DOUBLE_PAGE",
                 rightToLeft = true,
                 palette = "SEPIA",
+                fitMode = "COVER",
+                orientationMode = "LANDSCAPE_SPREAD",
+                einkMode = true,
+                einkFlashEnabled = true,
+                einkFlashColor = "BLACK",
+                cropPercent = 12,
+                tapLeftAction = "NEXT",
+                tapCenterAction = "TOGGLE_CONTROLS",
+                tapRightAction = "PREVIOUS",
+                doubleTapZoom = 2.5f,
             ),
         )
 
@@ -24,6 +34,16 @@ class DesktopReaderSettingsStoreTest {
         assertEquals("DOUBLE_PAGE", restored.displayMode)
         assertTrue(restored.rightToLeft)
         assertEquals("SEPIA", restored.palette)
+        assertEquals("COVER", restored.fitMode)
+        assertEquals("LANDSCAPE_SPREAD", restored.orientationMode)
+        assertTrue(restored.einkMode)
+        assertTrue(restored.einkFlashEnabled)
+        assertEquals("BLACK", restored.einkFlashColor)
+        assertEquals(12, restored.cropPercent)
+        assertEquals("NEXT", restored.tapLeftAction)
+        assertEquals("TOGGLE_CONTROLS", restored.tapCenterAction)
+        assertEquals("PREVIOUS", restored.tapRightAction)
+        assertEquals(2.5f, restored.doubleTapZoom)
     }
 
     @Test
@@ -33,6 +53,12 @@ class DesktopReaderSettingsStoreTest {
         store.save(DesktopReaderSettings())
         assertFailsWith<IllegalArgumentException> {
             store.save(DesktopReaderSettings(displayMode = "UNKNOWN"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            store.save(DesktopReaderSettings(cropPercent = 90))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            store.save(DesktopReaderSettings(tapLeftAction = "EXECUTE_COMMAND"))
         }
         assertEquals(DesktopReaderSettings(), store.load())
     }
