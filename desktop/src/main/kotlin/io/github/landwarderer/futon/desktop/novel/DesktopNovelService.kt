@@ -92,6 +92,8 @@ data class DesktopNovel(
     val coverUrl: String? = null,
     val description: String? = null,
     val author: String? = null,
+    val apiSourceSlug: String? = null,
+    val apiSourceName: String? = null,
 )
 
 data class DesktopNovelChapter(
@@ -126,6 +128,7 @@ class DesktopNovelService(
 
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
         val source = source(sourceId)
+        if (source.id == "lncrawler") return searchLncrawler(source, query, page)
         val url = if (query.isBlank()) source.catalogUrl(page) else source.searchUrl(query, page)
         val body = fetchText(url, source)
         if (source.id == "scrollerspub" && body.trimStart().startsWith("{")) {
@@ -171,6 +174,7 @@ class DesktopNovelService(
     suspend fun details(novel: DesktopNovel): DesktopNovelDetails {
         val source = source(novel.sourceId)
         val url = source.resolve(novel.url)
+        if (source.id == "lncrawler") return detailsLncrawler(source, novel)
         if (source.id == "scrollerspub") {
             val slugOrId = url.trimEnd('/').substringAfterLast('/')
             val response = Json.parseToJsonElement(
@@ -228,6 +232,17 @@ class DesktopNovelService(
     suspend fun read(chapter: DesktopNovelChapter, sourceId: String): DesktopNovelContent {
         val source = source(sourceId)
         val url = source.resolve(chapter.url)
+        if (source.id == "lncrawler") {
+            val response = Json.parseToJsonElement(fetchText(url, source, referer = source.baseUrl)).jsonObject
+            val rawHtml = jsonValue(response, "body")
+            require(rawHtml.isNotBlank()) { "LNCrawler returned empty chapter content." }
+            val content = Jsoup.parseBodyFragment(rawHtml, source.baseUrl)
+            content.select("script, style, iframe").remove()
+            val html = content.body().html().take(MAX_CHAPTER_HTML_CHARS)
+            val text = content.body().text().take(MAX_CHAPTER_TEXT_CHARS)
+            require(text.isNotBlank()) { "LNCrawler did not return readable chapter text." }
+            return DesktopNovelContent(html, text)
+        }
         if (source.id == "scrollerspub") {
             val chapterId = url.trimEnd('/').substringAfterLast('/')
             val response = Json.parseToJsonElement(
@@ -305,6 +320,139 @@ class DesktopNovelService(
             }
         }
 
+    private suspend fun searchLncrawler(
+        source: DesktopNovelSource,
+        query: String,
+        page: Int,
+    ): List<DesktopNovel> {
+        val encodedQuery = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8)
+        val url = buildString {
+            append("https://api.lncrawler.monster/novels/search/?")
+            if (query.isNotBlank()) append("query=").append(encodedQuery).append("&")
+            append("sort_by=views&sort_order=desc&page=").append(page.coerceAtLeast(1))
+            append("&page_size=20")
+        }
+        val root = Json.parseToJsonElement(fetchText(url, source)).jsonObject
+        val results = root["results"]?.jsonArray ?: return emptyList()
+        return results.mapNotNull { item ->
+            val value = item.jsonObject
+            val preferred = value["suggested_source"]?.jsonObject
+                ?: value["prefered_source"]?.jsonObject
+            val slug = jsonValue(value, "slug").trim()
+            if (slug.isBlank()) return@mapNotNull null
+            val title = jsonValue(preferred ?: value, "title").ifBlank { slug.toDisplayTitle() }
+            val cover = jsonValue(preferred ?: value, "cover_min_url")
+                .ifBlank { jsonValue(preferred ?: value, "cover_url") }
+                .ifBlank { jsonValue(value, "cover_url") }
+            val apiSource = jsonValue(preferred ?: JsonObject(emptyMap()), "source_slug")
+                .ifBlank { jsonValue(preferred ?: JsonObject(emptyMap()), "slug") }
+            val apiSourceName = jsonValue(preferred ?: JsonObject(emptyMap()), "source_name")
+            DesktopNovel(
+                id = slug,
+                sourceId = source.id,
+                sourceName = source.name,
+                title = title,
+                url = source.resolve("${source.baseUrl}/novels/$slug/"),
+                coverUrl = cover.takeIf { it.isNotBlank() }?.let {
+                    runCatching { source.resolve(it) }.getOrNull()
+                },
+                author = (preferred ?: value)["authors"]?.jsonArray?.firstOrNull()
+                    ?.jsonPrimitive?.contentOrNull,
+                apiSourceSlug = apiSource.takeIf { it.isNotBlank() },
+                apiSourceName = apiSourceName.takeIf { it.isNotBlank() },
+            )
+        }.take(100)
+    }
+
+    private suspend fun detailsLncrawler(source: DesktopNovelSource, novel: DesktopNovel): DesktopNovelDetails {
+        val slug = novel.id.ifBlank { novel.url.trimEnd('/').substringAfterLast('/') }
+        val baseResponse = Json.parseToJsonElement(
+            fetchText("https://api.lncrawler.monster/novels/$slug/", source),
+        ).jsonObject
+        val preferred = baseResponse["suggested_source"]?.jsonObject
+            ?: baseResponse["prefered_source"]?.jsonObject
+        val availableSources = baseResponse["sources"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject }
+        val englishSource = availableSources.firstOrNull {
+            jsonValue(it, "language").equals("en", ignoreCase = true)
+        }
+        val sourceSlug = novel.apiSourceSlug?.takeIf { it.isNotBlank() }
+            ?: jsonValue(preferred ?: JsonObject(emptyMap()), "source_slug").takeIf { it.isNotBlank() }
+            ?: jsonValue(englishSource ?: JsonObject(emptyMap()), "source_slug").takeIf { it.isNotBlank() }
+            ?: availableSources.firstOrNull()?.let { jsonValue(it, "source_slug") }?.takeIf { it.isNotBlank() }
+            ?: throw IOException("LNCrawler has no usable source for this novel.")
+        val sourceResponse = Json.parseToJsonElement(
+            fetchText("https://api.lncrawler.monster/novels/$slug/$sourceSlug/", source),
+        ).jsonObject
+        val synopsis = jsonValue(sourceResponse, "synopsis").takeIf { it.isNotBlank() }
+        val cover = jsonValue(sourceResponse, "cover_url").ifBlank {
+            jsonValue(sourceResponse, "cover_min_url")
+        }.ifBlank {
+            jsonValue(preferred ?: JsonObject(emptyMap()), "cover_url")
+        }.ifBlank {
+            jsonValue(preferred ?: JsonObject(emptyMap()), "cover_min_url")
+        }
+        val authors = sourceResponse["authors"]?.jsonArray?.mapNotNull {
+            it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+        }.orEmpty()
+        val selectedSourceName = jsonValue(sourceResponse, "source_name")
+            .ifBlank { novel.apiSourceName.orEmpty() }
+            .ifBlank { jsonValue(preferred ?: JsonObject(emptyMap()), "source_name") }
+            .ifBlank { sourceSlug }
+        val updatedNovel = novel.copy(
+            title = jsonValue(baseResponse, "title").ifBlank { jsonValue(sourceResponse, "title") }.ifBlank { novel.title },
+            coverUrl = cover.takeIf { it.isNotBlank() }?.let { runCatching { source.resolve(it) }.getOrNull() }
+                ?: novel.coverUrl,
+            description = synopsis,
+            author = authors.firstOrNull() ?: novel.author,
+            apiSourceSlug = sourceSlug,
+            apiSourceName = selectedSourceName,
+        )
+        val chapters = loadLncrawlerChapters(source, slug, sourceSlug, selectedSourceName)
+        return DesktopNovelDetails(updatedNovel, chapters)
+    }
+
+    private suspend fun loadLncrawlerChapters(
+        source: DesktopNovelSource,
+        novelSlug: String,
+        sourceSlug: String,
+        sourceName: String,
+    ): List<DesktopNovelChapter> {
+        val api = "https://api.lncrawler.monster/novels/$novelSlug/$sourceSlug/chapters/"
+        val result = LinkedHashMap<String, DesktopNovelChapter>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages && page <= 100) {
+            val response = Json.parseToJsonElement(
+                fetchText("$api?page=$page&page_size=500", source),
+            ).jsonObject
+            totalPages = jsonValue(response, "total_pages").toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val items = response["chapters"]?.jsonArray ?: break
+            if (items.isEmpty()) break
+            items.forEach { item ->
+                val value = item.jsonObject
+                val id = jsonValue(value, "chapter_id").ifBlank {
+                    jsonValue(value, "id")
+                }
+                if (id.isBlank()) return@forEach
+                val title = jsonValue(value, "title").ifBlank {
+                    jsonValue(value, "display_title")
+                }.ifBlank { "Chapter $id" }
+                val url = source.resolve("$api".removeSuffix("/") + "/chapter/$id/")
+                result.putIfAbsent(id, DesktopNovelChapter(id, title, url, result.size))
+            }
+            if (items.size < 500) break
+            page++
+        }
+        if (result.isEmpty() && sourceName.isNotBlank()) {
+            throw IOException("LNCrawler returned no chapters for the selected translation: $sourceName.")
+        }
+        return result.values.toList()
+    }
+
+    private fun String.toDisplayTitle(): String = split('-').filter(String::isNotBlank).joinToString(" ") {
+        it.replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() }
+    }
+
     private fun parseScrollerSearch(source: DesktopNovelSource, body: String): List<DesktopNovel> {
         val root = Json.parseToJsonElement(body).jsonObject
         val items = root["items"]?.jsonArray ?: return emptyList()
@@ -369,6 +517,9 @@ class DesktopNovelService(
 
     private fun jsonValue(value: JsonObject, key: String): String =
         value[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+    
+    private fun jsonValue(value: JsonObject?, key: String): String =
+        value?.get(key)?.jsonPrimitive?.contentOrNull.orEmpty()
 
     private fun source(id: String): DesktopNovelSource =
         sources.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown light novel source: $id")
