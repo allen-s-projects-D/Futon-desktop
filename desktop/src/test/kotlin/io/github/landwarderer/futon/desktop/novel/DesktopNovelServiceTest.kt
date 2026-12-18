@@ -896,6 +896,41 @@ class DesktopNovelServiceTest {
     }
 
     @Test
+    fun returnsNovelNukuChaptersInAscendingReadingOrder() = kotlinx.coroutines.runBlocking {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val html = """
+                    <h1>The Glass Archive</h1>
+                    <div class="eplister"><ul>
+                      <li><a href="/chapter/chapter-two">Chapter Two</a></li>
+                      <li><a href="/chapter/chapter-one">Chapter One</a></li>
+                    </ul></div>
+                """.trimIndent()
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(html.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val novel = DesktopNovel(
+            id = "glass-archive",
+            sourceId = "novelnuku",
+            sourceName = "NovelNuku",
+            title = "The Glass Archive",
+            url = "https://novelnuku.com/novel/glass-archive",
+        )
+
+        val details = DesktopNovelService(client).details(novel)
+
+        assertEquals(listOf("Chapter One", "Chapter Two"), details.chapters.map { it.title })
+        assertEquals(listOf(0, 1), details.chapters.map { it.index })
+    }
+
+    @Test
     fun stripsScribbleHubReaderDecorations() = kotlinx.coroutines.runBlocking {
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
