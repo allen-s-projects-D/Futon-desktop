@@ -280,18 +280,18 @@ private fun printDesktopDiagnostics() {
     println("Operating system: $osName")
     println("Architecture: $architecture")
     println("Java runtime: $javaVersion")
-    println("Application data: $dataDirectory (\${if (writable) "writable" else "NOT WRITABLE"})")
-    println("Graphics session: \${if (graphicsAvailable) "available" else "headless or unavailable"}")
-    println("ImageIO reader suffixes: \${formats.joinToString(", ").ifBlank { "none discovered" }}")
-    println("AVIF reader: \${if ("avif" in formats) "available" else "unavailable"}")
-    println("WebP reader: \${if ("webp" in formats) "available" else "unavailable"}")
-    println("FFmpeg fallback: \${ffmpeg ?: "not installed"}")
-    println("Secret Service CLI: \${secretTool ?: "not installed"}")
-    println("systemd user manager: \${if (systemdUserManager) "available" else "unavailable"}")
-    println("systemd lingering: \${if (lingering) "enabled" else "not enabled or unavailable"}")
+    println("Application data: $dataDirectory (${if (writable) "writable" else "NOT WRITABLE"})")
+    println("Graphics session: ${if (graphicsAvailable) "available" else "headless or unavailable"}")
+    println("ImageIO reader suffixes: ${formats.joinToString(", ").ifBlank { "none discovered" }}")
+    println("AVIF reader: ${if ("avif" in formats) "available" else "unavailable"}")
+    println("WebP reader: ${if ("webp" in formats) "available" else "unavailable"}")
+    println("FFmpeg fallback: ${ffmpeg ?: "not installed"}")
+    println("Secret Service CLI: ${secretTool ?: "not installed"}")
+    println("systemd user manager: ${if (systemdUserManager) "available" else "unavailable"}")
+    println("systemd lingering: ${if (lingering) "enabled" else "not enabled or unavailable"}")
     println(
-        "Display variables: DISPLAY=\${System.getenv("DISPLAY").orEmpty().ifBlank { "(unset)" }}; " +
-            "WAYLAND_DISPLAY=\${System.getenv("WAYLAND_DISPLAY").orEmpty().ifBlank { "(unset)" }}",
+        "Display variables: DISPLAY=${System.getenv("DISPLAY").orEmpty().ifBlank { "(unset)" }}; " +
+            "WAYLAND_DISPLAY=${System.getenv("WAYLAND_DISPLAY").orEmpty().ifBlank { "(unset)" }}",
     )
 }
 
@@ -3920,7 +3920,7 @@ private fun SourceAuthenticationScreen(
                                         enabled = chromiumProfiles.isNotEmpty(),
                                     ) {
                                         Text(
-                                            selectedChromiumProfile?.let { "\${it.browser} — \${it.name}" }
+                                            selectedChromiumProfile?.let { "${it.browser} — ${it.name}" }
                                                 ?: "No Chrome or Chromium profile found",
                                         )
                                     }
@@ -3930,7 +3930,7 @@ private fun SourceAuthenticationScreen(
                                     ) {
                                         chromiumProfiles.forEach { profile ->
                                             DropdownMenuItem(
-                                                text = { Text("\${profile.browser} — \${profile.name}") },
+                                                text = { Text("${profile.browser} — ${profile.name}") },
                                                 onClick = {
                                                     selectedChromiumProfile = profile
                                                     chromiumProfileMenuExpanded = false
