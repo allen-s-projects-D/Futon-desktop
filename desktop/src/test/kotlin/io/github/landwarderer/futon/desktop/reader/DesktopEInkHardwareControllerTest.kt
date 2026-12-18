@@ -40,7 +40,7 @@ class DesktopEInkHardwareControllerTest {
             """
             #!/bin/sh
             if [ "${dollar}1" = "--help" ]; then
-              printf '%s\n' 'Usage: fbink --image --waveform'
+              printf '%s\n' 'Usage: fbink --image -W, --waveform MODE'
               exit 0
             fi
             printf '%s\n' "${dollar}@" > "$argumentsFile"
