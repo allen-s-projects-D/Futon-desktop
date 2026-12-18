@@ -115,6 +115,12 @@ data class DesktopNovelChapter(
     val isLocked: Boolean = false,
 )
 
+internal fun requireNovelChapterDownloadable(chapter: DesktopNovelChapter) {
+    require(!chapter.isLocked) {
+        "This chapter is marked as locked by the source. Unlock it on the source website before downloading."
+    }
+}
+
 data class DesktopNovelDetails(
     val novel: DesktopNovel,
     val chapters: List<DesktopNovelChapter>,
