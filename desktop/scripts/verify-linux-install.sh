@@ -84,7 +84,7 @@ if command -v ldd >/dev/null 2>&1; then
             -name 'libglassgtk3.so' \
         \) -print 2>/dev/null | head -n 20
     )
-    if (("${#NATIVE_LIBS[@]}" == 0)); then
+    if ((${#NATIVE_LIBS[@]} == 0)); then
         warn "Could not locate bundled Java GUI libraries for ldd inspection."
     else
         # jpackage's bundled JRE keeps libjvm.so and AWT libraries outside the
@@ -108,7 +108,7 @@ if command -v ldd >/dev/null 2>&1; then
         else
             fail "One or more bundled Java GUI libraries have unresolved native dependencies."
         fi
-    fii
+    fi
 else
     warn "ldd is unavailable; native shared-library dependencies were not inspected."
 fi
