@@ -4608,6 +4608,13 @@ private fun ExtensionManagementScreen(
     val selectedSource = sources.firstOrNull { it.id == selectedSourceId }
 
     LaunchedEffect(selectedSource) {
+        results = emptyList()
+        selectedManga = null
+        chapters = emptyList()
+        readingContent = null
+        extensionPageUrls = emptyList()
+        extensionPageImage = null
+        extensionPageHeaders = emptyMap()
         searchFilters = try {
             selectedSource?.searchFilters().orEmpty()
         } catch (failure: CancellationException) {
@@ -4840,6 +4847,13 @@ private fun ExtensionManagementScreen(
                             suwayomiPassword = ""
                             extensionPageUrls = emptyList()
                             extensionPageImage = null
+                            extensionPageHeaders = emptyMap()
+                            extensionPageIndex = 0
+                            readingContent = null
+                            readingTitle = null
+                            selectedManga = null
+                            chapters = emptyList()
+                            results = emptyList()
                             selectedSourceId = nativeSources.firstOrNull()?.id.orEmpty()
                         }) { Text("Disconnect") }
                     } else {
@@ -5020,6 +5034,9 @@ private fun ExtensionManagementScreen(
                                     selectedManga = null
                                     chapters = emptyList()
                                     readingContent = null
+                                    extensionPageUrls = emptyList()
+                                    extensionPageImage = null
+                                    extensionPageHeaders = emptyMap()
                                     catalogPage = 1
                                     catalogMode = "POPULAR"
                                     menuExpanded = false
@@ -5197,8 +5214,10 @@ private fun ExtensionManagementScreen(
                                     error = null
                                     try {
                                         readingTitle = chapter.title
+                                        readingContent = null
                                         extensionPageUrls = emptyList()
                                         extensionPageImage = null
+                                        extensionPageHeaders = emptyMap()
                                         val pages = source.pages(chapter)
                                         val imagePages = pages.mapNotNull { it.imageUrl }
                                         if (imagePages.isNotEmpty()) {
@@ -5240,6 +5259,11 @@ private fun ExtensionManagementScreen(
                                 loading = true
                                 error = null
                                 try {
+                                    readingTitle = null
+                                    readingContent = null
+                                    extensionPageUrls = emptyList()
+                                    extensionPageImage = null
+                                    extensionPageHeaders = emptyMap()
                                     val detailedManga = source.details(manga)
                                     selectedManga = detailedManga
                                     chapters = source.chapters(detailedManga)
