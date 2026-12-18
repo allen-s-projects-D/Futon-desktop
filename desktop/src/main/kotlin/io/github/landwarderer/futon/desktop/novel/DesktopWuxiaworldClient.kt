@@ -261,11 +261,14 @@ internal class DesktopWuxiaworldClient(
             .build()
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@withContext null
-            val bytes = response.body?.bytes() ?: return@withContext null
-            if (bytes.size > MAX_GRPC_RESPONSE_BYTES) {
-                throw IOException("Wuxiaworld gRPC response exceeded the size limit.")
+            val body = response.body ?: return@withContext null
+            body.byteStream().use { input ->
+                val bytes = input.readNBytes(MAX_GRPC_RESPONSE_BYTES + 1)
+                if (bytes.size > MAX_GRPC_RESPONSE_BYTES) {
+                    throw IOException("Wuxiaworld gRPC response exceeded the size limit.")
+                }
+                bytes
             }
-            bytes
         }
     }
 
@@ -523,15 +526,26 @@ internal class DesktopWuxiaworldClient(
             if (!response.isSuccessful) throw IOException("Wuxiaworld request failed: HTTP ${response.code}")
             val body = response.body ?: throw IOException("Wuxiaworld returned an empty response.")
             if (body.contentLength() > MAX_HTML_BYTES) throw IOException("Wuxiaworld HTML exceeded the size limit.")
-            body.string().takeIf { it.toByteArray().size <= MAX_HTML_BYTES }
-                ?: throw IOException("Wuxiaworld HTML exceeded the size limit.")
+            body.byteStream().use { input ->
+                val bytes = input.readNBytes(MAX_HTML_BYTES + 1)
+                if (bytes.size > MAX_HTML_BYTES) throw IOException("Wuxiaworld HTML exceeded the size limit.")
+                String(bytes, Charsets.UTF_8)
+            }
         }
     }
 
-    private fun grpcMessages(bytes: ByteArray): List<ByteArray> {
+    private fun grpcMessages(bytes: ByteArray): List<ByteArray> = decodeGrpcWebFrames(bytes)
+
+    internal fun encodeGrpcWebFrameForTest(payload: ByteArray): ByteArray = buildGrpcFrame(payload)
+
+    internal fun decodeGrpcWebFramesForTest(bytes: ByteArray): List<ByteArray> = grpcMessages(bytes)
+
+    private fun decodeGrpcWebFrames(bytes: ByteArray): List<ByteArray> {
+        if (bytes.size > MAX_GRPC_RESPONSE_BYTES) throw IOException("Wuxiaworld gRPC-Web response is too large.")
         val result = mutableListOf<ByteArray>()
         var offset = 0
-        while (offset + 5 <= bytes.size) {
+        while (offset < bytes.size) {
+            if (offset + 5 > bytes.size) throw IOException("Truncated Wuxiaworld gRPC-Web frame header.")
             val flag = bytes[offset].toInt() and 0xff
             val length = ByteBuffer.wrap(bytes, offset + 1, 4).order(ByteOrder.BIG_ENDIAN).int
             offset += 5
@@ -542,13 +556,14 @@ internal class DesktopWuxiaworldClient(
             else if (flag and 0x80 == 0) throw IOException("Unsupported Wuxiaworld gRPC-Web frame flag.")
             offset += length
         }
-        if (offset != bytes.size) throw IOException("Trailing bytes in Wuxiaworld gRPC-Web response.")
         return result
     }
 
-    private fun buildGrpcFrame(payload: ByteArray): ByteArray =
-        ByteBuffer.allocate(5 + payload.size).order(ByteOrder.BIG_ENDIAN)
+    private fun buildGrpcFrame(payload: ByteArray): ByteArray {
+        require(payload.size <= MAX_GRPC_MESSAGE_BYTES) { "Wuxiaworld request exceeded the gRPC message limit." }
+        return ByteBuffer.allocate(5 + payload.size).order(ByteOrder.BIG_ENDIAN)
             .put(0.toByte()).putInt(payload.size).put(payload).array()
+    }
 
     private fun encodeVarint(input: Long): ByteArray {
         val output = ByteArrayOutputStream()
@@ -677,5 +692,8 @@ internal class DesktopWuxiaworldClient(
         private const val MAX_GRPC_MESSAGE_BYTES = 4 * 1024 * 1024
         private const val MAX_GRPC_RESPONSE_BYTES = 16 * 1024 * 1024
         private const val MAX_HTML_BYTES = 8 * 1024 * 1024
+        private const val PAGE_SIZE = 100
+        private const val MAX_CACHED_NOVELS = 1_000
+        private const val MAX_SEARCH_PAGES = 10
     }
 }
