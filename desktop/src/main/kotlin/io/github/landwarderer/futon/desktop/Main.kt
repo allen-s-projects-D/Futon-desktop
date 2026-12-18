@@ -4634,12 +4634,81 @@ private fun ExtensionManagementScreen(
                 selectedManga = null
                 chapters = emptyList()
                 readingContent = null
+                extensionPageUrls = emptyList()
+                extensionPageImage = null
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Throwable) {
                 error = failure.message ?: "Extension catalogue request failed."
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    fun loadExternalPage(index: Int) {
+        val imageUrl = extensionPageUrls.getOrNull(index) ?: return
+        scope.launch {
+            loading = true
+            error = null
+            extensionPageImage = null
+            try {
+                extensionPageImage = withContext(Dispatchers.IO) {
+                    loadRemoteImage(
+                        context,
+                        null,
+                        imageUrl,
+                        requestHeaders = extensionPageHeaders,
+                    )
+                }
+                extensionPageIndex = index
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Throwable) {
+                error = failure.message ?: "Unable to load the extension page."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun connectSuwayomi(refresh: Boolean = false) {
+        scope.launch {
+            connectingSuwayomi = true
+            error = null
+            try {
+                val client = if (refresh) {
+                    suwayomiClient ?: throw IllegalStateException("Connect a Suwayomi server first.")
+                } else {
+                    io.github.landwarderer.futon.desktop.extensions.SuwayomiServerClient(
+                        suwayomiBaseUrl,
+                        suwayomiUsername,
+                        suwayomiPassword,
+                        context.httpClient,
+                    )
+                }
+                val discovered = client.discoverSources()
+                suwayomiClient = client
+                suwayomiSources = discovered
+                if (discovered.isNotEmpty()) {
+                    selectedSourceId = discovered.first().id
+                    query = ""
+                    results = emptyList()
+                    selectedManga = null
+                    chapters = emptyList()
+                }
+                suwayomiPassword = ""
+                extensionPageUrls = emptyList()
+                extensionPageImage = null
+                if (discovered.isEmpty()) {
+                    error = "Connected to Suwayomi, but no compatible sources are installed. Install Mihon/Tachiyomi APK extensions in Suwayomi first."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Throwable) {
+                error = failure.message ?: "Unable to connect to Suwayomi."
+            } finally {
+                connectingSuwayomi = false
             }
         }
     }
@@ -4659,9 +4728,8 @@ private fun ExtensionManagementScreen(
     Column(Modifier.fillMaxSize().widthIn(max = 1000.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Desktop extensions", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "Install publisher-signed JVM .jar extensions built for Futon Desktop API " +
-                io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager.SUPPORTED_API_VERSION +
-                ". Android APK/DEX extensions are not executable on a regular Linux JVM.",
+            "Install signed JVM .jar extensions directly, or connect a running Suwayomi server to browse and read " +
+                "sources provided by Mihon/Tachiyomi APK extensions.",
             color = Muted,
             fontSize = 12.sp,
         )
@@ -4712,6 +4780,83 @@ private fun ExtensionManagementScreen(
                         else Text("Download and inspect")
                     }
                 }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Android extension runtime (Suwayomi)", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Connect to a separately installed Suwayomi-Server. It runs Mihon/Tachiyomi APK extensions in its Android compatibility runtime; Futon uses the server's GraphQL API and image endpoint.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                )
+                OutlinedTextField(
+                    value = suwayomiBaseUrl,
+                    onValueChange = { suwayomiBaseUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Suwayomi server URL") },
+                    singleLine = true,
+                    enabled = suwayomiClient == null && !connectingSuwayomi,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = suwayomiUsername,
+                        onValueChange = { suwayomiUsername = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Username (optional)") },
+                        singleLine = true,
+                        enabled = suwayomiClient == null && !connectingSuwayomi,
+                    )
+                    OutlinedTextField(
+                        value = suwayomiPassword,
+                        onValueChange = { suwayomiPassword = it },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Password (optional)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        enabled = suwayomiClient == null && !connectingSuwayomi,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (suwayomiClient != null) {
+                            "Connected • " + suwayomiSources.size + " sources"
+                        } else {
+                            "Not connected"
+                        },
+                        modifier = Modifier.weight(1f),
+                        color = Muted,
+                        fontSize = 11.sp,
+                    )
+                    if (suwayomiClient != null) {
+                        OutlinedButton(
+                            onClick = { connectSuwayomi(refresh = true) },
+                            enabled = !connectingSuwayomi,
+                        ) { Text("Refresh sources") }
+                        TextButton(onClick = {
+                            suwayomiClient = null
+                            suwayomiSources = emptyList()
+                            suwayomiUsername = ""
+                            suwayomiPassword = ""
+                            extensionPageUrls = emptyList()
+                            extensionPageImage = null
+                            selectedSourceId = nativeSources.firstOrNull()?.id.orEmpty()
+                        }) { Text("Disconnect") }
+                    } else {
+                        Button(
+                            onClick = { connectSuwayomi() },
+                            enabled = !connectingSuwayomi && suwayomiBaseUrl.isNotBlank(),
+                        ) {
+                            if (connectingSuwayomi) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            else Text("Connect")
+                        }
+                    }
+                }
+                Text(
+                    "Credentials stay in memory for this session. Remote servers must use HTTPS; plain HTTP is allowed only for localhost.",
+                    color = Muted,
+                    fontSize = 10.sp,
+                )
             }
         }
         Card(Modifier.fillMaxWidth()) {
@@ -4991,11 +5136,56 @@ private fun ExtensionManagementScreen(
                             }
                         }
                     }
+                } else if (extensionPageUrls.isNotEmpty()) {
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(readingTitle.orEmpty(), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    TextButton(onClick = {
+                                        extensionPageUrls = emptyList()
+                                        extensionPageImage = null
+                                        extensionPageHeaders = emptyMap()
+                                    }) { Text("Back to chapters") }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { loadExternalPage(extensionPageIndex - 1) },
+                                        enabled = !loading && extensionPageIndex > 0,
+                                    ) { Text("Previous") }
+                                    Text(
+                                        "Page " + (extensionPageIndex + 1) + " / " + extensionPageUrls.size,
+                                        modifier = Modifier.weight(1f),
+                                        color = Muted,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Button(
+                                        onClick = { loadExternalPage(extensionPageIndex + 1) },
+                                        enabled = !loading && extensionPageIndex < extensionPageUrls.lastIndex,
+                                    ) { Text("Next") }
+                                }
+                                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                extensionPageImage?.let { pageImage ->
+                                    Image(
+                                        bitmap = pageImage,
+                                        contentDescription = "Extension chapter page " + (extensionPageIndex + 1),
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 1100.dp),
+                                        contentScale = ContentScale.FillWidth,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 } else if (selectedManga != null) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(selectedManga!!.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            TextButton(onClick = { selectedManga = null; chapters = emptyList() }) { Text("Back") }
+                            TextButton(onClick = {
+                                selectedManga = null
+                                chapters = emptyList()
+                                extensionPageUrls = emptyList()
+                                extensionPageImage = null
+                            }) { Text("Back") }
                         }
                     }
                     items(chapters, key = { it.id }) { chapter ->
@@ -5007,7 +5197,29 @@ private fun ExtensionManagementScreen(
                                     error = null
                                     try {
                                         readingTitle = chapter.title
-                                        readingContent = source.read(chapter)
+                                        extensionPageUrls = emptyList()
+                                        extensionPageImage = null
+                                        val pages = source.pages(chapter)
+                                        val imagePages = pages.mapNotNull { it.imageUrl }
+                                        if (imagePages.isNotEmpty()) {
+                                            extensionPageUrls = imagePages
+                                            extensionPageIndex = 0
+                                            extensionPageHeaders = (source as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource)
+                                                ?.requestHeaders.orEmpty()
+                                            readingContent = null
+                                            extensionPageImage = withContext(Dispatchers.IO) {
+                                                loadRemoteImage(
+                                                    context,
+                                                    null,
+                                                    imagePages.first(),
+                                                    requestHeaders = extensionPageHeaders,
+                                                )
+                                            }
+                                        } else {
+                                            extensionPageHeaders = emptyMap()
+                                            val pageText = pages.mapNotNull { it.text }.joinToString("\n\n")
+                                            readingContent = pageText.ifBlank { source.read(chapter) }
+                                        }
                                     } catch (failure: CancellationException) {
                                         throw failure
                                     } catch (failure: Throwable) {
