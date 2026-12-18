@@ -25,7 +25,7 @@ object DesktopEInkHardwareController {
     private val availabilityCache = ConcurrentHashMap<String, Boolean>()
 
     fun isAvailable(executable: String = configuredExecutable()): Boolean {
-        if (executable.isBlank() || '\\n' in executable || '\\r' in executable) return false
+        if (executable.isBlank() || '\n' in executable || '\r' in executable) return false
         return availabilityCache.computeIfAbsent(executable) { candidate ->
             val output = runCatching {
                 execute(listOf(candidate, "--help"), PROBE_TIMEOUT_SECONDS)
