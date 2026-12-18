@@ -59,8 +59,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb
 
-      - name: Validate physical-host verification script
-        run: bash -n desktop/scripts/verify-linux-install.sh
+      - name: Validate physical-host verification scripts
+        run: |
+          bash -n desktop/scripts/verify-linux-install.sh
+          bash -n scripts/linux-device-smoke.sh
 
       - name: Inspect desktop test runtime dependencies
         working-directory: desktop
