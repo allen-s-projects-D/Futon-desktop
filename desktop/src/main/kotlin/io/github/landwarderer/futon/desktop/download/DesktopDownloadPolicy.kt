@@ -367,16 +367,16 @@ object DesktopBackgroundServiceInstaller {
 
     private fun detectLauncher(): String {
         val candidates = mutableListOf<Path>()
-        System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let { candidates += Path.of(it) }
+        System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let { candidates.add(Path.of(it)) }
         System.getenv("APPDIR")?.takeIf { it.isNotBlank() }?.let {
-            candidates += Path.of(it).resolve("AppRun")
+            candidates.add(Path.of(it).resolve("AppRun"))
         }
 
         // jpackage places the launcher beside lib/runtime in both native packages
         // (/opt/futon) and portable application images.
         val javaHome = runCatching { Path.of(System.getProperty("java.home")) }.getOrNull()
-        javaHome?.parent?.parent?.resolve("bin")?.resolve("futon")?.let { candidates += it }
-        candidates += Path.of("/opt/futon/bin/futon")
+        javaHome?.parent?.parent?.resolve("bin")?.resolve("futon")?.let { candidates.add(it) }
+        candidates.add(Path.of("/opt/futon/bin/futon"))
 
         val fromPath = runCatching {
             val process = ProcessBuilder("sh", "-lc", "command -v futon").start()
@@ -385,7 +385,7 @@ object DesktopBackgroundServiceInstaller {
                 .takeIf { it.isNotBlank() }
                 ?.let(Path::of)
         }.getOrNull()
-        fromPath?.let { candidates += it }
+        fromPath?.let { candidates.add(it) }
 
         val launcher = selectExecutableLauncher(candidates)
             ?: throw IllegalStateException(
