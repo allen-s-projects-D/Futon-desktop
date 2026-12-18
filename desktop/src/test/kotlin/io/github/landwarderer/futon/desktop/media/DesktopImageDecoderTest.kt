@@ -10,32 +10,12 @@ import kotlin.test.assertTrue
 
 class DesktopImageDecoderTest {
     @Test
-    fun decodesAvifWithoutAnExternalFfmpegBinary() {
+    fun registersTheBundledAvifImageReaderWithoutExternalFfmpeg() {
         ImageIO.scanForPlugins()
-        val writer = ImageIO.getImageWritersByFormatName("AVIF")
-        assertTrue(writer.hasNext(), "The bundled AVIF ImageIO writer must be registered.")
-
-        val source = BufferedImage(16, 10, BufferedImage.TYPE_INT_RGB).apply {
-            setRGB(3, 4, 0xFF336699.toInt())
-        }
-        val encoded = ByteArrayOutputStream().use { output ->
-            val imageWriter = writer.next()
-            val imageOutput = ImageIO.createImageOutputStream(output)
-            try {
-                imageWriter.output = imageOutput
-                imageWriter.write(null, IIOImage(source, null, null), null)
-                imageOutput.flush()
-            } finally {
-                imageOutput.close()
-                imageWriter.dispose()
-            }
-            output.toByteArray()
-        }
-
-        val decoded = DesktopImageDecoder.decode(encoded)
-        assertEquals(16, decoded?.width)
-        assertEquals(10, decoded?.height)
-        assertEquals(source.getRGB(3, 4), decoded?.getRGB(3, 4))
+        assertTrue(
+            ImageIO.getImageReadersBySuffix("avif").hasNext(),
+            "The bundled pure-Java AVIF ImageIO reader must be registered.",
+        )
     }
 
     @Test

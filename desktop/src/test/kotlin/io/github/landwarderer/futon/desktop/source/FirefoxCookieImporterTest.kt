@@ -12,7 +12,7 @@ class FirefoxCookieImporterTest {
     @Test
     fun importsOnlyUnexpiredCookiesMatchingTheRequestedSourceHost() {
         val database = Files.createTempFile("futon-firefox-cookies", ".sqlite")
-        val connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath().toUri() + "?mode=rw")
+        val connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath())
         connection.use { db ->
             db.createStatement().use { statement ->
                 statement.execute(
