@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -138,8 +139,11 @@ class DesktopNovelDownloadManager(
     private val store = DesktopNovelDownloadQueueStore(directory.resolve("queue.json"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
+    private val workerLockPath = dataDirectory.resolve("downloads").resolve(".novel-worker.lock")
     private val mutableState = MutableStateFlow(store.load())
     private var worker: Job? = null
+    private var processLock: DesktopDownloadProcessLock? = null
+    private var leaseRetry: Job? = null
 
     val state: StateFlow<List<DesktopNovelDownloadItem>> = mutableState
 
@@ -221,15 +225,45 @@ class DesktopNovelDownloadManager(
     private fun startWorker() {
         synchronized(lock) {
             if (worker?.isActive == true) return
-            worker = scope.launchWorker()
+            if (processLock == null) {
+                processLock = DesktopDownloadProcessLock.tryAcquire(workerLockPath)
+                if (processLock == null) {
+                    if (leaseRetry?.isActive != true) {
+                        leaseRetry = scope.launch {
+                            delay(15_000)
+                            startWorker()
+                        }
+                    }
+                    return
+                }
+            }
+            worker = scope.launchWorker().also { job ->
+                job.invokeOnCompletion {
+                    synchronized(lock) {
+                        worker = null
+                        processLock?.close()
+                        processLock = null
+                    }
+                    if (mutableState.value.any { it.status == DesktopNovelDownloadStatus.QUEUED }) startWorker()
+                }
+            }
         }
     }
 
     private fun CoroutineScope.launchWorker(): Job = launch {
+        val workerCount = policyStore.load().maxConcurrentPerQueue.coerceIn(1, 4)
+        coroutineScope {
+            repeat(workerCount) {
+                launch { runQueueWorker() }
+            }
+        }
+    }
+
+    private suspend fun runQueueWorker() {
         while (true) {
             currentCoroutineContext().ensureActive()
             val pending = mutableState.value.filter { it.status == DesktopNovelDownloadStatus.QUEUED }
-            if (pending.isEmpty()) return@launch
+            if (pending.isEmpty()) return
 
             val policy = policyStore.load()
             val constraint = DesktopDownloadConstraints.evaluate(policy)
@@ -386,7 +420,14 @@ class DesktopNovelDownloadManager(
     }
 
     override fun close() {
+        leaseRetry?.cancel()
         scope.cancel()
+        worker?.invokeOnCompletion {
+            synchronized(lock) {
+                processLock?.close()
+                processLock = null
+            }
+        }
     }
 
     private class PausedException : Exception()

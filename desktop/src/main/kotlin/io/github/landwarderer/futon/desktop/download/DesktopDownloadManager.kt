@@ -12,6 +12,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -134,8 +135,11 @@ class DesktopDownloadManager(
     private val store = DesktopDownloadQueueStore(dataDirectory)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
+    private val workerLockPath = dataDirectory.resolve("downloads").resolve(".manga-worker.lock")
     private val mutableState = MutableStateFlow(store.load())
     private var worker: Job? = null
+    private var processLock: DesktopDownloadProcessLock? = null
+    private var leaseRetry: Job? = null
 
     val state: StateFlow<List<DesktopDownloadItem>> = mutableState
 
@@ -212,11 +216,41 @@ class DesktopDownloadManager(
     private fun startWorker() {
         synchronized(lock) {
             if (worker?.isActive == true) return
-            worker = scope.launch { runQueue() }
+            if (processLock == null) {
+                processLock = DesktopDownloadProcessLock.tryAcquire(workerLockPath)
+                if (processLock == null) {
+                    if (leaseRetry?.isActive != true) {
+                        leaseRetry = scope.launch {
+                            delay(15_000)
+                            startWorker()
+                        }
+                    }
+                    return
+                }
+            }
+            worker = scope.launch {
+                try {
+                    runQueue()
+                } finally {
+                    synchronized(lock) {
+                        worker = null
+                        processLock?.close()
+                        processLock = null
+                    }
+                    if (mutableState.value.any { it.status == DesktopDownloadStatus.QUEUED }) startWorker()
+                }
+            }
         }
     }
 
-    private suspend fun runQueue() {
+    private suspend fun runQueue() = coroutineScope {
+        val workerCount = policyStore.load().maxConcurrentPerQueue.coerceIn(1, 4)
+        repeat(workerCount) {
+            launch { runQueueWorker() }
+        }
+    }
+
+    private suspend fun runQueueWorker() {
         while (true) {
             currentCoroutineContext().ensureActive()
             val pending = mutableState.value.filter { it.status == DesktopDownloadStatus.QUEUED }
@@ -415,7 +449,14 @@ class DesktopDownloadManager(
     }
 
     override fun close() {
+        leaseRetry?.cancel()
         scope.cancel()
+        worker?.invokeOnCompletion {
+            synchronized(lock) {
+                processLock?.close()
+                processLock = null
+            }
+        }
     }
 
     private class DownloadPausedException : Exception()
