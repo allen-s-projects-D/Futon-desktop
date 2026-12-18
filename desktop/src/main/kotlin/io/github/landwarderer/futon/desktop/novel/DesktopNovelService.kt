@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
 import okhttp3.OkHttpClient
@@ -170,6 +171,18 @@ class DesktopNovelService(
     suspend fun details(novel: DesktopNovel): DesktopNovelDetails {
         val source = source(novel.sourceId)
         val url = source.resolve(novel.url)
+        if (source.id == "scrollerspub") {
+            val slugOrId = url.trimEnd('/').substringAfterLast('/')
+            val response = Json.parseToJsonElement(
+                fetchText("${source.baseUrl}/api/novel/$slugOrId", source),
+            ).jsonObject
+            val updatedNovel = parseScrollerNovel(source, response)?.copy(url = url) ?: novel
+            val id = jsonValue(response, "id").ifBlank { slugOrId }
+            return DesktopNovelDetails(
+                updatedNovel,
+                loadScrollerChapters(source, id),
+            )
+        }
         val document = Jsoup.parse(fetchText(url, source), url)
         val title = document.selectFirst("h1, .series-title, .post-title h1")?.text()?.trim()
             ?.takeIf { it.isNotBlank() } ?: novel.title
@@ -215,6 +228,23 @@ class DesktopNovelService(
     suspend fun read(chapter: DesktopNovelChapter, sourceId: String): DesktopNovelContent {
         val source = source(sourceId)
         val url = source.resolve(chapter.url)
+        if (source.id == "scrollerspub") {
+            val chapterId = url.trimEnd('/').substringAfterLast('/')
+            val response = Json.parseToJsonElement(
+                fetchText("${source.baseUrl}/api/chapter/$chapterId/read", source, referer = source.baseUrl),
+            ).jsonObject
+            val rawHtml = jsonValue(response, "content")
+            require(rawHtml.isNotBlank()) { "ScrollersPub returned empty chapter content." }
+            val content = Jsoup.parseBodyFragment(rawHtml, source.baseUrl)
+            content.select(
+                "ins, [id^=bg-ssp-], [id^=pf-], #frame, div.ads, div.ads-holder, script, style, iframe, " +
+                    ".comments-widget, .ad-box",
+            ).remove()
+            val html = content.body().html().take(MAX_CHAPTER_HTML_CHARS)
+            val text = content.body().text().take(MAX_CHAPTER_TEXT_CHARS)
+            require(text.isNotBlank()) { "ScrollersPub did not return readable chapter text." }
+            return DesktopNovelContent(html, text)
+        }
         val document = Jsoup.parse(fetchText(url, source, referer = source.baseUrl), url)
         val content = document.selectFirst(source.readerSelector)
             ?: document.selectFirst("article, main, #content, .entry-content")
@@ -278,28 +308,67 @@ class DesktopNovelService(
     private fun parseScrollerSearch(source: DesktopNovelSource, body: String): List<DesktopNovel> {
         val root = Json.parseToJsonElement(body).jsonObject
         val items = root["items"]?.jsonArray ?: return emptyList()
-        return items.mapNotNull { item ->
-            val value = item.jsonObject
-            val title = value["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val slug = value["slug"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val id = value["id"]?.jsonPrimitive?.contentOrNull.orEmpty().ifEmpty { slug }
-            if (title.isBlank() || id.isBlank()) return@mapNotNull null
-            val href = value["url"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-                ?: "${source.baseUrl}/novel/$slug"
-            val coverFile = value["cover_file"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val cover = value["cover_url"]?.jsonPrimitive?.contentOrNull
-                ?: coverFile.takeIf { it.isNotBlank() }?.let { "${source.baseUrl}/static/$it" }
-            DesktopNovel(
-                id = id,
-                sourceId = source.id,
-                sourceName = source.name,
-                title = title,
-                url = source.resolve(href),
-                coverUrl = cover?.let { runCatching { source.resolve(it) }.getOrNull() },
-                description = value["synopsis"]?.jsonPrimitive?.contentOrNull,
-            )
-        }
+        return items.mapNotNull { item -> parseScrollerNovel(source, item.jsonObject) }
     }
+
+    private fun parseScrollerNovel(source: DesktopNovelSource, value: JsonObject): DesktopNovel? {
+        val title = jsonValue(value, "title").trim()
+        val slug = jsonValue(value, "slug").ifBlank { jsonValue(value, "id") }
+        val id = jsonValue(value, "id").ifBlank { slug }
+        if (title.isBlank() || slug.isBlank() || id.isBlank()) return null
+        val href = jsonValue(value, "url").ifBlank { "${source.baseUrl}/novel/$slug" }
+        val coverFile = jsonValue(value, "cover_file")
+        val cover = jsonValue(value, "cover_url").ifBlank {
+            coverFile.takeIf { it.isNotBlank() }?.let { "${source.baseUrl}/static/$it" }.orEmpty()
+        }
+        val authors = value["authors"]?.jsonArray?.mapNotNull {
+            it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+        }.orEmpty()
+        return DesktopNovel(
+            id = id,
+            sourceId = source.id,
+            sourceName = source.name,
+            title = title,
+            url = source.resolve(href),
+            coverUrl = cover.takeIf { it.isNotBlank() }?.let { runCatching { source.resolve(it) }.getOrNull() },
+            description = jsonValue(value, "synopsis").takeIf { it.isNotBlank() },
+            author = authors.firstOrNull(),
+        )
+    }
+
+    private suspend fun loadScrollerChapters(source: DesktopNovelSource, novelId: String): List<DesktopNovelChapter> {
+        val limit = 5_000
+        val maxChapters = 50_000
+        val result = LinkedHashMap<String, DesktopNovelChapter>()
+        var offset = 0
+        var reportedTotal = Int.MAX_VALUE
+        while (offset < maxChapters && offset < reportedTotal) {
+            val response = Json.parseToJsonElement(
+                fetchText(
+                    "${source.baseUrl}/api/novel/$novelId/chapters?limit=$limit&offset=$offset",
+                    source,
+                ),
+            ).jsonObject
+            val items = response["items"]?.jsonArray ?: break
+            if (items.isEmpty()) break
+            reportedTotal = jsonValue(response, "total").toIntOrNull() ?: Int.MAX_VALUE
+            items.forEach { item ->
+                val value = item.jsonObject
+                val id = jsonValue(value, "id").ifBlank { return@forEach }
+                val title = jsonValue(value, "title").ifBlank {
+                    "Chapter " + jsonValue(value, "serial").ifBlank { (result.size + 1).toString() }
+                }
+                val url = source.resolve("${source.baseUrl}/read/$id")
+                result.putIfAbsent(id, DesktopNovelChapter(id, title, url, result.size))
+            }
+            offset += items.size
+            if (items.size < limit) break
+        }
+        return result.values.toList()
+    }
+
+    private fun jsonValue(value: JsonObject, key: String): String =
+        value[key]?.jsonPrimitive?.contentOrNull.orEmpty()
 
     private fun source(id: String): DesktopNovelSource =
         sources.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown light novel source: $id")
