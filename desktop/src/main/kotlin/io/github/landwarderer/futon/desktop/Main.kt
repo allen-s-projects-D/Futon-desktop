@@ -77,6 +77,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,6 +107,8 @@ import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadS
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
+import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
+import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncState
@@ -229,6 +233,10 @@ private fun FutonDesktopApp() {
     val readerSettingsStore = remember { DesktopReaderSettingsStore() }
     val readerSettingsLoad = remember { runCatching { readerSettingsStore.load() } }
     val savedReaderSettings = readerSettingsLoad.getOrDefault(DesktopReaderSettings())
+    val novelReaderSettingsStore = remember { DesktopNovelReaderSettingsStore() }
+    val savedNovelReaderSettings = remember {
+        runCatching { novelReaderSettingsStore.load() }.getOrDefault(DesktopNovelReaderSettings())
+    }
     val downloadPolicyStore = remember { DesktopDownloadPolicyStore() }
     val savedDownloadPolicy = remember {
         runCatching { downloadPolicyStore.load() }.getOrDefault(DesktopDownloadPolicy())
@@ -289,6 +297,7 @@ private fun FutonDesktopApp() {
         mutableStateOf(runCatching { ReaderDisplayMode.valueOf(savedReaderSettings.displayMode) }.getOrDefault(ReaderDisplayMode.PAGED))
     }
     var readerRightToLeft by remember { mutableStateOf(savedReaderSettings.rightToLeft) }
+    var novelReaderSettings by remember { mutableStateOf(savedNovelReaderSettings) }
     var downloadPolicy by remember { mutableStateOf(savedDownloadPolicy) }
     var backgroundServiceInstalled by remember { mutableStateOf(DesktopBackgroundServiceInstaller.isInstalled()) }
     var backgroundServiceMessage by remember { mutableStateOf<String?>(null) }
@@ -395,6 +404,11 @@ private fun FutonDesktopApp() {
                 errorMessage = it.message ?: "Unable to save download policy."
                 downloadPolicy = runCatching { downloadPolicyStore.load() }.getOrDefault(DesktopDownloadPolicy())
             }
+    }
+
+    LaunchedEffect(novelReaderSettings) {
+        runCatching { novelReaderSettingsStore.save(novelReaderSettings.validated()) }
+            .onFailure { errorMessage = it.message ?: "Unable to save light-novel reader preferences." }
     }
 
     LaunchedEffect(syncState.enabled) {
@@ -1026,6 +1040,8 @@ private fun FutonDesktopApp() {
                         downloadToOpen = pendingOfflineNovel,
                         speechService = speechService,
                         speechAvailable = speechAvailable,
+                        readerSettings = novelReaderSettings,
+                        onReaderSettingsChange = { novelReaderSettings = it },
                         onDownloadedNovelOpened = { pendingOfflineNovel = null },
                         onLibraryChanged = ::refreshLibrary,
                     )
@@ -2398,6 +2414,8 @@ private fun NovelWorkspace(
     downloadToOpen: DesktopNovelDownloadItem?,
     speechService: io.github.landwarderer.futon.desktop.reader.DesktopSpeechService,
     speechAvailable: Boolean,
+    readerSettings: DesktopNovelReaderSettings,
+    onReaderSettingsChange: (DesktopNovelReaderSettings) -> Unit,
     onDownloadedNovelOpened: () -> Unit,
     onLibraryChanged: () -> Unit,
 ) {
@@ -2584,6 +2602,8 @@ private fun NovelWorkspace(
             hasNext = chapterIndex < details.chapters.lastIndex,
             speechService = speechService,
             speechAvailable = speechAvailable,
+            settings = readerSettings,
+            onSettingsChange = onReaderSettingsChange,
             onBack = { activeChapterIndex = null; chapterContent = null; errorMessage = null },
             onPrevious = { openChapter(chapterIndex - 1) },
             onNext = { openChapter(chapterIndex + 1) },
@@ -2762,6 +2782,8 @@ private enum class NovelReadingTheme(val label: String) {
     SEPIA("Sepia"),
     DARK("Dark"),
     AMOLED("AMOLED"),
+    OLED("OLED"),
+    CUSTOM("Custom"),
 }
 
 @Composable
@@ -2774,41 +2796,100 @@ private fun NovelReaderScreen(
     hasNext: Boolean,
     speechService: io.github.landwarderer.futon.desktop.reader.DesktopSpeechService,
     speechAvailable: Boolean,
+    settings: DesktopNovelReaderSettings,
+    onSettingsChange: (DesktopNovelReaderSettings) -> Unit,
     onBack: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
 ) {
-    var fontSize by remember(chapter.id) { mutableStateOf(18f) }
-    var readingTheme by remember(chapter.id) { mutableStateOf(NovelReadingTheme.DARK) }
     var themeMenuExpanded by remember { mutableStateOf(false) }
+    var fontMenuExpanded by remember { mutableStateOf(false) }
+    var alignmentMenuExpanded by remember { mutableStateOf(false) }
+    var modeMenuExpanded by remember { mutableStateOf(false) }
     var speechError by remember { mutableStateOf<String?>(null) }
-    val readerBackground = when (readingTheme) {
+    var currentPage by remember(chapter.id, content) { mutableStateOf(0) }
+    val theme = runCatching { NovelReadingTheme.valueOf(settings.theme) }.getOrDefault(NovelReadingTheme.DARK)
+    val readerBackground = when (theme) {
         NovelReadingTheme.LIGHT -> Color(0xFFF5F0E6)
         NovelReadingTheme.SEPIA -> Color(0xFFE8D8B5)
         NovelReadingTheme.DARK -> Color(0xFF242320)
-        NovelReadingTheme.AMOLED -> Color(0xFF000000)
+        NovelReadingTheme.AMOLED, NovelReadingTheme.OLED -> Color.Black
+        NovelReadingTheme.CUSTOM -> parseNovelReaderColor(settings.customBackgroundColor, Color(0xFF141414))
     }
-    val readerForeground = when (readingTheme) {
+    val readerForeground = when (theme) {
         NovelReadingTheme.LIGHT -> Color(0xFF26231E)
         NovelReadingTheme.SEPIA -> Color(0xFF3B2D1F)
-        NovelReadingTheme.DARK, NovelReadingTheme.AMOLED -> Color(0xFFECE7DE)
+        NovelReadingTheme.DARK, NovelReadingTheme.AMOLED, NovelReadingTheme.OLED -> Color(0xFFECE7DE)
+        NovelReadingTheme.CUSTOM -> parseNovelReaderColor(settings.customTextColor, Color(0xFFE0E0E0))
     }
+    val fontFamily = when (settings.fontFamily) {
+        "sans-serif" -> FontFamily.SansSerif
+        "monospace" -> FontFamily.Monospace
+        else -> FontFamily.Serif
+    }
+    val textAlignment = if (settings.textAlignment == "JUSTIFY") TextAlign.Justify else TextAlign.Start
+    val paragraphs = remember(content) {
+        content.split(Regex("\\n\\s*\\n"))
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .ifEmpty { listOf(content) }
+    }
+    val pages = remember(paragraphs) { paragraphs.chunked(18).ifEmpty { listOf(listOf("")) } }
+    val totalPages = pages.size
+    val safePage = currentPage.coerceIn(0, totalPages - 1)
+    val visibleParagraphs = if (settings.readingMode == "PAGED") pages[safePage] else paragraphs
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(novelTitle, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(chapter.title, color = Muted, fontSize = 12.sp)
             }
-            TextButton(onClick = { fontSize = (fontSize - 1f).coerceAtLeast(13f) }) { Text("A−") }
-            TextButton(onClick = { fontSize = (fontSize + 1f).coerceAtMost(30f) }) { Text("A+") }
+            TextButton(onClick = { onSettingsChange(settings.copy(fontSizeSp = (settings.fontSizeSp - 1f).coerceAtLeast(12f))) }) { Text("A−") }
+            Text(settings.fontSizeSp.toInt().toString() + " sp", color = Muted, fontSize = 11.sp)
+            TextButton(onClick = { onSettingsChange(settings.copy(fontSizeSp = (settings.fontSizeSp + 1f).coerceAtMost(36f))) }) { Text("A+") }
             Box {
-                OutlinedButton(onClick = { themeMenuExpanded = true }) { Text(readingTheme.label) }
+                OutlinedButton(onClick = { themeMenuExpanded = true }) { Text(theme.label) }
                 DropdownMenu(expanded = themeMenuExpanded, onDismissRequest = { themeMenuExpanded = false }) {
-                    NovelReadingTheme.entries.forEach { theme ->
-                        DropdownMenuItem(
-                            text = { Text(theme.label) },
-                            onClick = { readingTheme = theme; themeMenuExpanded = false },
-                        )
+                    NovelReadingTheme.entries.forEach { option ->
+                        DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                            onSettingsChange(settings.copy(theme = option.name))
+                            themeMenuExpanded = false
+                        })
+                    }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { fontMenuExpanded = true }) { Text(settings.fontFamily) }
+                DropdownMenu(expanded = fontMenuExpanded, onDismissRequest = { fontMenuExpanded = false }) {
+                    listOf("serif", "sans-serif", "monospace").forEach { family ->
+                        DropdownMenuItem(text = { Text(family) }, onClick = {
+                            onSettingsChange(settings.copy(fontFamily = family))
+                            fontMenuExpanded = false
+                        })
+                    }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { alignmentMenuExpanded = true }) { Text(settings.textAlignment) }
+                DropdownMenu(expanded = alignmentMenuExpanded, onDismissRequest = { alignmentMenuExpanded = false }) {
+                    listOf("LEFT", "JUSTIFY").forEach { alignment ->
+                        DropdownMenuItem(text = { Text(alignment) }, onClick = {
+                            onSettingsChange(settings.copy(textAlignment = alignment))
+                            alignmentMenuExpanded = false
+                        })
+                    }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { modeMenuExpanded = true }) { Text(if (settings.readingMode == "PAGED") "Paged" else "Scroll") }
+                DropdownMenu(expanded = modeMenuExpanded, onDismissRequest = { modeMenuExpanded = false }) {
+                    listOf("CONTINUOUS_SCROLL", "PAGED").forEach { mode ->
+                        DropdownMenuItem(text = { Text(if (mode == "PAGED") "Paged" else "Continuous scroll") }, onClick = {
+                            currentPage = 0
+                            onSettingsChange(settings.copy(readingMode = mode))
+                            modeMenuExpanded = false
+                        })
                     }
                 }
             }
@@ -2823,32 +2904,103 @@ private fun NovelReaderScreen(
             OutlinedButton(onClick = speechService::stop) { Text("Stop voice") }
             OutlinedButton(onClick = onBack) { Text("Close") }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Line spacing", color = Muted, fontSize = 11.sp)
+            Slider(
+                value = settings.lineSpacingMultiplier,
+                onValueChange = { onSettingsChange(settings.copy(lineSpacingMultiplier = it)) },
+                valueRange = 1f..2.4f,
+                modifier = Modifier.weight(1f),
+            )
+            Text("%.1fx".format(settings.lineSpacingMultiplier), color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.width(8.dp))
+            Text("Paragraph gap", color = Muted, fontSize = 11.sp)
+            Slider(
+                value = settings.paragraphMarginEm,
+                onValueChange = { onSettingsChange(settings.copy(paragraphMarginEm = it)) },
+                valueRange = 0f..3f,
+                modifier = Modifier.weight(1f),
+            )
+            Text("%.1f".format(settings.paragraphMarginEm), color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.width(8.dp))
+            Text("Margins", color = Muted, fontSize = 11.sp)
+            Slider(
+                value = settings.pageMarginDp.toFloat(),
+                onValueChange = { onSettingsChange(settings.copy(pageMarginDp = it.toInt())) },
+                valueRange = 0f..48f,
+                modifier = Modifier.weight(1f),
+            )
+            Text(settings.pageMarginDp.toString() + " dp", color = Muted, fontSize = 11.sp)
+        }
+        if (theme == NovelReadingTheme.CUSTOM) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = settings.customBackgroundColor,
+                    onValueChange = { onSettingsChange(settings.copy(customBackgroundColor = it.uppercase())) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Background color (#RRGGBB)") },
+                    singleLine = true,
+                    isError = runCatching { settings.copy(customBackgroundColor = settings.customBackgroundColor).validated() }.isFailure,
+                )
+                OutlinedTextField(
+                    value = settings.customTextColor,
+                    onValueChange = { onSettingsChange(settings.copy(customTextColor = it.uppercase())) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Text color (#RRGGBB)") },
+                    singleLine = true,
+                    isError = runCatching { settings.copy(customTextColor = settings.customTextColor).validated() }.isFailure,
+                )
+            }
+        }
         if (speechError != null) Text(speechError.orEmpty(), color = Color(0xFFFFB4A9), fontSize = 11.sp)
         if (!speechAvailable) Text("Install espeak-ng or espeak to enable text-to-speech.", color = Muted, fontSize = 11.sp)
-        Box(Modifier.fillMaxWidth().weight(1f).background(readerBackground, RoundedCornerShape(10.dp)).padding(16.dp)) {
+        Box(
+            Modifier.fillMaxWidth().weight(1f)
+                .background(readerBackground, RoundedCornerShape(10.dp))
+                .padding(settings.pageMarginDp.dp),
+        ) {
             when {
                 loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 else -> SelectionContainer {
                     LazyColumn(Modifier.fillMaxSize().widthIn(max = 900.dp)) {
-                        item {
+                        items(visibleParagraphs) { paragraph ->
                             Text(
-                                content,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
-                                fontSize = fontSize.sp,
-                                lineHeight = (fontSize * 1.65f).sp,
+                                paragraph,
+                                modifier = Modifier.fillMaxWidth(),
+                                fontSize = settings.fontSizeSp.sp,
+                                lineHeight = (settings.fontSizeSp * settings.lineSpacingMultiplier).sp,
                                 color = readerForeground,
+                                fontFamily = fontFamily,
+                                textAlign = textAlignment,
                             )
+                            Spacer(Modifier.height((settings.fontSizeSp * settings.paragraphMarginEm).dp))
                         }
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (settings.readingMode == "PAGED") {
+                OutlinedButton(onClick = { currentPage = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0 && !loading) {
+                    Text("Previous page")
+                }
+                Text("  Page " + (safePage + 1) + " / " + totalPages + "  ", color = Muted)
+                Button(onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages - 1) }, enabled = safePage < totalPages - 1 && !loading) {
+                    Text("Next page")
+                }
+                Spacer(Modifier.width(12.dp))
+            }
             OutlinedButton(onClick = onPrevious, enabled = hasPrevious && !loading) { Text("Previous chapter") }
             Spacer(Modifier.width(12.dp))
             Button(onClick = onNext, enabled = hasNext && !loading) { Text("Next chapter") }
         }
     }
+}
+
+private fun parseNovelReaderColor(value: String, fallback: Color): Color {
+    val rgb = value.removePrefix("#").toLongOrNull(16) ?: return fallback
+    if (rgb !in 0..0xFFFFFF) return fallback
+    return Color(0xFF000000L or rgb)
 }
 
 @Composable
