@@ -149,8 +149,25 @@ jobs:
           EOF
           chmod +x "$APP_DIR/AppRun"
           test -x "$APP_DIR/usr/lib/futon/bin/futon"
-          file "$APP_DIR/usr/lib/futon/bin/futon"
-          "$APP_DIR/AppRun" --version | grep -F "Futon Desktop 10.0.0"
+          echo "AppImage launcher tree:"
+          ls -la "$APP_DIR/usr/lib/futon/bin" "$APP_DIR/usr/lib/futon/lib"
+          file "$APP_ROOT/bin/futon" "$APP_DIR/usr/lib/futon/bin/futon"
+          echo "Resolved AppImage launcher: $(readlink -f "$APP_DIR/usr/lib/futon/bin/futon")"
+          echo "Launcher dependencies:"
+          LD_LIBRARY_PATH="$APP_DIR/usr/lib/futon/lib:$APP_DIR/usr/lib/futon/lib/runtime/lib:$APP_DIR/usr/lib/futon/lib/runtime/lib/server:$APP_DIR/usr/lib/futon/lib/app" \
+            ldd "$APP_DIR/usr/lib/futon/bin/futon" || true
+          set +e
+          DIRECT_OUTPUT="$("$APP_DIR/usr/lib/futon/bin/futon" --version 2>&1)"
+          DIRECT_STATUS=$?
+          RUN_OUTPUT="$("$APP_DIR/AppRun" --version 2>&1)"
+          RUN_STATUS=$?
+          set -e
+          printf 'Direct launcher exit=%s output:\\n%s\\n' "$DIRECT_STATUS" "$DIRECT_OUTPUT"
+          printf 'AppRun exit=%s output:\\n%s\\n' "$RUN_STATUS" "$RUN_OUTPUT"
+          test "$DIRECT_STATUS" -eq 0
+          test "$RUN_STATUS" -eq 0
+          grep -F "Futon Desktop 10.0.0" <<<"$DIRECT_OUTPUT"
+          grep -F "Futon Desktop 10.0.0" <<<"$RUN_OUTPUT"
           ln -sf ../lib/futon/bin/futon "$APP_DIR/usr/bin/futon"
           cat > "$APP_DIR/futon.desktop" <<'EOF'
           [Desktop Entry]
