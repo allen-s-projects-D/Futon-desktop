@@ -2778,6 +2778,19 @@ private fun NovelBrowseScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(novel.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(novel.author ?: novel.sourceName, color = Muted, fontSize = 11.sp)
+                                if (novel.tags.isNotEmpty()) {
+                                    Text(novel.tags.take(5).joinToString(" · "), color = Muted, fontSize = 10.sp)
+                                }
+                                if (novel.publishedYear != null || novel.volumeCount != null) {
+                                    Text(
+                                        listOfNotNull(
+                                            novel.publishedYear?.toString(),
+                                            novel.volumeCount?.let { "$it volumes" },
+                                        ).joinToString(" · "),
+                                        color = Muted,
+                                        fontSize = 10.sp,
+                                    )
+                                }
                                 novel.description?.let { Text(it, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) }
                             }
                             Text("Open", color = Gold, fontSize = 12.sp)

@@ -601,7 +601,7 @@ class DesktopNovelService(
         }
     }
 
-    private fun parseRanobesEmbeddedChapterData(document: org.jsoup.nodes.Document): JsonObject? {
+    internal fun parseRanobesEmbeddedChapterData(document: org.jsoup.nodes.Document): JsonObject? {
         val dataElement = document.selectFirst("#chapters-data, script[id=chapters-data]")
         val dataText = dataElement?.data()?.takeIf(String::isNotBlank)
             ?: dataElement?.html()?.takeIf(String::isNotBlank)
@@ -1082,7 +1082,7 @@ class DesktopNovelService(
         )
     }
 
-    private fun parseLuNovelItem(source: DesktopNovelSource, value: JsonObject): DesktopNovel? {
+    internal fun parseLuNovelItem(source: DesktopNovelSource, value: JsonObject): DesktopNovel? {
         val id = jsonValue(value, "id")
         val slug = jsonValue(value, "slug").ifBlank { id }
         val title = jsonValue(value, "title")
@@ -1282,7 +1282,7 @@ class DesktopNovelService(
         it.replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() }
     }
 
-    private fun parseScrollerSearch(source: DesktopNovelSource, body: String): List<DesktopNovel> {
+    internal fun parseScrollerSearch(source: DesktopNovelSource, body: String): List<DesktopNovel> {
         val root = Json.parseToJsonElement(body).jsonObject
         val items = root["items"]?.jsonArray ?: return emptyList()
         return items.mapNotNull { item -> parseScrollerNovel(source, item.jsonObject) }
