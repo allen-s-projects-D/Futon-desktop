@@ -31,7 +31,35 @@ jobs:
       - name: Build debug APK
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-        run: ./gradlew assembleDebug --stacktrace --info --no-build-cache --no-configuration-cache
+        run: |
+          set -uo pipefail
+          log_file="$(mktemp)"
+          trap 'rm -f "$log_file"' EXIT
+
+          for attempt in 1 2 3; do
+            echo "Debug APK build attempt $attempt of 3"
+            ./gradlew assembleDebug --stacktrace --info --no-build-cache --no-configuration-cache 2>&1 | tee "$log_file"
+            build_status=${PIPESTATUS[0]}
+
+            if [[ "$build_status" -eq 0 ]]; then
+              exit 0
+            fi
+
+            # Retry only for a transient Maven Central rate limit. Do not hide
+            # Kotlin/Gradle failures or other dependency-resolution errors.
+            if ! grep -Eq 'HTTP 429|429 Too Many Requests' "$log_file"; then
+              exit "$build_status"
+            fi
+
+            if [[ "$attempt" -lt 3 ]]; then
+              delay=$((attempt * 15))
+              echo "Maven Central returned HTTP 429; retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+
+          echo "Gradle still received HTTP 429 after 3 attempts." >&2
+          exit "$build_status"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
