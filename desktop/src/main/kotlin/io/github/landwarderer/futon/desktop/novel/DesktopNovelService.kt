@@ -1192,10 +1192,10 @@ class DesktopNovelService(
         source: DesktopNovelSource,
         page: Int,
     ): List<DesktopNovel> {
-        const val PAGE_SIZE = 20
-        const val SITEMAP_PAGE_SIZE = 1_000
-        val offset = (page.coerceAtLeast(1) - 1) * PAGE_SIZE
-        val sitemapPage = (offset / SITEMAP_PAGE_SIZE) + 1
+        val pageSize = 20
+        val sitemapPageSize = 1_000
+        val offset = (page.coerceAtLeast(1) - 1) * pageSize
+        val sitemapPage = (offset / sitemapPageSize) + 1
         val sitemapUrl = if (sitemapPage == 1) {
             "${source.baseUrl}/sitemap-novels.xml"
         } else {
@@ -1209,8 +1209,8 @@ class DesktopNovelService(
         return document.select("url loc")
             .map { it.text().trim() }
             .filter(String::isNotBlank)
-            .drop(offset % SITEMAP_PAGE_SIZE)
-            .take(PAGE_SIZE)
+            .drop(offset % sitemapPageSize)
+            .take(pageSize)
             .mapNotNull { rawUrl ->
                 val url = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@mapNotNull null
                 val slug = url.trimEnd('/').substringAfterLast('/')
