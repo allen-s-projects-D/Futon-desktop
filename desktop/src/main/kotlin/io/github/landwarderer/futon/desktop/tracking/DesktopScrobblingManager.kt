@@ -624,7 +624,7 @@ class DesktopScrobblingManager(
                 val payload = buildJsonObject {
                     put(
                         "query",
-                        "query (\$entryId: Int!) { MediaList(id: \$entryId) { status score progress media { " +
+                        "query (\$entryId: Int!) { MediaList(id: \$entryId) { status score progress progressVolumes media { " +
                             "id title { userPreferred } siteUrl description coverImage { large } averageScore meanScore " +
                             "popularity chapters volumes genres } } }",
                     )
