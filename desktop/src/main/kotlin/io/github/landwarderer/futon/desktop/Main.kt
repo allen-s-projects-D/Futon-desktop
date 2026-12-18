@@ -4843,18 +4843,15 @@ private fun TrackingScreen(
                                 Text(metadata.url, color = Muted, fontSize = 10.sp)
                                 val facts = listOfNotNull(
                                     metadata.providerStatus?.let { "Status: " + it },
-                                    metadata.score?.let { "Score: " + it },
-                                    metadata.progress?.let { "Progress: " + it },
-                                    metadata.chapters?.let { "Chapters: " + it },
-                                    metadata.volumes?.let { "Volumes: " + it },
-                                )
-                                if (facts.isNotEmpty()) Text(facts.joinToString(" • "), color = Muted, fontSize = 11.sp)
-                            }
-                        }
-                        metadata.genres.takeIf { it.isNotEmpty() }?.let {
-                            Text("Genres: " + it.joinToString(", "), color = Muted, fontSize = 11.sp)
-                        }
-                        metadata.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                                    metadata.score?.let { "Your score: " + it },
+                                    metadata.progress?.let { "Chapters read: " + it },
+                                    metadata.volumeProgress?.let { "Volumes read: " + it },
+                                    metadata.chapters?.let { "Total chapters: " + it },
+                                    metadata.volumes?.let { "Total volumes: " + it },
+                                    metadata.communityRating?.let { "Community rating: " + it },
+                                    metadata.rank?.let { "Provider rank: " + it },
+                                    metadata.popularity?.let { "Popularity rank/count: " + it },
+                                    metadata.synopsis?.takeIf { it.isNotBlank() }?.let { synopsis ->
                             SelectionContainer {
                                 Text(synopsis, maxLines = 6, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                             }

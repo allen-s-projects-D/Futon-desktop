@@ -103,6 +103,10 @@ data class DesktopTrackingMetadata(
     val progress: String? = null,
     val chapters: String? = null,
     val volumes: String? = null,
+    val volumeProgress: String? = null,
+    val communityRating: String? = null,
+    val rank: String? = null,
+    val popularity: String? = null,
     val genres: List<String> = emptyList(),
 )
 
@@ -641,6 +645,9 @@ class DesktopScrobblingManager(
                     progress = listEntry["progress"]?.jsonPrimitive?.contentOrNull,
                     chapters = media["chapters"]?.jsonPrimitive?.contentOrNull,
                     volumes = media["volumes"]?.jsonPrimitive?.contentOrNull,
+                    volumeProgress = listEntry["progressVolumes"]?.jsonPrimitive?.contentOrNull,
+                    communityRating = media["averageScore"]?.jsonPrimitive?.contentOrNull,
+                    popularity = media["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = media["genres"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
                 )
             }
@@ -665,12 +672,16 @@ class DesktopScrobblingManager(
                     progress = listEntry?.get("num_chapters_read")?.jsonPrimitive?.contentOrNull,
                     chapters = response["num_chapters"]?.jsonPrimitive?.contentOrNull,
                     volumes = response["num_volumes"]?.jsonPrimitive?.contentOrNull,
+                    volumeProgress = listEntry?.get("num_volumes_read")?.jsonPrimitive?.contentOrNull,
+                    communityRating = response["mean"]?.jsonPrimitive?.contentOrNull,
+                    rank = response["rank"]?.jsonPrimitive?.contentOrNull,
+                    popularity = response["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.orEmpty(),
                 )
             }
             DesktopTrackingService.KITSU -> {
                 val response = getJson(
-                    "https://kitsu.app/api/edge/library-entries/" + link.entryId + "?include=manga",
+                    "https://kitsu.app/api/edge/library-entries/" + link.entryId + "?include=manga.categories",
                     token,
                     KITSU_MEDIA_TYPE,
                 )
@@ -679,6 +690,17 @@ class DesktopScrobblingManager(
                     ?.firstOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "manga" }
                 val attrs = manga?.get("attributes")?.jsonObject
                 val posters = attrs?.get("posterImage")?.jsonObject
+                val included = response["included"]?.jsonArray.orEmpty()
+                val categories = included.asSequence()
+                    .filter { it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "categories" }
+                    .mapNotNull {
+                        it.jsonObject["attributes"]?.jsonObject?.let { categoryAttrs ->
+                            categoryAttrs["title"]?.jsonPrimitive?.contentOrNull
+                                ?: categoryAttrs["slug"]?.jsonPrimitive?.contentOrNull
+                        }
+                    }
+                    .distinct()
+                    .toList()
                 DesktopTrackingMetadata(
                     service = service,
                     externalMangaId = link.externalMangaId,
@@ -692,7 +714,10 @@ class DesktopScrobblingManager(
                     progress = entryAttrs?.get("progress")?.jsonPrimitive?.contentOrNull,
                     chapters = attrs?.get("chapterCount")?.jsonPrimitive?.contentOrNull,
                     volumes = attrs?.get("volumeCount")?.jsonPrimitive?.contentOrNull,
-                    genres = attrs?.get("categories")?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+                    communityRating = attrs?.get("averageRating")?.jsonPrimitive?.contentOrNull,
+                    rank = attrs?.get("ratingRank")?.jsonPrimitive?.contentOrNull,
+                    popularity = attrs?.get("popularityRank")?.jsonPrimitive?.contentOrNull,
+                    genres = categories,
                 )
             }
             DesktopTrackingService.SHIKIMORI -> {
@@ -714,6 +739,10 @@ class DesktopScrobblingManager(
                     progress = userRate["chapters"]?.jsonPrimitive?.contentOrNull,
                     chapters = response["chapters"]?.jsonPrimitive?.contentOrNull,
                     volumes = response["volumes"]?.jsonPrimitive?.contentOrNull,
+                    volumeProgress = userRate["volumes"]?.jsonPrimitive?.contentOrNull,
+                    communityRating = response["score"]?.jsonPrimitive?.contentOrNull,
+                    rank = response["rank"]?.jsonPrimitive?.contentOrNull,
+                    popularity = response["popularity"]?.jsonPrimitive?.contentOrNull,
                     genres = response["genres"]?.jsonArray?.mapNotNull {
                         it.jsonObject["russian"]?.jsonPrimitive?.contentOrNull
                             ?: it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
