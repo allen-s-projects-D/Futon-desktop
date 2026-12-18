@@ -114,6 +114,18 @@ data class DesktopDownloadConstraintResult(
     val reason: String? = null,
 )
 
+internal fun parseMeteredNetworkStatus(output: String): Boolean? {
+    val statuses = output.lineSequence()
+        .map { it.substringAfter(':', it).trim().lowercase() }
+        .filter(String::isNotEmpty)
+        .toList()
+    return when {
+        statuses.any { it in setOf("yes", "true", "1") } -> true
+        statuses.isNotEmpty() && statuses.all { it in setOf("no", "false", "0") } -> false
+        else -> null
+    }
+}
+
 object DesktopDownloadConstraints {
     fun evaluate(
         policy: DesktopDownloadPolicy,
@@ -151,15 +163,7 @@ object DesktopDownloadConstraints {
     private fun detectMeteredNetwork(): Boolean? {
         val output = runCommand("nmcli", "-t", "-f", "GENERAL.METERED", "connection", "show", "--active")
             ?: return null
-        val value = output.lineSequence()
-            .map { it.substringAfter(':', it).trim().lowercase() }
-            .firstOrNull { it.isNotEmpty() }
-            ?: return null
-        return when (value) {
-            "yes", "true", "1" -> true
-            "no", "false", "0" -> false
-            else -> null
-        }
+        return parseMeteredNetworkStatus(output)
     }
 
     private fun detectExternalPower(): Boolean {
