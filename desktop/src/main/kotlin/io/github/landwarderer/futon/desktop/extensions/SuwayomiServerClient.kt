@@ -13,6 +13,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.Credentials
 import okhttp3.HttpUrl
@@ -22,6 +23,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.Base64
 
 /**
  * Client for a separately installed Suwayomi-Server instance.
@@ -74,6 +76,50 @@ class SuwayomiServerClient(
             "The Suwayomi cookie header must be a single line."
         }
         if (authUsername.isBlank() || authCookieHeader.isNotBlank()) authenticationInitialized = true
+    }
+
+    /**
+     * Returns current request headers for a chapter image. Refreshes JWTs only when their
+     * embedded expiry is within the safety window, so long chapters don't keep using
+     * the token captured when the chapter was opened.
+     */
+    suspend fun imageRequestHeadersForPage(): Map<String, String> {
+        ensureAuthenticated()
+        var reauthenticate = false
+        authMutex.withLock {
+            val token = accessToken
+            if (token != null && !refreshToken.isNullOrBlank() && tokenExpiresSoon(token)) {
+                try {
+                    refreshAccessToken()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (authUsername.isBlank()) {
+                        throw IOException(
+                            "The Suwayomi session expired. Reconnect or update the browser cookie.",
+                            failure,
+                        )
+                    }
+                    accessToken = null
+                    refreshToken = null
+                    authenticationInitialized = false
+                    useBasicAuthentication = false
+                    reauthenticate = true
+                }
+            }
+        }
+        if (reauthenticate) ensureAuthenticated()
+        return imageRequestHeaders
+    }
+
+    private fun tokenExpiresSoon(token: String): Boolean {
+        val payload = token.split('.').getOrNull(1) ?: return false
+        val expiresAt = runCatching {
+            val decoded = Base64.getUrlDecoder().decode(payload)
+            val jsonObject = json.parseToJsonElement(decoded.toString(Charsets.UTF_8)).jsonObject
+            jsonObject["exp"]?.jsonPrimitive?.longOrNull
+        }.getOrNull() ?: return false
+        return expiresAt <= System.currentTimeMillis() / 1_000L + JWT_REFRESH_SKEW_SECONDS
     }
 
     suspend fun discoverSources(): List<SuwayomiDesktopSource> {
@@ -435,6 +481,9 @@ class SuwayomiDesktopSource internal constructor(
     private val sourceUrlBase: HttpUrl = baseUrl.toHttpUrlOrNull() ?: client.serverUrl
 
     val requestHeaders: Map<String, String> get() = client.imageRequestHeaders
+
+    suspend fun imageRequestHeadersForPage(): Map<String, String> =
+        client.imageRequestHeadersForPage()
 
     override suspend fun search(query: String): List<FutonDesktopManga> =
         search(query, 1, emptyList())
