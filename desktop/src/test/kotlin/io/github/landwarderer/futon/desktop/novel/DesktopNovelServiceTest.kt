@@ -321,6 +321,52 @@ class DesktopNovelServiceTest {
     }
 
     @Test
+    fun fallsBackToLNCrawlerNovelSitemapWhenCatalogueApiFails() = kotlinx.coroutines.runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                requests += request.url.toString()
+                when {
+                    request.url.host == "api.lncrawler.monster" -> Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(503)
+                        .message("Unavailable")
+                        .body("temporarily unavailable".toResponseBody("text/plain".toMediaType()))
+                        .build()
+                    request.url.encodedPath == "/sitemap-novels.xml" -> {
+                        val urls = (1..25).joinToString("") { index ->
+                            "<url><loc>https://lncrawler.monster/novels/novel-$index/</loc></url>"
+                        }
+                        Response.Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body(
+                                ("<?xml version='1.0'?><urlset>$urls</urlset>")
+                                    .toResponseBody("application/xml".toMediaType()),
+                            )
+                            .build()
+                    }
+                    else -> error("Unexpected LNCrawler request: ${request.url}")
+                }
+            }
+            .build()
+
+        val results = DesktopNovelService(client).search("lncrawler", "", 2)
+
+        assertEquals(5, results.size)
+        assertEquals(
+            listOf("Novel 21", "Novel 22", "Novel 23", "Novel 24", "Novel 25"),
+            results.map { it.title },
+        )
+        assertTrue(requests.any { it.contains("/novels/search/") })
+        assertTrue(requests.any { it.endsWith("/sitemap-novels.xml") })
+    }
+
+    @Test
     fun searchesKatNovelsThroughItsWordPressAjaxEndpoint() = kotlinx.coroutines.runBlocking {
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
