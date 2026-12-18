@@ -2,6 +2,8 @@ package io.github.landwarderer.futon.desktop.novel
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -95,6 +97,10 @@ data class DesktopNovel(
     val author: String? = null,
     val apiSourceSlug: String? = null,
     val apiSourceName: String? = null,
+    val tags: List<String> = emptyList(),
+    val publishedYear: Int? = null,
+    val volumeCount: Int? = null,
+    val sourceRelevance: Int? = null,
 )
 
 data class DesktopNovelChapter(
@@ -126,11 +132,14 @@ class DesktopNovelService(
     private val sourceSessions: DesktopSourceSessionManager = DesktopSourceSessionManager(),
 ) {
     val sources: List<DesktopNovelSource> = DesktopNovelCatalog.sources
+    private val lnoriCacheMutex = Mutex()
+    private var lnoriCache: Pair<Long, List<DesktopNovel>>? = null
 
     suspend fun search(sourceId: String, query: String, page: Int = 1): List<DesktopNovel> {
         val source = source(sourceId)
         if (source.id == "lncrawler") return searchLncrawler(source, query, page)
         if (source.id == "lunovel") return searchLuNovel(source, query, page)
+        if (source.id == "lnori") return searchLnori(source, query, page)
         if (source.id == "katnovels" && query.isNotBlank()) {
             val ajaxResults = searchKatNovels(source, query)
             if (ajaxResults.isNotEmpty()) return ajaxResults
@@ -182,6 +191,7 @@ class DesktopNovelService(
         val url = source.resolve(novel.url)
         if (source.id == "lncrawler") return detailsLncrawler(source, novel)
         if (source.id == "lunovel") return detailsLuNovel(source, novel)
+        if (source.id == "lnori") return detailsLnori(source, novel)
         if (source.id == "scrollerspub") {
             val slugOrId = url.trimEnd('/').substringAfterLast('/')
             val response = Json.parseToJsonElement(
@@ -292,7 +302,7 @@ class DesktopNovelService(
             val html = rawText.split(Regex("\\r?\\n\\s*\\r?\\n"))
                 .map(String::trim)
                 .filter(String::isNotBlank)
-                .joinToString("\\n") { "<p>${escapeHtml(it).replace("\\n", "<br>")}</p>" }
+                .joinToString("\n") { "<p>${escapeHtml(it).replace("\n", "<br>")}</p>" }
             val parsed = Jsoup.parseBodyFragment(html, source.baseUrl)
             return DesktopNovelContent(
                 parsed.body().html().take(MAX_CHAPTER_HTML_CHARS),
@@ -706,6 +716,157 @@ class DesktopNovelService(
         }
     }
 
+    private suspend fun searchLnori(
+        source: DesktopNovelSource,
+        query: String,
+        page: Int,
+    ): List<DesktopNovel> {
+        val catalog = lnoriCacheMutex.withLock {
+            val cached = lnoriCache
+            if (cached != null && System.currentTimeMillis() - cached.first < LNORI_CACHE_TTL_MS) {
+                cached.second
+            } else {
+                val document = Jsoup.parse(fetchText("${source.baseUrl}/library", source), source.baseUrl)
+                val fresh = document.select("article.card").mapNotNull { card ->
+                    val title = card.attr("data-t").trim().ifBlank {
+                        card.selectFirst(".card-title, h2, h3")?.text()?.trim().orEmpty()
+                    }
+                    if (title.isBlank()) return@mapNotNull null
+                    val link = card.selectFirst("a[href*='/series/']") ?: card.selectFirst("a[href]")
+                        ?: return@mapNotNull null
+                    val rawUrl = link.absUrl("href").ifBlank { link.attr("href") }
+                    val url = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@mapNotNull null
+                    val author = card.attr("data-a").trim().ifBlank {
+                        card.selectFirst(".popup-author")?.text()?.substringBefore('(')?.trim().orEmpty()
+                    }
+                    val tags = card.attr("data-tags").split(',')
+                        .map(String::trim).filter(String::isNotBlank)
+                        .map { it.lowercase(Locale.ROOT) }
+                    val image = card.selectFirst("img")
+                    val coverRaw = image?.absUrl("data-src").orEmpty()
+                        .ifBlank { image?.absUrl("src").orEmpty() }
+                        .ifBlank { image?.attr("data-src").orEmpty() }
+                        .ifBlank { image?.attr("src").orEmpty() }
+                    val cover = coverRaw.takeIf(String::isNotBlank)
+                        ?.let { runCatching { source.resolve(it) }.getOrNull() }
+                    DesktopNovel(
+                        id = url,
+                        sourceId = source.id,
+                        sourceName = source.name,
+                        title = title,
+                        url = url,
+                        coverUrl = cover,
+                        description = card.selectFirst(".popup-description")?.text()?.trim()
+                            ?.takeIf(String::isNotBlank),
+                        author = author.takeIf(String::isNotBlank),
+                        tags = tags,
+                        publishedYear = card.attr("data-d").toIntOrNull(),
+                        volumeCount = card.attr("data-v").toIntOrNull(),
+                        sourceRelevance = card.attr("data-rel").toIntOrNull(),
+                    )
+                }
+                lnoriCache = System.currentTimeMillis() to fresh
+                fresh
+            }
+        }
+        val normalized = query.trim().lowercase(Locale.ROOT)
+        val filtered = if (normalized.isBlank()) catalog else catalog.filter { novel ->
+            novel.title.contains(normalized, ignoreCase = true) ||
+                novel.author.orEmpty().contains(normalized, ignoreCase = true) ||
+                novel.tags.any { it.contains(normalized, ignoreCase = true) }
+        }
+        val ordered = if (normalized.isBlank()) {
+            filtered.sortedWith(
+                compareByDescending<DesktopNovel> { it.sourceRelevance ?: 0 }
+                    .thenBy { it.title.lowercase(Locale.ROOT) },
+            )
+        } else {
+            filtered.sortedWith(
+                compareByDescending<DesktopNovel> { it.title.equals(normalized, ignoreCase = true) }
+                    .thenByDescending { it.title.startsWith(normalized, ignoreCase = true) }
+                    .thenByDescending { it.sourceRelevance ?: 0 }
+                    .thenBy { it.title.lowercase(Locale.ROOT) },
+            )
+        }
+        val pageSize = 100
+        val start = (page.coerceAtLeast(1) - 1) * pageSize
+        return ordered.drop(start).take(pageSize)
+    }
+
+    private suspend fun detailsLnori(
+        source: DesktopNovelSource,
+        novel: DesktopNovel,
+    ): DesktopNovelDetails {
+        val url = source.resolve(novel.url)
+        val document = Jsoup.parse(fetchText(url, source), url)
+        val title = document.selectFirst("h1.series-title, h1")?.text()?.trim()
+            ?.takeIf(String::isNotBlank) ?: novel.title
+        val cover = document.selectFirst(".series-cover img, figure img, img")
+            ?.let { it.absUrl("src").ifBlank { it.absUrl("data-src") } }
+            ?.takeIf(String::isNotBlank)
+            ?.let { runCatching { source.resolve(it) }.getOrNull() } ?: novel.coverUrl
+        val description = document.selectFirst(".series-synopsis, .series-description, p.synopsis, p.description")
+            ?.text()?.trim()?.takeIf(String::isNotBlank) ?: novel.description
+        val author = document.selectFirst(".series-author a, .series-author")
+            ?.text()?.trim()?.takeIf(String::isNotBlank) ?: novel.author
+        return DesktopNovelDetails(
+            novel.copy(title = title, coverUrl = cover, description = description, author = author),
+            parseLnoriChapters(source, url, document),
+        )
+    }
+
+    private fun parseLnoriChapters(
+        source: DesktopNovelSource,
+        seriesUrl: String,
+        document: org.jsoup.nodes.Document,
+    ): List<DesktopNovelChapter> {
+        for (script in document.select("script[type='application/ld+json']")) {
+            val raw = script.data().trim()
+            if (!raw.contains("hasPart") && !raw.contains("Book")) continue
+            val root = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: continue
+            val parts = when (val part = root["hasPart"]) {
+                is kotlinx.serialization.json.JsonArray -> part.toList()
+                is JsonObject -> listOf(part)
+                else -> emptyList()
+            }
+            val jsonChapters = parts.mapIndexedNotNull { index, element ->
+                val value = element as? JsonObject ?: return@mapIndexedNotNull null
+                val rawUrl = jsonValue(value, "url").trim()
+                val chapterUrl = runCatching { source.resolve(rawUrl) }.getOrNull()
+                    ?: return@mapIndexedNotNull null
+                val name = jsonValue(value, "name").ifBlank { "Volume ${index + 1}" }
+                val position = jsonValue(value, "position").toIntOrNull() ?: index + 1
+                DesktopNovelChapter(chapterUrl, name, chapterUrl, position - 1)
+            }
+            if (jsonChapters.isNotEmpty()) return jsonChapters
+        }
+        val volumeCards = document.select(".vol-grid article.card, section.vol-grid article.card")
+        val cards = volumeCards.mapIndexedNotNull { index, card ->
+            val link = card.selectFirst("a[href*='/book/']") ?: return@mapIndexedNotNull null
+            val rawUrl = link.absUrl("href").ifBlank { link.attr("href") }
+            val chapterUrl = runCatching { source.resolve(rawUrl) }.getOrNull()
+                ?: return@mapIndexedNotNull null
+            val title = card.selectFirst(".card-title, h2, h3")?.text()?.trim()
+                ?.takeIf(String::isNotBlank)
+                ?: link.attr("aria-label").trim().ifBlank { "Volume ${index + 1}" }
+            DesktopNovelChapter(chapterUrl, title, chapterUrl, index)
+        }
+        if (cards.isNotEmpty()) return cards
+        val unique = LinkedHashMap<String, DesktopNovelChapter>()
+        document.select("a[href*='/book/']").forEach { link ->
+            val rawUrl = link.absUrl("href").ifBlank { link.attr("href") }
+            val chapterUrl = runCatching { source.resolve(rawUrl) }.getOrNull() ?: return@forEach
+            if (unique.containsKey(chapterUrl)) return@forEach
+            val title = link.text().trim().takeIf(String::isNotBlank)
+                ?: link.attr("aria-label").trim().ifBlank { "Volume ${unique.size + 1}" }
+            unique[chapterUrl] = DesktopNovelChapter(chapterUrl, title, chapterUrl, unique.size)
+        }
+        if (unique.isEmpty()) {
+            unique[seriesUrl] = DesktopNovelChapter(seriesUrl, "Complete Volume", seriesUrl, 0)
+        }
+        return unique.values.toList()
+    }
+
     private suspend fun searchLuNovel(
         source: DesktopNovelSource,
         query: String,
@@ -1024,6 +1185,7 @@ class DesktopNovelService(
         private const val LUNOVEL_API_BASE = "https://api.lunovel.me/api/v1"
         private const val LUNOVEL_IMAGE_HOST = "img.lunovel.me"
         private const val RANOBES_CHAPTER_MAX_PAGES = 50
+        private const val LNORI_CACHE_TTL_MS = 60L * 60L * 1000L
         private const val MAX_RESPONSE_BYTES = 16L * 1024L * 1024L
         private const val MAX_CHAPTER_HTML_CHARS = 8_000_000
         private const val MAX_CHAPTER_TEXT_CHARS = 4_000_000
