@@ -29,9 +29,9 @@ class DesktopDownloadConstraintsTest {
 
     @Test
     fun meteredStateConsidersEveryActiveNetworkConnection() {
-        assertEquals(true, parseMeteredNetworkStatus("GENERAL.METERED:no\\nGENERAL.METERED:yes"))
-        assertEquals(true, parseMeteredNetworkStatus("GENERAL.METERED:yes\\nGENERAL.METERED:no"))
-        assertEquals(false, parseMeteredNetworkStatus("GENERAL.METERED:no\\nGENERAL.METERED:false"))
+        assertEquals(true, parseMeteredNetworkStatus("GENERAL.METERED:no\nGENERAL.METERED:yes"))
+        assertEquals(true, parseMeteredNetworkStatus("GENERAL.METERED:yes\nGENERAL.METERED:no"))
+        assertEquals(false, parseMeteredNetworkStatus("GENERAL.METERED:no\nGENERAL.METERED:false"))
         assertEquals(null, parseMeteredNetworkStatus("GENERAL.METERED:unknown"))
         assertEquals(null, parseMeteredNetworkStatus(""))
     }
