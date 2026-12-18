@@ -843,7 +843,18 @@ private fun FutonDesktopApp() {
         }
     }
 
-    LaunchedEffect(destination, readerPageIndex, localReaderItem?.id, selectedChapter?.id, remotePageUrls) {
+    LaunchedEffect(
+        destination,
+        readerPageIndex,
+        localReaderItem?.id,
+        selectedChapter?.id,
+        remotePageUrls,
+        readerEinkMode,
+        readerEinkToneLevels,
+        readerEinkHardwareRefresh,
+        readerEinkWaveform,
+        readerEinkFlashEnabled,
+    ) {
         if (destination != Destination.Reader) return@LaunchedEffect
         readerLoading = true
         readerImage = null
@@ -857,6 +868,15 @@ private fun FutonDesktopApp() {
                 val currentImage = if (readerEinkMode) {
                     currentPage.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
                 } else currentPage.image
+                if (readerEinkMode && readerEinkHardwareRefresh && currentImage != null) {
+                    withContext(Dispatchers.IO) {
+                        DesktopEInkHardwareController.refresh(
+                            currentImage,
+                            readerEinkWaveform,
+                            readerEinkFlashEnabled,
+                        )
+                    }
+                }
                 readerImage = currentImage?.toComposeImageBitmap()
                 readerText = currentPage.text
                 if (readerPageIndex + 1 < local.pageCount) {
@@ -871,7 +891,15 @@ private fun FutonDesktopApp() {
                 val imageUrl = remotePageUrls.getOrNull(readerPageIndex)
                 if (imageUrl != null) {
                     readerImage = withContext(Dispatchers.IO) {
-                        loadRemoteImage(parserContext, selectedParser, imageUrl, if (readerEinkMode) readerEinkToneLevels else null)
+                        loadRemoteImage(
+                            parserContext,
+                            selectedParser,
+                            imageUrl,
+                            if (readerEinkMode) readerEinkToneLevels else null,
+                            refreshHardware = readerEinkMode && readerEinkHardwareRefresh,
+                            hardwareWaveform = readerEinkWaveform,
+                            hardwareFlash = readerEinkFlashEnabled,
+                        )
                     }
                 }
                 val nextImageUrl = remotePageUrls.getOrNull(readerPageIndex + 1)
@@ -1312,6 +1340,11 @@ private fun FutonDesktopApp() {
                         onEinkFlashEnabledChange = { readerEinkFlashEnabled = it },
                         einkFlashColor = readerEinkFlashColor,
                         onEinkFlashColorChange = { readerEinkFlashColor = it },
+                        einkHardwareAvailable = readerEinkHardwareAvailable,
+                        einkHardwareRefresh = readerEinkHardwareRefresh,
+                        onEinkHardwareRefreshChange = { readerEinkHardwareRefresh = it },
+                        einkWaveform = readerEinkWaveform,
+                        onEinkWaveformChange = { readerEinkWaveform = it },
                         cropPercent = readerCropPercent,
                         onCropPercentChange = { readerCropPercent = it },
                         tapLeftAction = readerTapLeftAction,
@@ -1329,6 +1362,13 @@ private fun FutonDesktopApp() {
                                 val image = if (readerEinkMode) {
                                     page.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
                                 } else page.image
+                                if (readerEinkMode && readerEinkHardwareRefresh && image != null) {
+                                    DesktopEInkHardwareController.refresh(
+                                        image,
+                                        readerEinkWaveform,
+                                        readerEinkFlashEnabled,
+                                    )
+                                }
                                 ReaderPageContent(image = image?.toComposeImageBitmap(), text = page.text)
                             } else {
                                 val imageUrl = remotePageUrls.getOrNull(index)
@@ -1339,6 +1379,9 @@ private fun FutonDesktopApp() {
                                             selectedParser,
                                             imageUrl,
                                             if (readerEinkMode) readerEinkToneLevels else null,
+                                            refreshHardware = readerEinkMode && readerEinkHardwareRefresh,
+                                            hardwareWaveform = readerEinkWaveform,
+                                            hardwareFlash = readerEinkFlashEnabled,
                                         )
                                     } else null,
                                 )
@@ -2138,6 +2181,11 @@ private fun ReaderScreen(
     onEinkFlashEnabledChange: (Boolean) -> Unit,
     einkFlashColor: String,
     onEinkFlashColorChange: (String) -> Unit,
+    einkHardwareAvailable: Boolean,
+    einkHardwareRefresh: Boolean,
+    onEinkHardwareRefreshChange: (Boolean) -> Unit,
+    einkWaveform: String,
+    onEinkWaveformChange: (String) -> Unit,
     cropPercent: Int,
     onCropPercentChange: (Int) -> Unit,
     tapLeftAction: ReaderTapAction,
@@ -2164,6 +2212,7 @@ private fun ReaderScreen(
     var zoomMenuExpanded by remember { mutableStateOf(false) }
     var flashColorMenuExpanded by remember { mutableStateOf(false) }
     var einkToneMenuExpanded by remember { mutableStateOf(false) }
+    var einkWaveformMenuExpanded by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var flashVisible by remember { mutableStateOf(false) }
     var previousFlashPage by remember { mutableStateOf(pageIndex) }
@@ -2329,6 +2378,32 @@ private fun ReaderScreen(
                 OutlinedButton(onClick = { onEinkFlashEnabledChange(!einkFlashEnabled) }) {
                     Text(if (einkFlashEnabled) "Flash on turn" else "No flash")
                 }
+                OutlinedButton(
+                    onClick = { onEinkHardwareRefreshChange(!einkHardwareRefresh) },
+                    enabled = einkMode && einkHardwareAvailable,
+                ) {
+                    Text(if (einkHardwareRefresh) "Device refresh on" else "Device refresh off")
+                }
+                Box {
+                    OutlinedButton(
+                        onClick = { einkWaveformMenuExpanded = true },
+                        enabled = einkMode && einkHardwareAvailable && einkHardwareRefresh,
+                    ) { Text("Waveform " + einkWaveform) }
+                    DropdownMenu(
+                        expanded = einkWaveformMenuExpanded,
+                        onDismissRequest = { einkWaveformMenuExpanded = false },
+                    ) {
+                        DesktopEInkHardwareController.supportedWaveforms.sorted().forEach { waveform ->
+                            DropdownMenuItem(
+                                text = { Text(waveform) },
+                                onClick = {
+                                    onEinkWaveformChange(waveform)
+                                    einkWaveformMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
                 Box {
                     OutlinedButton(onClick = { flashColorMenuExpanded = true }) { Text("Flash " + einkFlashColor.lowercase()) }
                     DropdownMenu(expanded = flashColorMenuExpanded, onDismissRequest = { flashColorMenuExpanded = false }) {
@@ -2351,6 +2426,14 @@ private fun ReaderScreen(
                         }
                     }
                 }
+            }
+            if (einkMode && !einkHardwareAvailable) {
+                Text(
+                    "Hardware refresh unavailable. Install a device-specific FBInk build with waveform support; " +
+                        "set FUTON_FBINK to its executable. Software E-Ink rendering remains active.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Crop", color = Muted, fontSize = 12.sp)
@@ -3802,6 +3885,9 @@ private suspend fun loadRemoteImage(
     parser: MangaParser?,
     url: String,
     einkToneLevels: Int? = null,
+    refreshHardware: Boolean = false,
+    hardwareWaveform: String = "AUTO",
+    hardwareFlash: Boolean = false,
 ): ImageBitmap? {
     val builder = Request.Builder().url(url).get()
     parser?.source?.let { builder.tag(org.koitharu.kotatsu.parsers.model.MangaSource::class.java, it) }
@@ -3827,6 +3913,9 @@ private suspend fun loadRemoteImage(
         )?.let { throw IOException(it) }
         val decoded = DesktopImageDecoder.decode(bytes) ?: return@use null
         val rendered = einkToneLevels?.let { DesktopEInkRenderer.render(decoded, it) } ?: decoded
+        if (refreshHardware && einkToneLevels != null) {
+            DesktopEInkHardwareController.refresh(rendered, hardwareWaveform, hardwareFlash)
+        }
         rendered.toComposeImageBitmap()
     }
 }
