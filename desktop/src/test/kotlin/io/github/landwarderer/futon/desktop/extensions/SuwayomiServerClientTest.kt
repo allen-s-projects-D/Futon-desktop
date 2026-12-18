@@ -291,7 +291,7 @@ class SuwayomiServerClientTest {
         assertEquals("101", manga.id)
         assertEquals("Example", manga.title)
         assertEquals("https://manga.example/manga/example", manga.url)
-        assertEquals("https://localhost:4567/api/v1/manga/101/thumbnail", manga.coverUrl)
+        assertEquals("http://localhost:4567/api/v1/manga/101/thumbnail", manga.coverUrl)
         assertEquals(listOf("Adventure", "Fantasy"), manga.genres)
 
         val chapter = source.chapters(manga).single()
