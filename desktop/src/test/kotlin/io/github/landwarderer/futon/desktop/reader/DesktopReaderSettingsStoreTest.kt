@@ -21,6 +21,7 @@ class DesktopReaderSettingsStoreTest {
                 orientationMode = "LANDSCAPE_SPREAD",
                 rotationDegrees = 90,
                 einkMode = true,
+                einkToneLevels = 16,
                 einkFlashEnabled = true,
                 einkFlashColor = "BLACK",
                 cropPercent = 12,
@@ -39,6 +40,7 @@ class DesktopReaderSettingsStoreTest {
         assertEquals("LANDSCAPE_SPREAD", restored.orientationMode)
         assertEquals(90, restored.rotationDegrees)
         assertTrue(restored.einkMode)
+        assertEquals(16, restored.einkToneLevels)
         assertTrue(restored.einkFlashEnabled)
         assertEquals("BLACK", restored.einkFlashColor)
         assertEquals(12, restored.cropPercent)
@@ -61,6 +63,9 @@ class DesktopReaderSettingsStoreTest {
         }
         assertFailsWith<IllegalArgumentException> {
             store.save(DesktopReaderSettings(rotationDegrees = 45))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            store.save(DesktopReaderSettings(einkToneLevels = 8))
         }
         assertFailsWith<IllegalArgumentException> {
             store.save(DesktopReaderSettings(tapLeftAction = "EXECUTE_COMMAND"))

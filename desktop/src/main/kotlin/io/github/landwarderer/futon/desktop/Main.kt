@@ -399,6 +399,7 @@ private fun FutonDesktopApp() {
     }
     var readerRotationDegrees by remember { mutableStateOf(savedReaderSettings.rotationDegrees) }
     var readerEinkMode by remember { mutableStateOf(savedReaderSettings.einkMode) }
+    var readerEinkToneLevels by remember { mutableStateOf(savedReaderSettings.einkToneLevels) }
     var readerEinkFlashEnabled by remember { mutableStateOf(savedReaderSettings.einkFlashEnabled) }
     var readerEinkFlashColor by remember {
         mutableStateOf(runCatching { savedReaderSettings.einkFlashColor }.getOrDefault("WHITE"))
@@ -463,6 +464,7 @@ private fun FutonDesktopApp() {
         readerOrientationMode,
         readerRotationDegrees,
         readerEinkMode,
+        readerEinkToneLevels,
         readerEinkFlashEnabled,
         readerEinkFlashColor,
         readerCropPercent,
@@ -482,6 +484,7 @@ private fun FutonDesktopApp() {
                 orientationMode = readerOrientationMode.name,
                 rotationDegrees = readerRotationDegrees,
                 einkMode = readerEinkMode,
+                einkToneLevels = readerEinkToneLevels,
                 einkFlashEnabled = readerEinkFlashEnabled,
                 einkFlashColor = readerEinkFlashColor,
                 cropPercent = readerCropPercent,
@@ -822,24 +825,30 @@ private fun FutonDesktopApp() {
             val local = localReaderItem
             if (local != null) {
                 val currentPage = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, readerPageIndex) }
-                readerImage = currentPage.image?.toComposeImageBitmap()
+                val currentImage = if (readerEinkMode) {
+                    currentPage.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
+                } else currentPage.image
+                readerImage = currentImage?.toComposeImageBitmap()
                 readerText = currentPage.text
                 if (readerPageIndex + 1 < local.pageCount) {
                     val nextPage = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, readerPageIndex + 1) }
-                    readerNextImage = nextPage.image?.toComposeImageBitmap()
+                    val nextImage = if (readerEinkMode) {
+                        nextPage.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
+                    } else nextPage.image
+                    readerNextImage = nextImage?.toComposeImageBitmap()
                     readerNextText = nextPage.text
                 }
             } else {
                 val imageUrl = remotePageUrls.getOrNull(readerPageIndex)
                 if (imageUrl != null) {
                     readerImage = withContext(Dispatchers.IO) {
-                        loadRemoteImage(parserContext, selectedParser, imageUrl)
+                        loadRemoteImage(parserContext, selectedParser, imageUrl, if (readerEinkMode) readerEinkToneLevels else null)
                     }
                 }
                 val nextImageUrl = remotePageUrls.getOrNull(readerPageIndex + 1)
                 if (nextImageUrl != null) {
                     readerNextImage = withContext(Dispatchers.IO) {
-                        loadRemoteImage(parserContext, selectedParser, nextImageUrl)
+                        loadRemoteImage(parserContext, selectedParser, nextImageUrl, if (readerEinkMode) readerEinkToneLevels else null)
                     }
                 }
             }
@@ -1268,6 +1277,8 @@ private fun FutonDesktopApp() {
                         onRotationDegreesChange = { readerRotationDegrees = it },
                         einkMode = readerEinkMode,
                         onEinkModeChange = { readerEinkMode = it },
+                        einkToneLevels = readerEinkToneLevels,
+                        onEinkToneLevelsChange = { readerEinkToneLevels = it },
                         einkFlashEnabled = readerEinkFlashEnabled,
                         onEinkFlashEnabledChange = { readerEinkFlashEnabled = it },
                         einkFlashColor = readerEinkFlashColor,
@@ -1286,12 +1297,20 @@ private fun FutonDesktopApp() {
                             val local = localReaderItem
                             if (local != null) {
                                 val page = withContext(Dispatchers.IO) { DesktopMediaService.loadPage(local, index) }
-                                ReaderPageContent(image = page.image?.toComposeImageBitmap(), text = page.text)
+                                val image = if (readerEinkMode) {
+                                    page.image?.let { DesktopEInkRenderer.render(it, readerEinkToneLevels) }
+                                } else page.image
+                                ReaderPageContent(image = image?.toComposeImageBitmap(), text = page.text)
                             } else {
                                 val imageUrl = remotePageUrls.getOrNull(index)
                                 ReaderPageContent(
                                     image = if (imageUrl != null) withContext(Dispatchers.IO) {
-                                        loadRemoteImage(parserContext, selectedParser, imageUrl)
+                                        loadRemoteImage(
+                                            parserContext,
+                                            selectedParser,
+                                            imageUrl,
+                                            if (readerEinkMode) readerEinkToneLevels else null,
+                                        )
                                     } else null,
                                 )
                             }
@@ -2084,6 +2103,8 @@ private fun ReaderScreen(
     onRotationDegreesChange: (Int) -> Unit,
     einkMode: Boolean,
     onEinkModeChange: (Boolean) -> Unit,
+    einkToneLevels: Int,
+    onEinkToneLevelsChange: (Int) -> Unit,
     einkFlashEnabled: Boolean,
     onEinkFlashEnabledChange: (Boolean) -> Unit,
     einkFlashColor: String,
@@ -2113,6 +2134,7 @@ private fun ReaderScreen(
     var rightActionMenuExpanded by remember { mutableStateOf(false) }
     var zoomMenuExpanded by remember { mutableStateOf(false) }
     var flashColorMenuExpanded by remember { mutableStateOf(false) }
+    var einkToneMenuExpanded by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var flashVisible by remember { mutableStateOf(false) }
     var previousFlashPage by remember { mutableStateOf(pageIndex) }
@@ -2248,6 +2270,19 @@ private fun ReaderScreen(
                         }
                     }
                     OutlinedButton(onClick = { onEinkModeChange(!einkMode) }) { Text(if (einkMode) "E-Ink on" else "E-Ink off") }
+                    Box {
+                        OutlinedButton(onClick = { einkToneMenuExpanded = true }, enabled = einkMode) {
+                            Text("$einkToneLevels levels")
+                        }
+                        DropdownMenu(expanded = einkToneMenuExpanded, onDismissRequest = { einkToneMenuExpanded = false }) {
+                            listOf(2, 4, 16).forEach { levels ->
+                                DropdownMenuItem(text = { Text("$levels tone levels") }, onClick = {
+                                    onEinkToneLevelsChange(levels)
+                                    einkToneMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
                 OutlinedButton(onClick = {
                     onRotationDegreesChange((rotationDegrees + 90) % 360)
                 }) { Text("Rotate " + rotationDegrees + "°") }
@@ -3482,6 +3517,7 @@ private suspend fun loadRemoteImage(
     context: DesktopMangaLoaderContext,
     parser: MangaParser?,
     url: String,
+    einkToneLevels: Int? = null,
 ): ImageBitmap? {
     val builder = Request.Builder().url(url).get()
     parser?.source?.let { builder.tag(org.koitharu.kotatsu.parsers.model.MangaSource::class.java, it) }
@@ -3489,7 +3525,9 @@ private suspend fun loadRemoteImage(
     return context.httpClient.newCall(builder.build()).execute().use { response ->
         if (!response.isSuccessful) return@use null
         val bytes = response.body?.bytes() ?: return@use null
-        DesktopImageDecoder.decode(bytes)?.toComposeImageBitmap()
+        val decoded = DesktopImageDecoder.decode(bytes) ?: return@use null
+        val rendered = einkToneLevels?.let { DesktopEInkRenderer.render(decoded, it) } ?: decoded
+        rendered.toComposeImageBitmap()
     }
 }
 
@@ -4580,8 +4618,9 @@ private fun ExtensionManagementScreen(
                                 loading = true
                                 error = null
                                 try {
-                                    selectedManga = manga
-                                    chapters = source.chapters(manga)
+                                    val detailedManga = source.details(manga)
+                                    selectedManga = detailedManga
+                                    chapters = source.chapters(detailedManga)
                                 } catch (failure: CancellationException) {
                                     throw failure
                                 } catch (failure: Throwable) {

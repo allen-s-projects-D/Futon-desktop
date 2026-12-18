@@ -26,6 +26,7 @@ interface FutonDesktopSource {
     suspend fun chapters(manga: FutonDesktopManga): List<FutonDesktopChapter>
     suspend fun read(chapter: FutonDesktopChapter): String
 
+    suspend fun details(manga: FutonDesktopManga): FutonDesktopManga = manga
     suspend fun search(query: String, page: Int, filters: List<FutonDesktopFilter>): List<FutonDesktopManga> =
         search(query)
 
@@ -145,6 +146,9 @@ private class FutonMihonSourceAdapter(
 
     override suspend fun search(query: String): List<FutonDesktopManga> =
         search(query, 1, emptyList())
+
+    override suspend fun details(manga: FutonDesktopManga): FutonDesktopManga =
+        delegate.getMangaDetails(manga.toMihon()).toDesktop()
 
     override suspend fun search(
         query: String,

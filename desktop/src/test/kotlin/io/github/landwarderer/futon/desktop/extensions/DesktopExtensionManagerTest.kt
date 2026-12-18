@@ -52,6 +52,8 @@ class DesktopExtensionManagerTest {
                     override val lang = "en"
                     override val baseUrl = "https://example.org"
                     override val supportsLatest = true
+                    override suspend fun getMangaDetails(manga: FutonMihonManga) =
+                        manga.copy(description = "Full details from source", author = "A. Author")
 
                     override suspend fun getPopularManga(page: Int) = listOf(
                         FutonMihonManga("1", "Popular", "https://example.org/1"),
@@ -76,6 +78,9 @@ class DesktopExtensionManagerTest {
         val source = extension.createSources().single()
         assertEquals("en", source.language)
         assertEquals("https://example.org", source.baseUrl)
+        val detailed = source.details(FutonDesktopManga("3", "Glass", "https://example.org/3"))
+        assertEquals("Full details from source", detailed.description)
+        assertEquals("A. Author", detailed.author)
         assertEquals("Popular", source.popular(1).single().title)
         assertEquals("Latest", source.latestUpdates(1).single().title)
         assertEquals("query", source.search("query").single().title)
