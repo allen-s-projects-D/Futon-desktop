@@ -13,15 +13,17 @@ class DesktopEInkHardwareControllerTest {
     fun reportsUnavailableWhenGenericBuildDoesNotExposeWaveformControl() {
         val directory = Files.createTempDirectory("futon-fbink-generic")
         val executable = directory.resolve("fbink")
+        val dollar = '$'
         writeExecutable(
             executable,
-            """#!/bin/sh
-if [ "$1" = "--help" ]; then
-  printf '%s\n' 'Usage: fbink --image file=PATH'
-  exit 0
-fi
-exit 99
-""",
+            """
+            #!/bin/sh
+            if [ "${dollar}1" = "--help" ]; then
+              printf '%s\\n' 'Usage: fbink --image file=PATH'
+              exit 0
+            fi
+            exit 99
+            """.trimIndent(),
         )
 
         assertFalse(DesktopEInkHardwareController.isAvailable(executable.toString()))
@@ -32,21 +34,27 @@ exit 99
         val directory = Files.createTempDirectory("futon-fbink-device")
         val executable = directory.resolve("fbink")
         val argumentsFile = directory.resolve("arguments.txt")
+        val dollar = '$'
         writeExecutable(
             executable,
-            """#!/bin/sh
-if [ "$1" = "--help" ]; then
-  printf '%s\n' 'Usage: fbink --image --waveform'
-  exit 0
-fi
-printf '%s\n' "$@" > "$argumentsFile"
-for argument in "$@"; do
-  case "$argument" in
-    file=*) test -s "${argument#file=}" || exit 22 ;;
-  esac
-done
-exit 0
-""",
+            """
+            #!/bin/sh
+            if [ "${dollar}1" = "--help" ]; then
+              printf '%s\\n' 'Usage: fbink --image --waveform'
+              exit 0
+            fi
+            printf '%s\\n' "${dollar}@" > "$argumentsFile"
+            for argument in "${dollar}@"; do
+              case "${dollar}argument" in
+                file=*)
+                  image_argument="${dollar}{argument#file=}"
+                  image_path="${dollar}{image_argument%%,*}"
+                  test -s "${dollar}image_path" || exit 22
+                  ;;
+              esac
+            done
+            exit 0
+            """.trimIndent(),
         )
 
         val image = BufferedImage(8, 6, BufferedImage.TYPE_BYTE_GRAY)
@@ -64,7 +72,9 @@ exit 0
         assertTrue(arguments.contains("-f"))
         assertTrue(arguments.contains("-w"))
         val imageArgument = arguments.first { it.startsWith("file=") }
-        assertFalse(Files.exists(Path.of(imageArgument.removePrefix("file="))))
+        assertTrue(imageArgument.endsWith(",w=-2,h=-2"))
+        val imagePath = imageArgument.removePrefix("file=").substringBefore(',')
+        assertFalse(Files.exists(Path.of(imagePath)))
     }
 
     private fun writeExecutable(path: Path, script: String) {
