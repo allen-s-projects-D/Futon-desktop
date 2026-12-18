@@ -33,7 +33,7 @@ class DesktopImageDecoderTest {
     @Test
     fun registersBundledTwelveMonkeysReaders() {
         ImageIO.scanForPlugins()
-        val expectedSuffixes = setOf("pcx", "psd", "pnm", "tga", "icns", "iff", "hdr", "sgi", "xwd")
+        val expectedSuffixes = setOf("pcx", "psd", "pbm", "pgm", "ppm", "pfm", "tga", "icns", "iff", "hdr", "sgi", "xwd")
         val availableSuffixes = ImageIO.getReaderFileSuffixes().map(String::lowercase).toSet()
         val missing = expectedSuffixes - availableSuffixes
         assertTrue(
