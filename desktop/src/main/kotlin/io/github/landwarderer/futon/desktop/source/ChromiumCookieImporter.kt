@@ -44,9 +44,9 @@ object ChromiumCookieImporter {
             if (!Files.isDirectory(root.path)) return@flatMap emptyList()
             runCatching {
                 Files.list(root.path).use { dirs ->
-                    dirs.filter(Files::isDirectory).map { dir ->
+                    dirs.filter { Files.isDirectory(it) }.map { dir ->
                         val db = sequenceOf(dir.resolve("Network/Cookies"), dir.resolve("Cookies"))
-                            .firstOrNull(Files::isRegularFile)
+                            .firstOrNull { Files.isRegularFile(it) }
                         db?.let { ChromiumCookieProfile(root.label, dir.fileName.toString(), dir, it, root.application) }
                     }.filter { it != null }.map { it!! }.toList()
                 }

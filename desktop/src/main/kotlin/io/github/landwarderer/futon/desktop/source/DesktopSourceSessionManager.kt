@@ -122,8 +122,7 @@ class DesktopSourceSessionManager(
         } + imported).distinctBy { it.name + ":" + it.domain + ":" + it.path }
         val session = previous.copy(browserCookies = merged, updatedAt = System.currentTimeMillis())
         sessions[sourceName] = session
-        val persisted = secretStore.isAvailable() &&
-            secretStore.put(secretKey(sourceName), json.encodeToString(session))
+        val persisted = persistSession(sourceName, session)
         val message = if (persisted) {
             "Imported " + cookies.size + " browser cookies and saved persistent cookies in Linux Secret Service."
         } else {
