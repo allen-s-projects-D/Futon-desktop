@@ -45,7 +45,7 @@ data class DesktopNovelReaderSettings(
     }
 
     companion object {
-        val THEMES = setOf("DARK", "LIGHT", "OLED", "SEPIA", "CUSTOM")
+        val THEMES = setOf("DARK", "LIGHT", "OLED", "AMOLED", "SEPIA", "CUSTOM")
         val FONT_FAMILIES = setOf("serif", "sans-serif", "monospace")
         val TEXT_ALIGNMENTS = setOf("LEFT", "JUSTIFY")
         val READING_MODES = setOf("CONTINUOUS_SCROLL", "PAGED")
