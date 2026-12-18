@@ -12,6 +12,10 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
+import io.github.landwarderer.futon.desktop.security.InMemoryDesktopSecretStore
+import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
+import okhttp3.Cookie
+import java.io.IOException
 
 class DesktopNovelServiceTest {
     @Test
@@ -58,6 +62,75 @@ class DesktopNovelServiceTest {
             )
         }
     }
+
+    @Test
+    fun novelRequestsUseSavedHeadersAndImportedBrowserCookies() = kotlinx.coroutines.runBlocking {
+        val sessions = DesktopSourceSessionManager(InMemoryDesktopSecretStore())
+        sessions.save("FreeWebNovel", "X-Reader-Token: reader-token", "manual_session=manual")
+        sessions.importBrowserCookies(
+            "FreeWebNovel",
+            listOf(
+                Cookie.Builder()
+                    .name("browser_session")
+                    .value("browser-value")
+                    .hostOnlyDomain("freewebnovel.com")
+                    .path("/")
+                    .build(),
+            ),
+        )
+        var captured: Request? = null
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                captured = chain.request()
+                val html = """
+                    <div class="li-row">
+                      <h3 class="tit"><a href="/novel/glass">The Glass Archive</a></h3>
+                      <div class="pic"><img src="/covers/glass.jpg"></div>
+                    </div>
+                """.trimIndent()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(html.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val results = DesktopNovelService(client, sessions).search("freewebnovel", "glass")
+
+        assertEquals("The Glass Archive", results.single().title)
+        assertEquals("reader-token", captured?.header("X-Reader-Token"))
+        assertTrue(captured?.header("Cookie").orEmpty().contains("manual_session=manual"))
+        assertTrue(captured?.header("Cookie").orEmpty().contains("browser_session=browser-value"))
+    }
+
+    @Test
+    fun novelRequestsExplainManualBrowserVerificationWithoutAttemptingChallengeBypass() =
+        kotlinx.coroutines.runBlocking {
+            val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(403)
+                        .message("Forbidden")
+                        .body(
+                            "<html><title>Just a moment...</title><div id='cf-chl-widget'>Verify you are human</div></html>"
+                                .toResponseBody("text/html; charset=utf-8".toMediaType()),
+                        )
+                        .build()
+                }
+                .build()
+
+            val error = kotlin.test.assertFailsWith<IOException> {
+                DesktopNovelService(client).search("freewebnovel", "glass")
+            }
+
+            assertTrue(error.message.orEmpty().contains("complete any verification manually"))
+            assertTrue(error.message.orEmpty().contains("does not solve CAPTCHA"))
+        }
 
     @Test
     fun lnoriFiltersRequireEveryIncludedTagAndExcludeAnyExcludedTag() {
