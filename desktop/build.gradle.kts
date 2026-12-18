@@ -75,6 +75,18 @@ dependencies {
     add("testRuntimeOnly", "org.adelheid:leblon-imageio-avif:0.3.0")
     add("testImplementation", "org.adelheid:leblon-imageio-avif:0.3.0")
 
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-bmp:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-hdr:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-icns:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-iff:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-jpeg:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-pcx:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-pict:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-pnm:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-psd:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-sgi:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-tga:3.15.3")
+    add("testImplementation", "com.twelvemonkeys.imageio:imageio-xwd:3.15.3")
     add("testImplementation", "org.jetbrains.kotlin:kotlin-test:2.2.10")
     add("testImplementation", "org.junit.jupiter:junit-jupiter:5.12.2")
 }
