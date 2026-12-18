@@ -4,6 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.assertFailsWith
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -119,6 +124,53 @@ class DesktopNovelServiceTest {
             listOf("Volume One", "Volume Two"),
             service.parseLnoriChapterHtml(source, "${source.baseUrl}/series/archive", fallback).map { it.title },
         )
+    }
+
+    @Test
+    fun searchesLNCrawlerApiAndPreservesSuggestedTranslation() = kotlinx.coroutines.runBlocking {
+        val source = DesktopNovelCatalog.sources.first { it.id == "lncrawler" }
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                assertEquals("GET", chain.request().method)
+                assertTrue(chain.request().url.toString().contains("page=2"))
+                val body = """{"results":[{"slug":"glass-archive","suggested_source":{"title":"The Glass Archive","source_slug":"novelhulkcom","source_name":"Novel Hulk","cover_url":"https://api.lncrawler.monster/covers/glass.jpg","authors":["A. Author"]}}]}"""
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val result = DesktopNovelService(client).search("lncrawler", "glass", 2)
+        assertEquals(1, result.size)
+        assertEquals("The Glass Archive", result.single().title)
+        assertEquals("novelhulkcom", result.single().apiSourceSlug)
+        assertEquals("Novel Hulk", result.single().apiSourceName)
+        assertEquals("A. Author", result.single().author)
+    }
+
+    @Test
+    fun searchesKatNovelsThroughItsWordPressAjaxEndpoint() = kotlinx.coroutines.runBlocking {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                assertEquals("POST", chain.request().method)
+                assertTrue(chain.request().url.encodedPath.endsWith("/wp-admin/admin-ajax.php"))
+                val body = """{"success":true,"data":[{"title":"The Glass Archive","url":"/novel/42/glass-archive/"}]}"""
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val result = DesktopNovelService(client).search("katnovels", "glass", 1)
+        assertEquals(1, result.size)
+        assertEquals("The Glass Archive", result.single().title)
+        assertTrue(result.single().url.endsWith("/novel/42/glass-archive/"))
     }
 
     @Test

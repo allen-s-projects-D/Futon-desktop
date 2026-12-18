@@ -212,7 +212,6 @@ class DesktopNovelService(
         if (source.id == "lncrawler") return detailsLncrawler(source, novel)
         if (source.id == "lunovel") return detailsLuNovel(source, novel)
         if (source.id == "lnori") return detailsLnori(source, novel)
-        if (source.id == "lnori") return detailsLnori(source, novel)
         if (source.id == "scrollerspub") {
             val slugOrId = url.trimEnd('/').substringAfterLast('/')
             val response = Json.parseToJsonElement(
