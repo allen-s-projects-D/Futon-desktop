@@ -180,11 +180,12 @@ jobs:
           # Minimal CI images may omit the standard XDG system menu directory.
           sudo mkdir -p /usr/share/desktop-directories
           sudo apt-get install --yes "$DEB_PATH"
-          command -v futon
-          futon --version | grep -F "Futon Desktop 10.0.0"
-          bash desktop/scripts/verify-linux-install.sh
+          FUTON_BIN="/opt/futon/bin/futon"
+          test -x "$FUTON_BIN"
+          "$FUTON_BIN" --version | grep -F "Futon Desktop 10.0.0"
+          FUTON_BIN="$FUTON_BIN" bash desktop/scripts/verify-linux-install.sh
           set +e
-          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 futon
+          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 "$FUTON_BIN"
           GUI_STATUS=$?
           set -e
           if [[ "$GUI_STATUS" -ne 124 && "$GUI_STATUS" -ne 137 ]]; then
@@ -244,7 +245,7 @@ jobs:
               apt-get update
               mkdir -p /usr/share/desktop-directories
               apt-get install --yes /artifacts/*.deb
-              futon --version | grep -F "Futon Desktop 10.0.0"
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               dpkg -s futon >/dev/null
             '
 
@@ -257,7 +258,7 @@ jobs:
             fedora:latest bash -lc '
               mkdir -p /usr/share/desktop-directories
               dnf install --assumeyes /artifacts/*.rpm
-              futon --version | grep -F "Futon Desktop 10.0.0"
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
             '
 
