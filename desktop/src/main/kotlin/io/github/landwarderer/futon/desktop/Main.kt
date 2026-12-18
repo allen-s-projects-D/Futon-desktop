@@ -120,6 +120,7 @@ import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
+import io.github.landwarderer.futon.desktop.reader.DesktopEInkHardwareController
 import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
@@ -419,6 +420,9 @@ private fun FutonDesktopApp() {
     var readerEinkFlashColor by remember {
         mutableStateOf(runCatching { savedReaderSettings.einkFlashColor }.getOrDefault("WHITE"))
     }
+    var readerEinkHardwareRefresh by remember { mutableStateOf(savedReaderSettings.einkHardwareRefresh) }
+    var readerEinkWaveform by remember { mutableStateOf(savedReaderSettings.einkWaveform) }
+    var readerEinkHardwareAvailable by remember { mutableStateOf(false) }
     var readerCropPercent by remember { mutableStateOf(savedReaderSettings.cropPercent) }
     var readerTapLeftAction by remember {
         mutableStateOf(runCatching { ReaderTapAction.valueOf(savedReaderSettings.tapLeftAction) }.getOrDefault(ReaderTapAction.PREVIOUS))
@@ -446,6 +450,12 @@ private fun FutonDesktopApp() {
     var sourceTestRunning by remember { mutableStateOf(false) }
     var sourceTestMessage by remember { mutableStateOf<String?>(null) }
     var pendingOfflineNovel by remember { mutableStateOf<DesktopNovelDownloadItem?>(null) }
+
+    LaunchedEffect(Unit) {
+        readerEinkHardwareAvailable = withContext(Dispatchers.IO) {
+            DesktopEInkHardwareController.isAvailable()
+        }
+    }
 
     fun refreshLibrary() {
         library = runCatching { libraryStore.load() }.getOrElse {
@@ -482,6 +492,8 @@ private fun FutonDesktopApp() {
         readerEinkToneLevels,
         readerEinkFlashEnabled,
         readerEinkFlashColor,
+        readerEinkHardwareRefresh,
+        readerEinkWaveform,
         readerCropPercent,
         readerTapLeftAction,
         readerTapCenterAction,
@@ -502,6 +514,8 @@ private fun FutonDesktopApp() {
                 einkToneLevels = readerEinkToneLevels,
                 einkFlashEnabled = readerEinkFlashEnabled,
                 einkFlashColor = readerEinkFlashColor,
+                einkHardwareRefresh = readerEinkHardwareRefresh,
+                einkWaveform = readerEinkWaveform,
                 cropPercent = readerCropPercent,
                 tapLeftAction = readerTapLeftAction.name,
                 tapCenterAction = readerTapCenterAction.name,
