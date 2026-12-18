@@ -883,6 +883,31 @@ class DesktopNovelServiceTest {
     }
 
     @Test
+    fun parsesKatNovelsLockedAndFreeChapterBadgesLikeAndroid() {
+        val service = DesktopNovelService(OkHttpClient())
+        val source = DesktopNovelCatalog.sources.first { it.id == "katnovels" }
+        val html = """
+            <ul>
+              <li class="wp-novel-chapter premium-block">
+                <a href="/chapter/paid">Premium Chapter</a><span class="coin">10 coins</span>
+              </li>
+              <li class="wp-novel-chapter">
+                <a href="/chapter/free">Free Chapter</a><span class="coin">Free</span>
+              </li>
+              <li class="wp-novel-chapter">
+                <a href="/chapter/no-badge">Chapter Without Badge</a>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val chapters = service.parseKatNovelsChapterRows(source, html)
+
+        assertEquals(listOf("Premium Chapter", "Free Chapter", "Chapter Without Badge"), chapters.map { it.title })
+        assertEquals(listOf(true, false, false), chapters.map { it.isLocked })
+        assertEquals(listOf(0, 1, 2), chapters.map { it.index })
+    }
+
+    @Test
     fun sourceUrlResolverRejectsExternalHosts() {
         val source = DesktopNovelCatalog.sources.first { it.id == "royalroad" }
         assertFailsWith<IllegalArgumentException> { source.resolve("https://not-royalroad.example/malware") }
