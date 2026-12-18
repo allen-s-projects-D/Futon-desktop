@@ -318,8 +318,11 @@ jobs:
           docker run --rm \\
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \\
             opensuse/leap:latest bash -lc '
+              set -euo pipefail
               zypper --non-interactive refresh
-              zypper --non-interactive install /artifacts/*.rpm
+              RPM_PATH="$(find /artifacts -type f -name '*.rpm' -print -quit)"
+              test -n "$RPM_PATH"
+              zypper --non-interactive install "$RPM_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
             '
@@ -331,11 +334,16 @@ jobs:
           docker run --rm \
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             archlinux:latest bash -lc '
+              set -euo pipefail
               pacman -Sy --noconfirm --needed \
                 alsa-lib fontconfig freetype2 \
                 libx11 libxext libxrender libxtst libxi libxrandr \
                 libxfixes libxcursor libxinerama libxcb libxkbcommon
+              PORTABLE_PATH="$(find /artifacts -type f -name 'futon-linux-portable.tar.gz' -print -quit)"
+              test -n "$PORTABLE_PATH"
               mkdir -p /opt/futon
-              tar -xzf /artifacts/futon-linux-portable.tar.gz -C /opt/futon
+              tar -xzf "$PORTABLE_PATH" -C /opt/futon
+              test -x /opt/futon/bin/futon
+              test -d /opt/futon/lib/runtime
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
             '
