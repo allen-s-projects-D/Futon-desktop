@@ -81,6 +81,31 @@ data class DesktopTrackingManga(
     val coverUrl: String? = null,
 )
 
+data class DesktopTrackingLinkedEntry(
+    val service: DesktopTrackingService,
+    val sourceKey: String,
+    val externalMangaId: String,
+    val entryId: String,
+    val title: String,
+    val url: String,
+    val coverUrl: String? = null,
+)
+
+data class DesktopTrackingMetadata(
+    val service: DesktopTrackingService,
+    val externalMangaId: String,
+    val title: String,
+    val url: String,
+    val coverUrl: String? = null,
+    val synopsis: String? = null,
+    val providerStatus: String? = null,
+    val score: String? = null,
+    val progress: String? = null,
+    val chapters: String? = null,
+    val volumes: String? = null,
+    val genres: List<String> = emptyList(),
+)
+
 @Serializable
 private data class DesktopTrackingCredentials(
     val clientId: String = "",
@@ -99,6 +124,8 @@ private data class DesktopTrackingLink(
     val externalMangaId: String,
     val entryId: String,
     val title: String,
+    val externalUrl: String = "",
+    val coverUrl: String? = null,
 )
 
 private data class PendingOAuth(
@@ -398,7 +425,15 @@ class DesktopScrobblingManager(
         }
         synchronized(links) {
             links.removeAll { it.sourceKey == sourceKey && it.service == service }
-            links += DesktopTrackingLink(sourceKey, service, manga.id, entryId, manga.title)
+            links += DesktopTrackingLink(
+                sourceKey = sourceKey,
+                service = service,
+                externalMangaId = manga.id,
+                entryId = entryId,
+                title = manga.title,
+                externalUrl = manga.url,
+                coverUrl = manga.coverUrl,
+            )
             saveLinks()
         }
         return entryId
@@ -546,6 +581,157 @@ class DesktopScrobblingManager(
 
     fun linkedTitle(service: DesktopTrackingService, sourceKey: String): String? =
         synchronized(links) { links.firstOrNull { it.service == service && it.sourceKey == sourceKey }?.title }
+
+    fun linkedEntries(
+        service: DesktopTrackingService? = null,
+        sourceKey: String? = null,
+    ): List<DesktopTrackingLinkedEntry> = synchronized(links) {
+        links.filter { (service == null || it.service == service) && (sourceKey == null || it.sourceKey == sourceKey) }
+            .map {
+                DesktopTrackingLinkedEntry(
+                    service = it.service,
+                    sourceKey = it.sourceKey,
+                    externalMangaId = it.externalMangaId,
+                    entryId = it.entryId,
+                    title = it.title,
+                    url = it.externalUrl,
+                    coverUrl = it.coverUrl,
+                )
+            }
+    }
+
+    /** Removes only Futon's local association. The user's provider list entry is left untouched. */
+    fun unlink(service: DesktopTrackingService, sourceKey: String): Boolean {
+        val changed = synchronized(links) {
+            val removed = links.removeAll { it.service == service && it.sourceKey == sourceKey }
+            if (removed) saveLinks()
+            removed
+        }
+        return changed
+    }
+
+    suspend fun loadMetadata(service: DesktopTrackingService, sourceKey: String): DesktopTrackingMetadata {
+        val link = synchronized(links) {
+            links.firstOrNull { it.service == service && it.sourceKey == sourceKey }
+        } ?: throw IllegalStateException("This local manga is not linked to " + service.label + ".")
+        val token = ensureAccessToken(service)
+        val metadata = when (service) {
+            DesktopTrackingService.ANILIST -> {
+                val payload = buildJsonObject {
+                    put(
+                        "query",
+                        "query (\$entryId: Int!) { MediaList(id: \$entryId) { status score progress media { " +
+                            "id title { userPreferred } siteUrl description coverImage { large } averageScore meanScore " +
+                            "popularity chapters volumes genres } } }",
+                    )
+                    put("variables", buildJsonObject { put("entryId", link.entryId.toInt()) })
+                }
+                val response = postJson("https://graphql.anilist.co", payload, token)
+                val listEntry = response["data"]!!.jsonObject["MediaList"]!!.jsonObject
+                val media = listEntry["media"]!!.jsonObject
+                DesktopTrackingMetadata(
+                    service = service,
+                    externalMangaId = link.externalMangaId,
+                    title = media["title"]?.jsonObject?.get("userPreferred")?.jsonPrimitive?.contentOrNull ?: link.title,
+                    url = media["siteUrl"]?.jsonPrimitive?.contentOrNull ?: link.externalUrl,
+                    coverUrl = media["coverImage"]?.jsonObject?.get("large")?.jsonPrimitive?.contentOrNull ?: link.coverUrl,
+                    synopsis = media["description"]?.jsonPrimitive?.contentOrNull,
+                    providerStatus = listEntry["status"]?.jsonPrimitive?.contentOrNull,
+                    score = listEntry["score"]?.jsonPrimitive?.contentOrNull,
+                    progress = listEntry["progress"]?.jsonPrimitive?.contentOrNull,
+                    chapters = media["chapters"]?.jsonPrimitive?.contentOrNull,
+                    volumes = media["volumes"]?.jsonPrimitive?.contentOrNull,
+                    genres = media["genres"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+                )
+            }
+            DesktopTrackingService.MYANIMELIST -> {
+                val response = getJson(
+                    "https://api.myanimelist.net/v2/manga/" + link.externalMangaId +
+                        "?fields=id,title,main_picture,synopsis,mean,rank,popularity,num_chapters,num_volumes,genres,my_list_status",
+                    token,
+                )
+                val listEntry = response["my_list_status"]?.jsonObject
+                val picture = response["main_picture"]?.jsonObject
+                DesktopTrackingMetadata(
+                    service = service,
+                    externalMangaId = link.externalMangaId,
+                    title = response["title"]?.jsonPrimitive?.contentOrNull ?: link.title,
+                    url = link.externalUrl.ifBlank { "https://myanimelist.net/manga/" + link.externalMangaId },
+                    coverUrl = picture?.get("large")?.jsonPrimitive?.contentOrNull
+                        ?: picture?.get("medium")?.jsonPrimitive?.contentOrNull ?: link.coverUrl,
+                    synopsis = response["synopsis"]?.jsonPrimitive?.contentOrNull,
+                    providerStatus = listEntry?.get("status")?.jsonPrimitive?.contentOrNull,
+                    score = listEntry?.get("score")?.jsonPrimitive?.contentOrNull,
+                    progress = listEntry?.get("num_chapters_read")?.jsonPrimitive?.contentOrNull,
+                    chapters = response["num_chapters"]?.jsonPrimitive?.contentOrNull,
+                    volumes = response["num_volumes"]?.jsonPrimitive?.contentOrNull,
+                    genres = response["genres"]?.jsonArray?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.orEmpty(),
+                )
+            }
+            DesktopTrackingService.KITSU -> {
+                val response = getJson(
+                    "https://kitsu.app/api/edge/library-entries/" + link.entryId + "?include=manga",
+                    token,
+                    KITSU_MEDIA_TYPE,
+                )
+                val entryAttrs = response["data"]?.jsonObject?.get("attributes")?.jsonObject
+                val manga = response["included"]?.jsonArray?.map { it.jsonObject }
+                    ?.firstOrNull { it["type"]?.jsonPrimitive?.contentOrNull == "manga" }
+                val attrs = manga?.get("attributes")?.jsonObject
+                val posters = attrs?.get("posterImage")?.jsonObject
+                DesktopTrackingMetadata(
+                    service = service,
+                    externalMangaId = link.externalMangaId,
+                    title = attrs?.get("canonicalTitle")?.jsonPrimitive?.contentOrNull ?: link.title,
+                    url = link.externalUrl.ifBlank { "https://kitsu.app/manga/" + (attrs?.get("slug")?.jsonPrimitive?.contentOrNull ?: link.externalMangaId) },
+                    coverUrl = posters?.get("large")?.jsonPrimitive?.contentOrNull
+                        ?: posters?.get("small")?.jsonPrimitive?.contentOrNull ?: link.coverUrl,
+                    synopsis = attrs?.get("synopsis")?.jsonPrimitive?.contentOrNull,
+                    providerStatus = entryAttrs?.get("status")?.jsonPrimitive?.contentOrNull,
+                    score = entryAttrs?.get("ratingTwenty")?.jsonPrimitive?.contentOrNull,
+                    progress = entryAttrs?.get("progress")?.jsonPrimitive?.contentOrNull,
+                    chapters = attrs?.get("chapterCount")?.jsonPrimitive?.contentOrNull,
+                    volumes = attrs?.get("volumeCount")?.jsonPrimitive?.contentOrNull,
+                    genres = attrs?.get("categories")?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty(),
+                )
+            }
+            DesktopTrackingService.SHIKIMORI -> {
+                val response = getJson("https://shikimori.one/api/v2/mangas/" + link.externalMangaId, token)
+                val picture = response["image"]?.jsonObject
+                val urlPart = response["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                DesktopTrackingMetadata(
+                    service = service,
+                    externalMangaId = link.externalMangaId,
+                    title = response["name"]?.jsonPrimitive?.contentOrNull
+                        ?: response["russian"]?.jsonPrimitive?.contentOrNull ?: link.title,
+                    url = if (urlPart.startsWith("http")) urlPart else "https://shikimori.one" + urlPart,
+                    coverUrl = picture?.get("original")?.jsonPrimitive?.contentOrNull
+                        ?: picture?.get("preview")?.jsonPrimitive?.contentOrNull ?: link.coverUrl,
+                    synopsis = response["description"]?.jsonPrimitive?.contentOrNull,
+                    providerStatus = null,
+                    score = response["score"]?.jsonPrimitive?.contentOrNull,
+                    chapters = response["chapters"]?.jsonPrimitive?.contentOrNull,
+                    volumes = response["volumes"]?.jsonPrimitive?.contentOrNull,
+                    genres = response["genres"]?.jsonArray?.mapNotNull {
+                        it.jsonObject["russian"]?.jsonPrimitive?.contentOrNull
+                            ?: it.jsonObject["name"]?.jsonPrimitive?.contentOrNull
+                    }.orEmpty(),
+                )
+            }
+        }
+        synchronized(links) {
+            val index = links.indexOfFirst { it.service == service && it.sourceKey == sourceKey }
+            if (index >= 0) {
+                links[index] = links[index].copy(
+                    title = metadata.title,
+                    externalUrl = metadata.url,
+                    coverUrl = metadata.coverUrl,
+                )
+                saveLinks()
+            }
+        }
+        return metadata
+    }
 
     fun disconnect(service: DesktopTrackingService) {
         credentials.remove(service)
