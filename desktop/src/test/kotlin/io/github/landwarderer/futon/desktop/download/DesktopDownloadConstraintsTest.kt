@@ -1,0 +1,35 @@
+package io.github.landwarderer.futon.desktop.download
+
+import java.time.LocalTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DesktopDownloadConstraintsTest {
+    @Test
+    fun overnightOffPeakWindowIncludesLateNightAndEarlyMorning() {
+        assertTrue(DesktopDownloadConstraints.isWithinWindow(LocalTime.of(23, 30), "22:00", "07:00"))
+        assertTrue(DesktopDownloadConstraints.isWithinWindow(LocalTime.of(6, 59), "22:00", "07:00"))
+        assertFalse(DesktopDownloadConstraints.isWithinWindow(LocalTime.NOON, "22:00", "07:00"))
+    }
+
+    @Test
+    fun daytimeOffPeakWindowIncludesStartAndExcludesEnd() {
+        assertTrue(DesktopDownloadConstraints.isWithinWindow(LocalTime.of(22, 0), "22:00", "23:30"))
+        assertFalse(DesktopDownloadConstraints.isWithinWindow(LocalTime.of(23, 30), "22:00", "23:30"))
+    }
+
+    @Test
+    fun equalStartAndEndMeansAllDay() {
+        assertTrue(DesktopDownloadConstraints.isWithinWindow(LocalTime.NOON, "00:00", "00:00"))
+    }
+
+    @Test
+    fun policyRejectsUnsafeValues() {
+        val error = runCatching {
+            DesktopDownloadPolicy(maxConcurrentPerQueue = 20).validated()
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+    }
+}

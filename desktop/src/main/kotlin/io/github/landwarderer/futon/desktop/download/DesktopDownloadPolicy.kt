@@ -1,0 +1,368 @@
+package io.github.landwarderer.futon.desktop.download
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.FileLock
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermission
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class DesktopDownloadPolicy(
+    val maxConcurrentPerQueue: Int = 2,
+    val requireUnmeteredNetwork: Boolean = false,
+    val requireExternalPower: Boolean = false,
+    val offPeakOnly: Boolean = false,
+    val offPeakStart: String = "22:00",
+    val offPeakEnd: String = "07:00",
+    val smartDownloadNextChapters: Int = 0,
+    val notificationsEnabled: Boolean = true,
+    val maxRetries: Int = 3,
+    val retryBackoffSeconds: Long = 30,
+) {
+    fun validated(): DesktopDownloadPolicy {
+        require(maxConcurrentPerQueue in 1..4) { "Concurrent downloads must be between 1 and 4." }
+        require(smartDownloadNextChapters in 0..20) { "Smart download must queue between 0 and 20 chapters." }
+        require(maxRetries in 0..8) { "Download retries must be between 0 and 8." }
+        require(retryBackoffSeconds in 5L..3_600L) { "Retry delay must be between 5 seconds and 1 hour." }
+        LocalTime.parse(offPeakStart)
+        LocalTime.parse(offPeakEnd)
+        return this
+    }
+}
+
+class DesktopDownloadPolicyStore(
+    private val dataDirectory: Path = defaultDataDirectory(),
+) {
+    private val directory = dataDirectory.resolve("downloads")
+    private val file = directory.resolve("policy.json")
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+    @Synchronized
+    fun load(): DesktopDownloadPolicy {
+        if (!Files.isRegularFile(file)) return DesktopDownloadPolicy()
+        return try {
+            json.decodeFromString<DesktopDownloadPolicy>(Files.readString(file)).validated()
+        } catch (error: Exception) {
+            throw IOException("The Futon download policy is invalid. It was not overwritten.", error)
+        }
+    }
+
+    @Synchronized
+    fun save(policy: DesktopDownloadPolicy) {
+        val validated = policy.validated()
+        Files.createDirectories(directory)
+        restrictPermissions(directory, DIRECTORY_PERMISSIONS)
+        val temporary = Files.createTempFile(directory, ".download-policy-", ".tmp")
+        try {
+            Files.writeString(
+                temporary,
+                json.encodeToString(validated),
+                Charsets.UTF_8,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+            )
+            restrictPermissions(temporary, FILE_PERMISSIONS)
+            try {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
+            }
+            restrictPermissions(file, FILE_PERMISSIONS)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {
+        runCatching { Files.setPosixFilePermissions(path, permissions) }
+    }
+
+    companion object {
+        fun defaultDataDirectory(): Path {
+            val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
+            val base = xdg?.let { Path.of(it) }
+                ?: Path.of(System.getProperty("user.home"), ".local", "share")
+            return base.resolve("futon")
+        }
+
+        private val DIRECTORY_PERMISSIONS = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+            PosixFilePermission.OWNER_EXECUTE,
+        )
+        private val FILE_PERMISSIONS = setOf(
+            PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE,
+        )
+    }
+}
+
+data class DesktopDownloadConstraintResult(
+    val allowed: Boolean,
+    val reason: String? = null,
+)
+
+object DesktopDownloadConstraints {
+    fun evaluate(
+        policy: DesktopDownloadPolicy,
+        now: ZonedDateTime = ZonedDateTime.now(),
+        metered: Boolean? = detectMeteredNetwork(),
+        externalPower: Boolean = detectExternalPower(),
+    ): DesktopDownloadConstraintResult {
+        policy.validated()
+        if (policy.requireUnmeteredNetwork && metered != false) {
+            return DesktopDownloadConstraintResult(
+                false,
+                if (metered == true) "Waiting for an unmetered network." else "Waiting for network status.",
+            )
+        }
+        if (policy.requireExternalPower && !externalPower) {
+            return DesktopDownloadConstraintResult(false, "Waiting for external power.")
+        }
+        if (policy.offPeakOnly && !isWithinWindow(now.toLocalTime(), policy.offPeakStart, policy.offPeakEnd)) {
+            return DesktopDownloadConstraintResult(false, "Waiting for the off-peak download window.")
+        }
+        return DesktopDownloadConstraintResult(true)
+    }
+
+    fun isWithinWindow(time: LocalTime, startText: String, endText: String): Boolean {
+        val start = LocalTime.parse(startText)
+        val end = LocalTime.parse(endText)
+        if (start == end) return true
+        return if (start.isBefore(end)) {
+            !time.isBefore(start) && time.isBefore(end)
+        } else {
+            !time.isBefore(start) || time.isBefore(end)
+        }
+    }
+
+    private fun detectMeteredNetwork(): Boolean? {
+        val output = runCommand("nmcli", "-t", "-f", "GENERAL.METERED", "connection", "show", "--active")
+            ?: return null
+        val value = output.lineSequence()
+            .map { it.substringAfter(':', it).trim().lowercase() }
+            .firstOrNull { it.isNotEmpty() }
+            ?: return null
+        return when (value) {
+            "yes", "true", "1" -> true
+            "no", "false", "0" -> false
+            else -> null
+        }
+    }
+
+    private fun detectExternalPower(): Boolean {
+        val root = Path.of("/sys/class/power_supply")
+        if (!Files.isDirectory(root)) return true
+        return runCatching {
+            Files.list(root).use { devices ->
+                val paths = devices.toList()
+                val mainsOnline = paths.any { path ->
+                    val type = runCatching { Files.readString(path.resolve("type")).trim() }.getOrNull()
+                    type in setOf("Mains", "USB", "USB_C") &&
+                        runCatching { Files.readString(path.resolve("online")).trim() == "1" }.getOrDefault(false)
+                }
+                val batteries = paths.filter { path ->
+                    runCatching { Files.readString(path.resolve("type")).trim() == "Battery" }.getOrDefault(false)
+                }
+                mainsOnline || batteries.isEmpty() || batteries.any { path ->
+                    val status = runCatching { Files.readString(path.resolve("status")).trim() }.getOrNull()
+                    status == "Charging" || status == "Full"
+                }
+            }
+        }.getOrDefault(true)
+    }
+
+    private fun runCommand(vararg command: String): String? = runCatching {
+        val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+        if (!process.waitFor(3, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return@runCatching null
+        }
+        if (process.exitValue() != 0) return@runCatching null
+        process.inputStream.bufferedReader().use { it.readText().take(4_096) }
+    }.getOrNull()
+}
+
+class DesktopDownloadProcessLock private constructor(
+    private val channel: FileChannel,
+    private val lock: FileLock,
+) : AutoCloseable {
+    override fun close() {
+        runCatching { lock.release() }
+        runCatching { channel.close() }
+    }
+
+    companion object {
+        fun tryAcquire(path: Path): DesktopDownloadProcessLock? {
+            Files.createDirectories(path.toAbsolutePath().parent)
+            val channel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+            return try {
+                val fileLock = try {
+                    channel.tryLock()
+                } catch (_: OverlappingFileLockException) {
+                    null
+                }
+                if (fileLock == null) {
+                    channel.close()
+                    null
+                } else {
+                    runCatching {
+                        Files.setPosixFilePermissions(
+                            path,
+                            setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
+                        )
+                    }
+                    DesktopDownloadProcessLock(channel, fileLock)
+                }
+            } catch (error: Throwable) {
+                channel.close()
+                throw error
+            }
+        }
+    }
+}
+
+object DesktopDownloadNotifications {
+    fun completed(title: String, detail: String, enabled: Boolean) {
+        notify(title, detail, enabled, false)
+    }
+
+    fun failed(title: String, detail: String, enabled: Boolean) {
+        notify(title, detail, enabled, true)
+    }
+
+    private fun notify(title: String, detail: String, enabled: Boolean, urgent: Boolean) {
+        if (!enabled) return
+        runCatching {
+            val command = mutableListOf(
+                "notify-send",
+                "--app-name=Futon",
+                "--icon=io.github.landwarderer.futon",
+            )
+            if (urgent) command += "--urgency=normal"
+            command += title
+            command += detail
+            val process = ProcessBuilder(command).redirectErrorStream(true).start()
+            if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
+        }
+    }
+}
+
+object DesktopBackgroundServiceInstaller {
+    private const val UNIT_NAME = "futon-download-worker"
+    private val userUnitDirectory: Path
+        get() = Path.of(System.getProperty("user.home"), ".config", "systemd", "user")
+
+    fun isInstalled(): Boolean =
+        Files.isRegularFile(userUnitDirectory.resolve(UNIT_NAME + ".service")) &&
+            Files.isRegularFile(userUnitDirectory.resolve(UNIT_NAME + ".timer"))
+
+    fun install(): String {
+        val launcher = detectLauncher()
+        Files.createDirectories(userUnitDirectory)
+        val service = """
+            [Unit]
+            Description=Futon background manga and novel downloads
+            After=network-online.target
+            Wants=network-online.target
+
+            [Service]
+            Type=oneshot
+            ExecStart=$launcher --background-download-worker
+            TimeoutStartSec=6h
+        """.trimIndent() + "\n"
+        val timer = """
+            [Unit]
+            Description=Resume queued Futon downloads periodically
+
+            [Timer]
+            OnBootSec=2min
+            OnUnitActiveSec=5min
+            Persistent=true
+            Unit=$UNIT_NAME.service
+
+            [Install]
+            WantedBy=timers.target
+        """.trimIndent() + "\n"
+        writeAtomic(userUnitDirectory.resolve(UNIT_NAME + ".service"), service)
+        writeAtomic(userUnitDirectory.resolve(UNIT_NAME + ".timer"), timer)
+        runSystemctl("daemon-reload")
+        runSystemctl("enable", "--now", UNIT_NAME + ".timer")
+        runSystemctl("start", "--no-block", UNIT_NAME + ".service")
+        return "Background download scheduling is enabled. Queued work resumes while your user session is active."
+    }
+
+    fun uninstall(): String {
+        if (!isInstalled()) return "The background download service is not installed."
+        runCatching { runSystemctl("disable", "--now", UNIT_NAME + ".timer") }
+        runCatching { runSystemctl("stop", UNIT_NAME + ".service") }
+        Files.deleteIfExists(userUnitDirectory.resolve(UNIT_NAME + ".timer"))
+        Files.deleteIfExists(userUnitDirectory.resolve(UNIT_NAME + ".service"))
+        runSystemctl("daemon-reload")
+        return "Background download scheduling was removed. Existing queues were preserved."
+    }
+
+    fun trigger() {
+        if (isInstalled()) runCatching { runSystemctl("start", "--no-block", UNIT_NAME + ".service") }
+    }
+
+    private fun detectLauncher(): String {
+        val appImage = System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let(Path::of)
+        val fromPath = runCatching {
+            val process = ProcessBuilder("sh", "-lc", "command -v futon").start()
+            if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) null
+            else process.inputStream.bufferedReader().use { it.readText().trim() }
+                .takeIf { it.isNotBlank() }
+                ?.let(Path::of)
+        }.getOrNull()
+        val launcher = appImage ?: fromPath
+            ?: throw IllegalStateException(
+                "Install Futon from a Linux package or put its launcher on PATH before enabling background downloads.",
+            )
+        require(Files.isRegularFile(launcher) && Files.isExecutable(launcher)) {
+            "The Futon launcher is not executable: $launcher"
+        }
+        return quoteSystemd(launcher.toAbsolutePath().normalize().toString())
+    }
+
+    private fun runSystemctl(vararg args: String) {
+        val process = ProcessBuilder(listOf("systemctl", "--user") + args).redirectErrorStream(true).start()
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IOException("systemctl did not respond.")
+        }
+        if (process.exitValue() != 0) {
+            val output = process.inputStream.bufferedReader().use { it.readText() }.take(500)
+            throw IOException(output.ifBlank { "systemctl " + args.joinToString(" ") + " failed." })
+        }
+    }
+
+    private fun writeAtomic(destination: Path, contents: String) {
+        val temporary = Files.createTempFile(userUnitDirectory, ".futon-unit-", ".tmp")
+        try {
+            Files.writeString(temporary, contents, Charsets.UTF_8)
+            try {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
+
+    private fun quoteSystemd(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%") + "\""
+}
