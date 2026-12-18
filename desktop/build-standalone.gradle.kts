@@ -34,8 +34,21 @@ dependencies {
 
     // Needed by browser cookie database import and native-independent ImageIO codecs.
     implementation("org.xerial:sqlite-jdbc:3.53.2.0")
-    implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.3")
+    // TwelveMonkeys readers provide bundled codecs without external native dependencies.
+    implementation("com.twelvemonkeys.imageio:imageio-bmp:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-hdr:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-icns:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-iff:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-jpeg:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-pcx:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-pict:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-pnm:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-psd:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-sgi:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-tga:3.15.3")
     implementation("com.twelvemonkeys.imageio:imageio-tiff:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.3")
+    implementation("com.twelvemonkeys.imageio:imageio-xwd:3.15.3")
     implementation("org.adelheid:leblon-imageio-avif:0.3.0")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test:2.2.10")
