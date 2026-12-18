@@ -39,10 +39,12 @@ class SuwayomiServerClient(
     val serverUrl: HttpUrl = parseSuwayomiServerUrl(baseUrl)
     val imageRequestHeaders: Map<String, String>
         get() = buildMap {
-            accessToken?.takeIf { it.isNotBlank() }?.let { put("Authorization", "Bearer " + it) }
-                ?: if (useBasicAuthentication) {
-                    put("Authorization", Credentials.basic(authUsername, authPassword))
-                }
+            val token = accessToken?.takeIf { it.isNotBlank() }
+            if (token != null) {
+                put("Authorization", "Bearer " + token)
+            } else if (useBasicAuthentication) {
+                put("Authorization", Credentials.basic(authUsername, authPassword))
+            }
             if (authCookieHeader.isNotBlank()) put("Cookie", authCookieHeader)
         }
 
