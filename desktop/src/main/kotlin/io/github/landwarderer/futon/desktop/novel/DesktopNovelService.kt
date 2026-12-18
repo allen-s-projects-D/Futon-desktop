@@ -76,11 +76,14 @@ data class DesktopNovelSource(
     fun resolve(rawUrl: String): String {
         val resolved = URI(baseUrl).resolve(rawUrl.trim()).normalize()
         val host = resolved.host?.lowercase(Locale.ROOT)
-        val allowedHost = URI(baseUrl).host.lowercase(Locale.ROOT)
+        val baseHost = URI(baseUrl).host.lowercase(Locale.ROOT)
+        // Some publishers redirect between their apex domain and www host.
+        // Allow only those two exact roots and their subdomains, never lookalike suffixes.
+        val allowedHosts = setOf(baseHost, baseHost.removePrefix("www."))
         require(resolved.scheme.equals("https", ignoreCase = true) || resolved.scheme.equals("http", ignoreCase = true)) {
             "The source returned a non-web URL."
         }
-        require(host == allowedHost || host?.endsWith(".$allowedHost") == true) {
+        require(host != null && allowedHosts.any { allowed -> host == allowed || host.endsWith(".$allowed") }) {
             "The source returned a link outside its own website."
         }
         return resolved.toString()

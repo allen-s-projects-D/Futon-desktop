@@ -281,6 +281,251 @@ class DesktopNovelServiceTest {
     }
 
     @Test
+    fun sourceUrlResolverAllowsApexAndWwwAliasesButRejectsLookalikeDomains() {
+        val source = DesktopNovelCatalog.sources.first { it.id == "royalroad" }
+        assertTrue(source.resolve("https://royalroad.com/fiction/1/glass").startsWith("https://royalroad.com/"))
+        assertTrue(source.resolve("https://www.royalroad.com/fiction/1/glass").startsWith("https://www.royalroad.com/"))
+        assertTrue(source.resolve("https://cdn.royalroad.com/covers/glass.jpg").startsWith("https://cdn.royalroad.com/"))
+        assertFailsWith<IllegalArgumentException> {
+            source.resolve("https://royalroad.com.attacker.example/fiction/1/glass")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            source.resolve("https://notroyalroad.com/fiction/1/glass")
+        }
+    }
+
+    @Test
+    fun loadsLuNovelDetailsAcrossApiPagesAndReadsEscapedChapterText() = kotlinx.coroutines.runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val path = request.url.encodedPath
+                requests += request.url.toString()
+                val body = when {
+                    path == "/api/v1/novels/glass-archive" ->
+                        """{"id":42,"slug":"glass-archive","title":"The Glass Archive","authorName":"A. Author","coverUrl":"https://img.lunovel.me/covers/42.jpg","synopsis":"A mystery."}"""
+                    path == "/api/v1/novels/glass-archive/chapters" &&
+                        request.url.queryParameter("page") == "1" ->
+                        """{"totalPages":2,"data":[{"id":76,"chapterNumber":1,"title":"Chapter One"}]}"""
+                    path == "/api/v1/novels/glass-archive/chapters" &&
+                        request.url.queryParameter("page") == "2" ->
+                        """{"totalPages":2,"data":[{"id":77,"chapterNumber":2,"title":"Chapter Two"}]}"""
+                    path == "/api/v1/chapters/77" ->
+                        """{"content":"A <b>literal</b> line.\n\nSecond paragraph & more."}"""
+                    else -> error("Unexpected LuNovel request: ${request.method} ${request.url}")
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val novel = DesktopNovel(
+            id = "glass-archive",
+            sourceId = "lunovel",
+            sourceName = "LuNovel",
+            title = "Old title",
+            url = "https://lunovel.me/novel/glass-archive",
+        )
+        val service = DesktopNovelService(client)
+        val details = service.details(novel)
+        assertEquals("The Glass Archive", details.novel.title)
+        assertEquals("A. Author", details.novel.author)
+        assertEquals(listOf("Chapter One", "Chapter Two"), details.chapters.map { it.title })
+        assertEquals(listOf(0, 1), details.chapters.map { it.index })
+
+        val content = service.read(details.chapters[1], "lunovel")
+        assertTrue(content.text.contains("A <b>literal</b> line."))
+        assertTrue(content.text.contains("Second paragraph & more."))
+        assertTrue(!content.html.contains("<b>literal</b>"), "API-provided text must be escaped before rendering.")
+        assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun loadsLNCrawlerTranslationChaptersAndSanitizesApiReaderHtml() = kotlinx.coroutines.runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val path = request.url.encodedPath
+                requests += request.url.toString()
+                val body = when {
+                    path == "/novels/glass-archive/" ->
+                        """{"title":"The Glass Archive","suggested_source":{"source_slug":"novelhulkcom","source_name":"Novel Hulk"},"sources":[{"language":"en","source_slug":"novelhulkcom"}]}"""
+                    path == "/novels/glass-archive/novelhulkcom/" ->
+                        """{"title":"The Glass Archive","source_name":"Novel Hulk","synopsis":"An archive mystery.","cover_url":"https://lncrawler.monster/covers/glass.jpg","authors":["A. Author"]}"""
+                    path == "/novels/glass-archive/novelhulkcom/chapters/" ->
+                        """{"total_pages":1,"chapters":[{"chapter_id":"101","title":"Chapter 1"}]}"""
+                    path == "/novels/glass-archive/novelhulkcom/chapter/101/" ->
+                        """{"body":"<article><p>Visible chapter text.</p><script>steal()</script><iframe src='ad'></iframe></article>"}"""
+                    else -> error("Unexpected LNCrawler request: ${request.method} ${request.url}")
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val novel = DesktopNovel(
+            id = "glass-archive",
+            sourceId = "lncrawler",
+            sourceName = "LNCrawler",
+            title = "The Glass Archive",
+            url = "https://lncrawler.monster/novels/glass-archive/",
+        )
+        val service = DesktopNovelService(client)
+        val details = service.details(novel)
+        assertEquals("Novel Hulk", details.novel.apiSourceName)
+        assertEquals("novelhulkcom", details.novel.apiSourceSlug)
+        assertEquals("A. Author", details.novel.author)
+        assertEquals(1, details.chapters.size)
+        assertEquals("Chapter 1", details.chapters.single().title)
+
+        val content = service.read(details.chapters.single(), "lncrawler")
+        assertEquals("Visible chapter text.", content.text)
+        assertTrue(!content.html.contains("steal()"))
+        assertTrue(!content.html.contains("iframe"))
+        assertEquals(4, requests.size)
+    }
+
+    @Test
+    fun loadsScrollersPubDetailsChaptersAndRemovesReaderAds() = kotlinx.coroutines.runBlocking {
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val path = request.url.encodedPath
+                requests += request.url.toString()
+                val body = when {
+                    path == "/api/novel/glass-archive" ->
+                        """{"id":12,"slug":"glass-archive","title":"The Glass Archive","synopsis":"A mystery.","cover_file":"glass.jpg","authors":["A. Author"]}"""
+                    path == "/api/novel/12/chapters" ->
+                        """{"total":1,"items":[{"id":99,"title":"Chapter One","serial":1}]}"""
+                    path == "/api/chapter/99/read" ->
+                        """{"content":"<article><p>Readable chapter.</p><div class='ads'>paid click</div><script>track()</script><iframe src='ad'></iframe></article>"}"""
+                    else -> error("Unexpected ScrollersPub request: ${request.method} ${request.url}")
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val novel = DesktopNovel(
+            id = "glass-archive",
+            sourceId = "scrollerspub",
+            sourceName = "ScrollersPub",
+            title = "Old title",
+            url = "https://www.scrollerspub.com/novel/glass-archive",
+        )
+        val service = DesktopNovelService(client)
+        val details = service.details(novel)
+        assertEquals("The Glass Archive", details.novel.title)
+        assertEquals("A. Author", details.novel.author)
+        assertEquals(1, details.chapters.size)
+        assertEquals("Chapter One", details.chapters.single().title)
+
+        val content = service.read(details.chapters.single(), "scrollerspub")
+        assertEquals("Readable chapter.", content.text)
+        assertTrue(!content.html.contains("paid click"))
+        assertTrue(!content.html.contains("track()"))
+        assertTrue(!content.html.contains("iframe"))
+        assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun readsKatNovelsWithoutNavigationScriptsOrBlockedOverlays() = kotlinx.coroutines.runBlocking {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val body = when (request.url.encodedPath) {
+                    "/chapter/1/" ->
+                        """<article id="cr-reading-content"><p>Visible chapter.</p><script>track()</script><nav class="cr-bottom-nav">next</nav><div class="content-blocked">overlay</div></article>"""
+                    "/chapter/2/" ->
+                        """<article id="cr-reading-content"><div class="premium-block">Locked</div></article>"""
+                    else -> error("Unexpected KatNovels request: ${request.method} ${request.url}")
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val service = DesktopNovelService(client)
+        val visible = service.read(
+            DesktopNovelChapter("1", "Chapter 1", "https://www.katnovels.com/chapter/1/", 0),
+            "katnovels",
+        )
+        assertEquals("Visible chapter.", visible.text)
+        assertTrue(!visible.html.contains("track()"))
+        assertTrue(!visible.html.contains("cr-bottom-nav"))
+
+        val locked = service.read(
+            DesktopNovelChapter("2", "Chapter 2", "https://www.katnovels.com/chapter/2/", 1),
+            "katnovels",
+        )
+        assertEquals("[Locked chapter; unlock it through the source.]", locked.text)
+    }
+
+    @Test
+    fun paginatesFreeWebNovelChapterAjaxBeyondFirstResponse() = kotlinx.coroutines.runBlocking {
+        val pages = mutableListOf<Int>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val page = request.url.queryParameter("page")?.toIntOrNull()
+                if (request.url.encodedPath == "/novel/glass-archive.html") {
+                    val html = """<html><h1>The Glass Archive</h1><div id="indexListPage" data-total-chapters="250"></div></html>"""
+                    Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(html.toResponseBody("text/html; charset=utf-8".toMediaType()))
+                        .build()
+                } else {
+                    val requestedPage = page ?: error("Missing FreeWebNovel page: ${request.url}")
+                    pages += requestedPage
+                    val label = if (requestedPage == 1) "Chapter One" else "Chapter Two"
+                    val href = if (requestedPage == 1) "/chapter/glass-1.html" else "/chapter/glass-2.html"
+                    val html = """{"code":200,"totalPage":2,"html":"<ul id='idData'><li><a href='$href'>$label</a></li></ul>"}"""
+                    Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(html.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+        val novel = DesktopNovel(
+            id = "glass-archive",
+            sourceId = "freewebnovel",
+            sourceName = "FreeWebNovel",
+            title = "The Glass Archive",
+            url = "https://freewebnovel.com/novel/glass-archive.html",
+        )
+        val details = DesktopNovelService(client).details(novel)
+        assertEquals(listOf(1, 2), pages)
+        assertEquals(listOf("Chapter One", "Chapter Two"), details.chapters.map { it.title })
+        assertEquals(listOf(0, 1), details.chapters.map { it.index })
+    }
+
+    @Test
     fun sourceUrlResolverRejectsExternalHosts() {
         val source = DesktopNovelCatalog.sources.first { it.id == "royalroad" }
         assertFailsWith<IllegalArgumentException> { source.resolve("https://not-royalroad.example/malware") }
