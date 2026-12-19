@@ -5,6 +5,8 @@ pub mod error;
 pub mod library;
 pub mod moderation;
 pub mod network;
+pub mod secrets;
+pub mod storage;
 pub mod source;
 pub mod sync;
 
