@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.download
+package io.github.landwarderer.kon.desktop.download
 
 import java.io.IOException
 import java.nio.file.Files
@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class DesktopDownloadQueueStoreTest {
     @Test
     fun queueSurvivesRestartAndRecoversInterruptedDownloads() {
-        val directory = Files.createTempDirectory("futon-download-queue")
+        val directory = Files.createTempDirectory("kon-download-queue")
         val store = DesktopDownloadQueueStore(directory)
         val queued = DesktopDownloadItem(
             id = "source:4:9",
@@ -36,7 +36,7 @@ class DesktopDownloadQueueStoreTest {
 
     @Test
     fun corruptQueueIsReportedWithoutBeingOverwritten() {
-        val directory = Files.createTempDirectory("futon-download-corrupt")
+        val directory = Files.createTempDirectory("kon-download-corrupt")
         val queueDirectory = Files.createDirectories(directory.resolve("downloads"))
         val queueFile = queueDirectory.resolve("queue.json")
         Files.writeString(queueFile, "{not-json")

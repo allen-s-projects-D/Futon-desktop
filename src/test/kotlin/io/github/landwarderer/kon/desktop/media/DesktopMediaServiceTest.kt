@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.media
+package io.github.landwarderer.kon.desktop.media
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull

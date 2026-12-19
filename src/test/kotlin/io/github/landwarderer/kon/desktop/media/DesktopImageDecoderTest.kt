@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.media
+package io.github.landwarderer.kon.desktop.media
 
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream

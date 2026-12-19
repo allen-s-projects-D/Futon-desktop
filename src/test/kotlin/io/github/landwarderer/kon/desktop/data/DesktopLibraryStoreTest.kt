@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.data
+package io.github.landwarderer.kon.desktop.data
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

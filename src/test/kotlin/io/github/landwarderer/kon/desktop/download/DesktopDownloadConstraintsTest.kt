@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.download
+package io.github.landwarderer.kon.desktop.download
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -58,7 +58,7 @@ class DesktopDownloadConstraintsTest {
     @Test
     fun backgroundServiceRejectsHostInstallFromFlatpak() {
         val error = kotlin.test.assertFailsWith<IllegalArgumentException> {
-            requireHostSystemdIntegrationAllowed("io.github.landwarderer.futon")
+            requireHostSystemdIntegrationAllowed("io.github.landwarderer.kon")
         }
         assertTrue(error.message.orEmpty().contains("Flatpak"))
         assertTrue(error.message.orEmpty().contains("portable"))
@@ -89,9 +89,9 @@ class DesktopDownloadConstraintsTest {
 
     @Test
     fun backgroundServiceSelectsTheFirstAvailableLauncherCandidate() {
-        val directory = Files.createTempDirectory("futon-launcher-resolution")
-        val packaged = directory.resolve("opt/futon/bin/futon")
-        val portable = directory.resolve("portable/bin/futon")
+        val directory = Files.createTempDirectory("kon-launcher-resolution")
+        val packaged = directory.resolve("opt/kon/bin/kon")
+        val portable = directory.resolve("portable/bin/kon")
         Files.createDirectories(packaged.parent)
         Files.createDirectories(portable.parent)
         Files.writeString(packaged, "#!/bin/sh\\n")
