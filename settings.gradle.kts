@@ -17,5 +17,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Futon Desktop"
+rootProject.name = "Kon Desktop"
 rootProject.buildFileName = "build.gradle.kts"
