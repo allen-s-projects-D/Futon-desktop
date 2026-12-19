@@ -1,0 +1,458 @@
+name: Linux desktop
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - devel
+      - main
+    paths:
+      - "**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle/**"
+      - ".github/workflows/linux-desktop.yml"
+  push:
+    branches:
+      - devel
+      - main
+    paths:
+      - "**"
+      - "settings.gradle.kts"
+      - "build.gradle.kts"
+      - "gradle/**"
+      - ".github/workflows/linux-desktop.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Build and test Linux desktop
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            arch: x86_64
+          - runner: ubuntu-26.04-arm
+            arch: aarch64
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25 for JEP 493 runtime-image linking
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          java-package: jdk
+          cache: gradle
+
+      - name: Verify JDK 25 runtime-image linking
+        run: |
+          "$JAVA_HOME/bin/jlink" --version
+          "$JAVA_HOME/bin/jlink" --list-plugins >/dev/null
+          JLINK_HELP="$("$JAVA_HOME/bin/jlink" --help 2>&1)"
+          grep -F "Linking from run-time image enabled" <<<"$JLINK_HELP"
+
+      - name: Install Linux package tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb desktop-file-utils appstream libgtk-4-dev libadwaita-1-dev gir1.2-gtk-4.0 gir1.2-adw-1 libgirepository-2.0-0 weston dbus-x11 at-spi2-core python3-pyatspi orca ruby ruby-dev build-essential
+          sudo gem install --no-document fpm --version 1.18.0
+
+      - name: Validate physical-host verification scripts
+        run: |
+          bash -n scripts/verify-linux-install.sh
+          bash -n scripts/linux-device-smoke.sh
+          bash -n scripts/check-suwayomi-runtime.sh
+          bash -n scripts/tests/linux-device-smoke-test.sh
+          bash -n scripts/tests/verify-suwayomi-runtime-test.sh
+          bash -n scripts/tests/linux-desktop-integration-test.sh
+          bash -n scripts/tests/linux-native-ui-smoke-test.sh
+          bash -n scripts/tests/linux-url-handler-smoke-test.sh
+          python3 -m py_compile scripts/tests/linux-atspi-smoke-test.py
+          bash -n scripts/verify-linux-desktop-session.sh
+          bash -n scripts/tests/linux-desktop-session-test.sh
+          bash scripts/tests/linux-desktop-session-test.sh
+          bash -n scripts/package-linux-native.sh
+          bash scripts/tests/linux-device-smoke-test.sh
+          bash scripts/tests/verify-suwayomi-runtime-test.sh
+          bash scripts/tests/linux-desktop-integration-test.sh
+          desktop-file-validate resources/linux/kon.desktop flatpak/kon.desktop
+          appstreamcli validate --no-net resources/linux/io.github.landwarderer.kon.metainfo.xml
+
+      - name: Inspect desktop test runtime dependencies
+        working-directory: .
+        run: ./gradlew --no-daemon --console=plain dependencies --configuration testRuntimeClasspath
+
+      - name: Run desktop tests and checks
+        working-directory: .
+        run: ./gradlew --no-daemon --console=plain --stacktrace test check
+
+      - name: Smoke-test native GTK on X11 and Wayland
+        working-directory: .
+        run: bash scripts/tests/linux-native-ui-smoke-test.sh
+
+      - name: Inspect the live GTK accessibility tree through AT-SPI
+        working-directory: .
+        run: |
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=atspi NO_AT_BRIDGE=0 \
+            /usr/bin/python3 scripts/tests/linux-atspi-smoke-test.py
+
+      - name: Upload desktop test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-reports-${{ matrix.arch }}
+          path: build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Build the portable Linux application image
+        working-directory: .
+        run: ./gradlew --no-daemon --stacktrace createDistributable
+
+      - name: Print native runtime image diagnostics
+        if: failure()
+        run: |
+          for file in build/compose/logs/createRuntimeImage/*; do
+            [[ -f "$file" ]] || continue
+            printf '\n===== %s =====\n' "$file"
+            cat "$file"
+          done
+          if [[ -f build/compose/tmp/createRuntimeImage.args.txt ]]; then
+            printf '\n===== jlink arguments =====\n'
+            cat build/compose/tmp/createRuntimeImage.args.txt
+          fi
+
+      - name: Upload native runtime image diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-image-diagnostics-${{ matrix.arch }}
+          path: |
+            build/compose/logs/createRuntimeImage/**
+            build/compose/tmp/createRuntimeImage.args.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Build Debian and RPM packages with GTK runtime dependencies
+        working-directory: .
+        run: |
+          bash scripts/package-linux-native.sh 10.0.0 fedora
+          bash scripts/package-linux-native.sh 10.0.0 opensuse
+          bash scripts/package-linux-native.sh 9.9.9 fedora
+          bash scripts/package-linux-native.sh 9.9.9 opensuse
+
+      - name: Assemble a self-contained portable archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_ROOT="build/compose/binaries/main/app/kon"
+          test -x "$APP_ROOT/bin/kon"
+          test -d "$APP_ROOT/lib/runtime"
+          mkdir -p build/outputs
+          tar -C "$APP_ROOT" -czf build/outputs/kon-linux-portable.tar.gz .
+
+      - name: Install Flatpak build runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub \
+            https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            org.gnome.Platform//50 \
+            org.gnome.Sdk//50
+
+      - name: Build a portable Flatpak bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/outputs
+          flatpak-builder \
+            --user \
+            --force-clean \
+            --disable-rofiles-fuse \
+            --default-branch=stable \
+            --repo=build/flatpak/repo \
+            build/flatpak/build \
+            flatpak/io.github.landwarderer.kon.yml
+          flatpak build-bundle \
+            --arch=${{ matrix.arch }} \
+            build/flatpak/repo \
+            build/outputs/kon-linux-${{ matrix.arch }}.flatpak \
+            io.github.landwarderer.kon \
+            stable
+          test -s build/outputs/kon-linux-${{ matrix.arch }}.flatpak
+
+      - name: Build a portable AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_ROOT="build/compose/binaries/main/app/kon"
+          APP_DIR="build/appimage/Kon.AppDir"
+          TOOL="build/outputs/appimagetool-${{ matrix.arch }}.AppImage"
+          OUTPUT="build/outputs/kon-linux-${{ matrix.arch }}.AppImage"
+          mkdir -p "$APP_DIR/usr/lib/kon" "$APP_DIR/usr/bin" build/outputs
+          cp -a "$APP_ROOT/." "$APP_DIR/usr/lib/kon/"
+          LAUNCHER_SOURCE="$APP_ROOT/bin/kon"
+          if [[ -L "$LAUNCHER_SOURCE" ]]; then
+            LAUNCHER_TARGET="$(readlink -f "$LAUNCHER_SOURCE" || true)"
+            if [[ -n "$LAUNCHER_TARGET" && -x "$LAUNCHER_TARGET" ]]; then
+              cp --remove-destination "$LAUNCHER_TARGET" "$APP_DIR/usr/lib/kon/bin/kon"
+              chmod +x "$APP_DIR/usr/lib/kon/bin/kon"
+            fi
+          fi
+          cat > "$APP_DIR/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          APP_ROOT="$HERE/usr/lib/kon"
+          export PATH="$HERE/usr/bin:$APP_ROOT/bin:$PATH"
+          export LD_LIBRARY_PATH="$APP_ROOT/lib:$APP_ROOT/lib/runtime/lib:$APP_ROOT/lib/runtime/lib/server:$APP_ROOT/lib/app${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$APP_ROOT/bin/kon" "$@"
+          EOF
+          chmod +x "$APP_DIR/AppRun"
+          echo "AppImage source launcher:"
+          ls -la "$APP_ROOT/bin"
+          echo "AppImage destination launcher:"
+          ls -la "$APP_DIR/usr/lib/kon/bin"
+          find "$APP_DIR/usr/lib/kon" -maxdepth 3 -type f -name 'kon*' -print
+          if [[ ! -x "$APP_DIR/usr/lib/kon/bin/kon" ]]; then
+            echo "Expected AppImage launcher was not copied as an executable." >&2
+            exit 1
+          fi
+          file "$APP_ROOT/bin/kon" "$APP_DIR/usr/lib/kon/bin/kon"
+          echo "Resolved AppImage launcher: $(readlink -f "$APP_DIR/usr/lib/kon/bin/kon")"
+          echo "Launcher dependencies:"
+          LD_LIBRARY_PATH="$APP_DIR/usr/lib/kon/lib:$APP_DIR/usr/lib/kon/lib/runtime/lib:$APP_DIR/usr/lib/kon/lib/runtime/lib/server:$APP_DIR/usr/lib/kon/lib/app" \
+            ldd "$APP_DIR/usr/lib/kon/bin/kon" || true
+          set +e
+          DIRECT_OUTPUT="$("$APP_DIR/usr/lib/kon/bin/kon" --version 2>&1)"
+          DIRECT_STATUS=$?
+          RUN_OUTPUT="$("$APP_DIR/AppRun" --version 2>&1)"
+          RUN_STATUS=$?
+          set -e
+          printf 'Direct launcher exit=%s output:\\n%s\\n' "$DIRECT_STATUS" "$DIRECT_OUTPUT"
+          printf 'AppRun exit=%s output:\\n%s\\n' "$RUN_STATUS" "$RUN_OUTPUT"
+          test "$DIRECT_STATUS" -eq 0
+          test "$RUN_STATUS" -eq 0
+          grep -F "Kon Desktop 10.0.0" <<<"$DIRECT_OUTPUT"
+          grep -F "Kon Desktop 10.0.0" <<<"$RUN_OUTPUT"
+          ln -sf ../lib/kon/bin/kon "$APP_DIR/usr/bin/kon"
+          cp resources/linux/io.github.landwarderer.kon.svg "$APP_DIR/kon.svg"
+          cp resources/linux/kon.png "$APP_DIR/kon.png"
+          cp "$APP_DIR/kon.png" "$APP_DIR/.DirIcon"
+          cp flatpak/kon.desktop "$APP_DIR/kon.desktop"
+          sed -i 's/Icon=io.github.landwarderer.kon/Icon=kon/' "$APP_DIR/kon.desktop"
+          install -Dm0644 flatpak/kon.desktop \
+            "$APP_DIR/usr/share/applications/io.github.landwarderer.kon.desktop"
+          install -Dm0644 resources/linux/io.github.landwarderer.kon.svg \
+            "$APP_DIR/usr/share/icons/hicolor/scalable/apps/io.github.landwarderer.kon.svg"
+          install -Dm0644 resources/linux/kon.png \
+            "$APP_DIR/usr/share/icons/hicolor/256x256/apps/io.github.landwarderer.kon.png"
+          install -Dm0644 resources/linux/io.github.landwarderer.kon.metainfo.xml \
+            "$APP_DIR/usr/share/metainfo/io.github.landwarderer.kon.metainfo.xml"
+          desktop-file-validate "$APP_DIR/kon.desktop" \
+            "$APP_DIR/usr/share/applications/io.github.landwarderer.kon.desktop"
+          appstreamcli validate --no-net \
+            "$APP_DIR/usr/share/metainfo/io.github.landwarderer.kon.metainfo.xml"
+          curl --fail --location --retry 3 \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage \
+            --output "$TOOL"
+          chmod +x "$TOOL"
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=${{ matrix.arch }} "$TOOL" "$APP_DIR" "$OUTPUT"
+          file "$OUTPUT"
+          test -s "$OUTPUT"
+
+      - name: Install and smoke-test desktop packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t DEB_FILES < <(find build/compose/binaries/main/deb -type f -name "kon_10.0.0_*.deb" -print | sort)
+          test "${#DEB_FILES[@]}" -gt 0
+          DEB_PATH="$(realpath "${DEB_FILES[0]}")"
+          dpkg-deb --info "$DEB_PATH"
+          sudo mkdir -p /usr/share/desktop-directories
+          sudo apt-get install --yes "$DEB_PATH"
+          KON_BIN="/opt/kon/bin/kon"
+          test -x "$KON_BIN"
+          "$KON_BIN" --version | grep -F "Kon Desktop 10.0.0"
+          KON_BIN="$KON_BIN" bash scripts/verify-linux-install.sh
+          KON_BIN="$KON_BIN" bash scripts/tests/linux-url-handler-smoke-test.sh
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
+            "$KON_BIN" --gtk-smoke-test
+          sudo apt-get remove --yes kon
+
+          APPIMAGE="build/outputs/kon-linux-${{ matrix.arch }}.AppImage"
+          chmod +x "$APPIMAGE"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --version | grep -F "Kon Desktop 10.0.0"
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
+            APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --gtk-smoke-test
+
+          FLATPAK="build/outputs/kon-linux-${{ matrix.arch }}.flatpak"
+          flatpak install --user --noninteractive --assumeyes "$FLATPAK"
+          flatpak run --user --command=kon io.github.landwarderer.kon --version | grep -F "Kon Desktop 10.0.0"
+          dbus-run-session -- xvfb-run -a flatpak run --user \
+            --env=GDK_BACKEND=x11 --env=GTK_A11Y=test --env=GSK_RENDERER=cairo \
+            --command=kon io.github.landwarderer.kon --gtk-smoke-test
+          flatpak uninstall --user --assumeyes io.github.landwarderer.kon
+
+          PORTABLE="build/outputs/kon-linux-portable.tar.gz"
+          DESTINATION="$RUNNER_TEMP/kon-portable"
+          mkdir -p "$DESTINATION"
+          tar -xzf "$PORTABLE" -C "$DESTINATION"
+          test -x "$DESTINATION/bin/kon"
+          test -d "$DESTINATION/lib/runtime"
+          "$DESTINATION/bin/kon" --version | grep -F "Kon Desktop 10.0.0"
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
+            "$DESTINATION/bin/kon" --gtk-smoke-test
+
+      - name: Upload Linux packages and portable application
+        uses: actions/upload-artifact@v4
+        with:
+          name: kon-linux-${{ matrix.arch }}
+          path: |
+            build/compose/binaries/main/deb/*.deb
+            build/compose/binaries/main/rpm/*.rpm
+            build/outputs/kon-linux-portable.tar.gz
+            build/outputs/kon-linux-*.flatpak
+            build/outputs/kon-linux-*.AppImage
+            build/compose/binaries/main/deb/kon_9.9.9_*.deb
+            build/compose/binaries/main/rpm/kon-9.9.9-1.*.rpm
+          if-no-files-found: error
+          retention-days: 14
+
+  distro-smoke:
+    name: Upgrade, uninstall, and data-retention tests across Linux families
+    needs:
+      - linux
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - name: Download x86-64 packages
+        uses: actions/download-artifact@v4
+        with:
+          name: kon-linux-x86_64
+          path: artifacts
+
+      - name: Flatten package artifacts for container lifecycle tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t PACKAGE_FILES < <(find artifacts -type f \( -name "*.deb" -o -name "*.rpm" \) -print)
+          (( ${#PACKAGE_FILES[@]} > 0 ))
+          for package in "${PACKAGE_FILES[@]}"; do
+            cp -- "$package" "artifacts/$(basename "$package")"
+          done
+          printf "Flattened %s DEB/RPM package artifacts into artifacts/.\n" "${#PACKAGE_FILES[@]}"
+
+      - name: Upgrade Debian package and retain user data
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            debian:testing-slim bash -lc '
+              set -euo pipefail
+              apt-get update
+              mkdir -p /usr/share/desktop-directories
+              OLD_DEB="$(find /artifacts -type f -name "kon_9.9.9_*.deb" -print -quit)"
+              NEW_DEB="$(find /artifacts -type f -name "kon_10.0.0_*.deb" -print -quit)"
+              test -n "$OLD_DEB" && test -n "$NEW_DEB"
+              apt-get install --yes "$OLD_DEB"
+              mkdir -p "$HOME/.local/share/kon"
+              printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/kon/upgrade-sentinel"
+              apt-get install --yes "$NEW_DEB"
+              dpkg-query -W -f="\${Version}" kon | grep -F "10.0.0"
+              grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/kon/upgrade-sentinel"
+              dpkg-deb --field "$NEW_DEB" Depends | grep -F "gir1.2-gtk-4.0"
+              apt-get remove --yes kon
+              test -f "$HOME/.local/share/kon/upgrade-sentinel"
+              echo "Debian upgrade, desktop registration, and user-data retention passed."
+            '
+
+      - name: Upgrade Fedora RPM and retain user data
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            fedora:latest bash -lc '
+              set -euo pipefail
+              OLD_RPM="$(find /artifacts -type f -name "kon-9.9.9-1.x86_64.rpm" -print -quit)"
+              NEW_RPM="$(find /artifacts -type f -name "kon-10.0.0-1.x86_64.rpm" -print -quit)"
+              test -n "$OLD_RPM" && test -n "$NEW_RPM"
+              dnf install --assumeyes "$OLD_RPM"
+              mkdir -p "$HOME/.local/share/kon"
+              printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/kon/upgrade-sentinel"
+              dnf upgrade --assumeyes "$NEW_RPM"
+              rpm -q --qf "%{VERSION}\n" kon | grep -F "10.0.0"
+              rpm -q --requires kon | grep -F "libgtk-4.so.1()(64bit)"
+              rpm -q --requires kon | grep -F "gtk4"
+              rpm -q --requires kon | grep -F "libadwaita"
+              if rpm -q --requires kon | grep -Fq "typelib("; then
+                echo "Fedora RPM must not require typelib() capabilities that Fedora does not publish." >&2
+                exit 1
+              fi
+              grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/kon/upgrade-sentinel"
+              dnf remove --assumeyes kon
+              test -f "$HOME/.local/share/kon/upgrade-sentinel"
+              echo "Fedora RPM upgrade and user-data retention passed."
+            '
+
+      - name: Upgrade openSUSE RPM and retain user data
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            opensuse/tumbleweed:latest bash -lc '
+              set -euo pipefail
+              zypper --non-interactive refresh
+              OLD_RPM="/artifacts/kon-9.9.9-1.opensuse.x86_64.rpm"
+              NEW_RPM="/artifacts/kon-10.0.0-1.opensuse.x86_64.rpm"
+              test -f "$OLD_RPM" && test -f "$NEW_RPM"
+              zypper --non-interactive install --allow-unsigned-rpm "$OLD_RPM"
+              mkdir -p "$HOME/.local/share/kon"
+              printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/kon/upgrade-sentinel"
+              zypper --non-interactive install --allow-unsigned-rpm "$NEW_RPM"
+              rpm -q --qf "%{VERSION}\n" kon | grep -F "10.0.0"
+              rpm -q --requires kon | grep -F "libgtk-4-1"
+              rpm -q --requires kon | grep -F "libadwaita-1-0"
+              rpm -q --requires kon | grep -F "typelib-1_0-Gtk-4_0"
+              rpm -q --requires kon | grep -F "typelib-1_0-Adw-1"
+              grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/kon/upgrade-sentinel"
+              zypper --non-interactive remove kon
+              test -f "$HOME/.local/share/kon/upgrade-sentinel"
+              echo "openSUSE RPM upgrade and user-data retention passed."
+            '
+
+      - name: Run portable archive on Arch Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
+            archlinux:latest bash -lc '
+              set -euo pipefail
+              pacman -Sy --noconfirm --needed gtk4 libadwaita gobject-introspection
+              PORTABLE_PATH="$(find /artifacts -type f -name "kon-linux-portable.tar.gz" -print -quit)"
+              test -n "$PORTABLE_PATH"
+              mkdir -p /opt/kon
+              tar -xzf "$PORTABLE_PATH" -C /opt/kon
+              test -x /opt/kon/bin/kon
+              test -d /opt/kon/lib/runtime
+              /opt/kon/bin/kon --version | grep -F "Kon Desktop 10.0.0"
+            '

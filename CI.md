@@ -1,143 +1,36 @@
-# CI/CD Setup Guide
+# Desktop CI and release verification
 
-This document describes the automated build and release process for Futon.
+The `Linux desktop` workflow is the only application build workflow in this repository. It runs JVM tests and checks, builds the jpackage application image, produces Debian, Fedora/openSUSE RPM, AppImage, Flatpak, and portable artifacts, and performs package/CLI smoke tests.
 
-## Automated Workflows
+## Local verification
 
-The project uses GitHub Actions for continuous integration and automated releases:
+Requirements: JDK 25 with JEP 493 runtime-image linking enabled, Gradle wrapper, Linux x86-64 or ARM64, and network access to Maven/Gradle repositories. The native runtime configuration must not request `jdk.jlink` in the image being linked.
 
-### 1. Release Workflow (release.yml)
-Automatically builds and publishes signed release APKs to GitHub Releases.
-
-**Trigger:** Push a git tag with format `v*` (e.g., `v10.0`)
 ```bash
-git tag v10.0
-git push origin v10.0
+bash -n scripts/verify-linux-install.sh
+bash -n scripts/linux-device-smoke.sh
+bash -n scripts/tests/linux-device-smoke-test.sh
+bash -n scripts/tests/verify-suwayomi-runtime-test.sh
+bash -n scripts/tests/linux-desktop-integration-test.sh
+bash -n scripts/tests/linux-native-ui-smoke-test.sh
+bash -n scripts/verify-linux-desktop-session.sh
+bash -n scripts/package-linux-native.sh
+bash scripts/tests/linux-device-smoke-test.sh
+bash scripts/tests/verify-suwayomi-runtime-test.sh
+bash scripts/tests/linux-desktop-integration-test.sh
+bash scripts/tests/linux-native-ui-smoke-test.sh
+./gradlew --no-daemon test check
+./gradlew --no-daemon createDistributable
+bash scripts/package-linux-native.sh 10.0.0 fedora
+bash scripts/package-linux-native.sh 10.0.0 opensuse
 ```
 
-**Version Check:** `check_version` verifies that the tag matches both `AndroidManifest.xml` and `app/build.gradle` fallback defaults (`MAJOR * 10000 + MINOR * 100 + PATCH`).
+The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 using JEP 493 runtime-image linking, GTK 4.22, and Libadwaita 1.9. CI verifies the JEP 493 capability and archives jlink diagnostics for runtime-image failures. It builds a DEB, distinct Fedora/openSUSE RPM packages with GTK/Adw typelib dependencies, a GNOME 50 Flatpak, AppImage and portable archives. X11 and Weston headless-Wayland smoke tests exercise the GTK shell. Debian testing, Fedora and openSUSE container tests perform package upgrades, removal, and user-data retention checks.
 
-**Output:** Signed release APK published to GitHub Releases
+## What CI cannot prove
 
-### 2. Nightly Workflow (nightly.yml)
-Builds and publishes nightly APKs on manual dispatch (the weekly Sunday cron schedule is currently commented out).
-
-**Trigger:** Manual trigger via `workflow_dispatch`
-**Smart Skip:** Automatically skips the build if there are no new commits since the last nightly release
-
-**Output:** Pre-release APK tagged as `nightly-{YYYYMMDD}-{short_sha}` (e.g., `nightly-20261203-dfc2058`)
-
-### 3. Debug Workflow (debug.yml)
-Builds debug APK on pull requests or manual dispatch for validation.
-
-**Trigger:** Pull requests to `main` or `devel`, or `workflow_dispatch`
-**Output:** Debug APK artifact (7-day retention) with a PR comment link on same-repo PRs
-
-### 4. Auxiliary Workflows
-- `discord_notifications.yml`: Posts release and issue updates to Discord.
-- `issue_moderator.yml`: Handles automated issue checks.
-
-## Required GitHub Secrets
-
-To enable automated signing, configure the following secrets in your GitHub repository settings:
-
-### Setup Instructions
-
-1. **Get the Keystore File (base64-encoded)**
-   - If you have an existing keystore:
-     ```bash
-     base64 -w 0 your-keystore.jks
-     ```
-   - Copy the output
-
-2. **Create GitHub Secrets**
-   Navigate to: **Settings → Secrets and variables → Actions → New repository secret**
-
-   Create these secrets:
-   - **KEYSTORE_FILE**: Base64-encoded keystore file (entire output from step 1)
-   - **KEYSTORE_PASSWORD**: Password for the keystore
-   - **KEY_ALIAS**: Alias of the signing key (default: `futon-key`)
-   - **KEY_PASSWORD**: Password for the signing key
-
-### Example for Fresh Setup
-
-A new keystore was generated with:
-```
-Key Alias: futon-key
-Keystore Password: [from setup]
-Key Password: [from setup]
-SHA-256 Fingerprint: EF:48:B2:2E:F2:C5:40:45:53:1F:6E:76:00:C2:7E:C3:D0:3B:71:22:1E:0B:05:FF:B6:8E:33:57:CF:8E:4D:40
-```
-
-## Local Development Setup
-
-The `build.gradle` is configured to support both local development and CI environments:
-
-### For CI Environments
-Environment variables are read automatically:
-- `KEYSTORE_FILE`: Path to keystore (or set via secrets)
-- `KEYSTORE_PASSWORD`
-- `KEY_ALIAS`
-- `KEY_PASSWORD`
-
-### For Local Development
-If environment variables are not set, the build system will prompt for credentials interactively.
-
-To set up locally with a keystore:
-```bash
-export KEYSTORE_FILE=/path/to/keystore.jks
-export KEYSTORE_PASSWORD=your-password
-export KEY_ALIAS=futon-key
-export KEY_PASSWORD=key-password
-
-./gradlew assembleRelease
-```
-
-## Building Variants
-
-### Debug Build
-```bash
-./gradlew assembleDebug
-# Output: app/build/outputs/apk/debug/app-debug.apk
-```
-
-### Release Build (requires signing setup)
-```bash
-./gradlew assembleRelease
-# Output: app/build/outputs/apk/release/app-release.apk
-```
-
-### Nightly Build (requires signing setup)
-```bash
-./gradlew assembleNightly
-# Output: app/build/outputs/apk/nightly/app-nightly.apk
-# Tag: nightly-{YYYYMMDD}-{short_sha}
-```
-
-## Monitoring Builds
-
-- **Release builds**: Check GitHub Releases
-- **Nightly builds**: Check GitHub Releases (marked as pre-release)
-- **PR builds**: Check "Actions" tab → "Debug Build" → Artifacts section
-
-## Troubleshooting
-
-### Build fails with "SDK location not found"
-Ensure Android SDK is properly set up. The workflows use `android-actions/setup-android@v4` which handles this automatically.
-
-### Signing fails with "keystore corrupted or password incorrect"
-- Verify the base64 encoding of the keystore is correct
-- Ensure all password secrets are set correctly
-- Test locally: `keytool -list -v -keystore keystore.jks -storepass <password>`
-
-### Nightly build is skipped unexpectedly
-The workflow checks for commits since the last nightly release. If no commits exist, the build is skipped. Force a build with the "workflow_dispatch" trigger.
-
-## Certificate Fingerprints
-
-Current release keystore SHA-256 fingerprint:
-```
-EF:48:B2:2E:F2:C5:40:45:53:1F:6E:76:00:C2:7E:C3:D0:3B:71:22:1E:0B:05:FF:B6:8E:33:57:CF:8E:4D:40
-```
-
-This matches the built-in app validator check in `AppValidator.kt`. All release builds must use a keystore with this fingerprint for proper app signature validation.
+- A successful FBInk capability probe does not prove correct panel waveforms, refresh, ghosting, or readability. Test the connected reader physically.
+- CI cannot validate every graphics driver, Wayland compositor, desktop environment, monitor setup, or host Linux distribution.
+- Suwayomi is an optional external server. Its Java 21+ runtime is separate from Kon and must be installed and configured by the user.
+- Source websites and tracking-provider APIs can change independently of this repository.
+- CAPTCHA bypass is not supported by design.

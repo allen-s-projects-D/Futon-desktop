@@ -1,0 +1,20 @@
+[Desktop Entry]
+Name=Kon
+Comment=Linux-native manga and light novel reader
+Exec=kon %U
+TryExec=kon
+Icon=io.github.landwarderer.kon
+Terminal=false
+Type=Application
+Categories=Office;Viewer;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;x-scheme-handler/kon;x-scheme-handler/futon;
+StartupNotify=true
+Actions=NewWindow;ImportFile;
+
+[Desktop Action NewWindow]
+Name=Open a new window
+Exec=kon --new-window
+
+[Desktop Action ImportFile]
+Name=Import a local book
+Exec=kon --import-file

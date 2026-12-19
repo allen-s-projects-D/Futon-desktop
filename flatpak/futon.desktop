@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Futon compatibility launcher (Kon)
+Comment=Hidden compatibility handler forwarding legacy Futon links to Kon
+Exec=flatpak run io.github.landwarderer.kon %U
+TryExec=flatpak
+Icon=io.github.landwarderer.kon
+Terminal=false
+Type=Application
+NoDisplay=true
+Categories=Office;Viewer;
+MimeType=x-scheme-handler/futon;
+StartupNotify=true

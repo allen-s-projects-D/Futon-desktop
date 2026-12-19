@@ -1,48 +1,23 @@
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/dictionaries
-/.idea/modules.xml
-/.idea/misc.xml
-/.idea/markdown.xml
-/.idea/discord.xml
-/.idea/compiler.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/ktlint-plugin.xml
-/.idea/assetWizardSettings.xml
-/.idea/kotlinScripting.xml
-/.idea/kotlinc.xml
-/.idea/deploymentTargetDropDown.xml
-/.idea/androidTestResultsUserPreferences.xml
-/.idea/deploymentTargetSelector.xml
-/.idea/render.experimental.xml
-/.idea/inspectionProfiles/
+.gradle/
+.kotlin/
+.idea/
+.vscode/
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-/.idea/deviceManager.xml
-/.kotlin/
-/.idea/AndroidProjectSystem.xml
-/.vscode/
-/.sisyphus/
-# Sentry Config File
-sentry.properties
-/opencode.json
-# JVM crash and replay logs
+/build/
+/captures/
+/out/
+*.log
 hs_err_pid*.log
 replay_pid*.log
-# Keystore files — never commit signing keys
+# Local credentials and signing material
+/local.properties
 *.jks
 *.keystore
-.idea/
-gradle.properties
-.claude/
-.claude.local.md
-.superpowers/
-docs/superpowers/
-.playwright-mcp/
+sentry.properties
+# Local-only state
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.tmp

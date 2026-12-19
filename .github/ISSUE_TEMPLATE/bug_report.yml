@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a problem in Futon Desktop
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Futon Desktop version
+      description: Run `futon --version`.
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution and version
+      placeholder: Ubuntu 24.04, Fedora 43, Arch Linux, etc.
+    validations:
+      required: true
+  - type: input
+    id: architecture
+    attributes:
+      label: CPU architecture
+      placeholder: x86-64 or ARM64
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and logs
+      description: Run `futon --diagnostics`. Remove cookies, tokens, and personal data before sharing logs.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: acknowledgement
+    attributes:
+      label: Acknowledgement
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
