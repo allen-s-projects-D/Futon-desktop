@@ -17,6 +17,7 @@ import io.github.gardencompose.adw.components.NavigationSplitView
 import io.github.gardencompose.adw.components.rememberNavigationSplitViewState
 import io.github.gardencompose.gtk.components.Button
 import io.github.gardencompose.gtk.components.Entry
+import io.github.gardencompose.gtk.components.HorizontalBox
 import io.github.gardencompose.gtk.components.Label
 import io.github.gardencompose.gtk.components.Picture
 import io.github.gardencompose.gtk.components.ScrolledWindow
@@ -28,6 +29,7 @@ import io.github.gardencompose.modifier.margin
 import io.github.gardencompose.modifier.eventControllers
 import io.github.gardencompose.modifier.sensitive
 import io.github.gardencompose.gtk.ImageSource
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryCategory
 import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.kon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.kon.desktop.download.DesktopDownloadManager
@@ -65,6 +67,7 @@ import io.github.landwarderer.kon.desktop.reader.DesktopEInkHardwareController
 import io.github.landwarderer.kon.desktop.reader.DesktopReaderImageRenderer
 import io.github.landwarderer.kon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.kon.desktop.sync.DesktopSyncedBookmark
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncedManga
 import io.github.landwarderer.kon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.kon.desktop.tracking.DesktopScrobblingManager
 import io.github.landwarderer.kon.desktop.tracking.DesktopTrackingManga
@@ -227,6 +230,13 @@ private fun GtkNativeWorkspace(
 
     var section by remember { mutableStateOf(NativeSection.HOME) }
     var libraryItems by remember { mutableStateOf<List<DesktopLibraryItem>>(emptyList()) }
+    var libraryCategories by remember { mutableStateOf<List<DesktopLibraryCategory>>(emptyList()) }
+    var selectedLibraryCategoryId by remember { mutableStateOf<String?>(null) }
+    var libraryPinnedOnly by remember { mutableStateOf(false) }
+    var newLibraryCategoryName by remember { mutableStateOf("") }
+    var editingLibraryCategoryId by remember { mutableStateOf<String?>(null) }
+    var editingLibraryCategoryName by remember { mutableStateOf("") }
+    var libraryBusy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Native GTK4 and Libadwaita interface") }
     var isBusy by remember { mutableStateOf(false) }
     var inspectedExtension by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
@@ -828,10 +838,157 @@ private fun GtkNativeWorkspace(
         }
     }
 
+    suspend fun refreshNativeLibraryState() {
+        val loaded = withContext(Dispatchers.IO) {
+            libraryStore.load() to libraryStore.categories()
+        }
+        libraryItems = loaded.first
+        libraryCategories = loaded.second
+    }
+
+    fun mutateNativeLibrary(
+        successMessage: String,
+        mutation: () -> Unit,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (libraryBusy) return
+        scope.launch {
+            libraryBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    mutation()
+                    if (syncState.enabled && syncState.signedIn && !syncRepository.state.value.isSyncing) {
+                        syncRepository.mergeLocalLibrary(
+                            libraryStore.load(),
+                            libraryStore.categories(),
+                            libraryStore.deletedCategorySyncIds(),
+                        )
+                    }
+                }
+                refreshNativeLibraryState()
+                onSuccess()
+                message = if (syncRepository.state.value.isSyncing) {
+                    "$successMessage Changes are saved locally and will be included in the next phone sync."
+                } else {
+                    successMessage
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to update the library."
+            } finally {
+                libraryBusy = false
+            }
+        }
+    }
+
+    fun createNativeLibraryCategory() {
+        val title = newLibraryCategoryName.trim()
+        if (title.isBlank()) return
+        mutateNativeLibrary(
+            successMessage = "Created library category.",
+            mutation = { libraryStore.createCategory(title) },
+            onSuccess = { newLibraryCategoryName = "" },
+        )
+    }
+
+    fun renameNativeLibraryCategory() {
+        val syncId = editingLibraryCategoryId ?: return
+        val title = editingLibraryCategoryName.trim()
+        if (title.isBlank()) return
+        mutateNativeLibrary(
+            successMessage = "Renamed library category.",
+            mutation = { libraryStore.updateCategory(syncId, title) },
+            onSuccess = {
+                editingLibraryCategoryId = null
+                editingLibraryCategoryName = ""
+            },
+        )
+    }
+
+    fun deleteNativeLibraryCategory(syncId: String) {
+        if (selectedLibraryCategoryId == syncId) selectedLibraryCategoryId = null
+        if (editingLibraryCategoryId == syncId) {
+            editingLibraryCategoryId = null
+            editingLibraryCategoryName = ""
+        }
+        mutateNativeLibrary(
+            successMessage = "Deleted library category. Other category assignments were preserved.",
+            mutation = { libraryStore.deleteCategory(syncId) },
+        )
+    }
+
+    fun assignNativeLibraryCategory(itemId: String, syncId: String, assigned: Boolean) {
+        mutateNativeLibrary(
+            successMessage = "Updated library category assignment.",
+            mutation = { libraryStore.setCategoryAssignment(itemId, syncId, !assigned) },
+        )
+    }
+
+    fun toggleNativeLibraryPin(itemId: String, pinned: Boolean) {
+        mutateNativeLibrary(
+            successMessage = if (pinned) "Pinned library item." else "Unpinned library item.",
+            mutation = { libraryStore.setPinned(itemId, pinned) },
+        )
+    }
+
+    fun removeNativeLibraryFavorite(itemId: String) {
+        mutateNativeLibrary(
+            successMessage = "Removed favorite. Reading history and local files were retained.",
+            mutation = { libraryStore.removeFavorite(itemId) },
+        )
+    }
+
+    fun saveNativeMangaFavorite(manga: Manga) {
+        val id = DesktopLibraryStore.remoteId(manga)
+        if (libraryItems.any { it.id == id && it.isFavorite }) {
+            message = "This manga is already in your library."
+            return
+        }
+        mutateNativeLibrary(
+            successMessage = "Added manga to your library.",
+            mutation = { libraryStore.addRemote(manga) },
+        )
+    }
+
+    fun importSyncedMangaToDesktop(item: DesktopSyncedManga) {
+        if (item.isHistory) return
+        val id = "remote:${item.sourceName}:${item.id}"
+        val now = System.currentTimeMillis()
+        mutateNativeLibrary(
+            successMessage = "Added phone favorite to this desktop library.",
+            mutation = {
+                val items = libraryStore.load().toMutableList()
+                val index = items.indexOfFirst { it.id == id }
+                val previous = items.getOrNull(index)
+                val imported = DesktopLibraryItem(
+                    id = id,
+                    title = item.title,
+                    sourceName = item.sourceName,
+                    url = item.url,
+                    publicUrl = item.publicUrl,
+                    coverUrl = item.coverUrl,
+                    addedAt = previous?.addedAt ?: now,
+                    isFavorite = true,
+                    lastReadAt = previous?.lastReadAt ?: 0L,
+                    chapterTitle = previous?.chapterTitle,
+                    chapterId = previous?.chapterId ?: 0L,
+                    pageIndex = previous?.pageIndex ?: 0,
+                    pageCount = previous?.pageCount ?: 0,
+                    categorySyncIds = item.categorySyncIds,
+                    isPinned = item.isPinned || previous?.isPinned == true,
+                    updatedAt = now,
+                )
+                if (index >= 0) items[index] = imported else items += imported
+                libraryStore.save(items)
+            },
+        )
+    }
+
     fun reloadLibrary() {
         scope.launch {
             try {
-                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                refreshNativeLibraryState()
                 message = "Library refreshed."
             } catch (failure: CancellationException) {
                 throw failure
@@ -1716,7 +1873,7 @@ private fun GtkNativeWorkspace(
                     libraryStore.clearDeletedCategorySyncIds(pendingDeletes)
                     libraryStore.replaceCategories(syncRepository.syncedCategories())
                 }
-                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                refreshNativeLibraryState()
                 message = "Phone sync completed."
             } catch (failure: CancellationException) {
                 throw failure
@@ -1737,7 +1894,7 @@ private fun GtkNativeWorkspace(
                     syncRepository.resolveConflict(resolution)
                     libraryStore.replaceCategories(syncRepository.syncedCategories())
                 }
-                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                refreshNativeLibraryState()
                 message = "Phone-sync conflict resolved."
             } catch (failure: CancellationException) {
                 throw failure
@@ -2038,7 +2195,7 @@ private fun GtkNativeWorkspace(
                     libraryStore.clearDeletedCategorySyncIds(pendingDeletes)
                     libraryStore.replaceCategories(syncRepository.syncedCategories())
                 }
-                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                refreshNativeLibraryState()
                 message = "Automatic phone sync completed."
             } catch (failure: CancellationException) {
                 throw failure
@@ -2338,7 +2495,7 @@ private fun GtkNativeWorkspace(
     }
 
     LaunchedEffect(Unit) {
-        libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+        refreshNativeLibraryState()
         speechAvailable = withContext(Dispatchers.IO) { speechService.availableEngine() != null }
         einkHardwareAvailable = withContext(Dispatchers.IO) { DesktopEInkHardwareController.isAvailable() }
         val settings = withContext(Dispatchers.IO) {
@@ -2466,33 +2623,239 @@ private fun GtkNativeWorkspace(
                             Button("Open settings", onClick = { section = NativeSection.SETTINGS })
                         }
                         NativeSection.LIBRARY -> {
-                            Label("Imported local books", wrap = true)
-                            Label("Drop CBZ, PDF or EPUB files here, or use the import button.", wrap = true)
-                            Button("Import CBZ / PDF / EPUB", onClick = ::importLocalBook)
-                            if (libraryItems.isEmpty()) {
-                                Label("Your library is empty. Import a local document to get started.", wrap = true)
+                            Label("Your library", wrap = true)
+                            Label(
+                                "Local books, desktop favorites, custom categories, pinned items, and connected phone-library entries.",
+                                wrap = true,
+                            )
+                            Button(
+                                "Import CBZ / PDF / EPUB",
+                                onClick = ::importLocalBook,
+                                modifier = Modifier.sensitive(!libraryBusy && !isBusy),
+                            )
+                            HorizontalBox(spacing = 6) {
+                                Button(
+                                    "All",
+                                    onClick = {
+                                        selectedLibraryCategoryId = null
+                                        libraryPinnedOnly = false
+                                    },
+                                )
+                                Button(
+                                    "Pinned",
+                                    onClick = {
+                                        selectedLibraryCategoryId = null
+                                        libraryPinnedOnly = true
+                                    },
+                                )
+                            }
+                            libraryCategories.forEach { category ->
+                                VerticalBox(spacing = 3) {
+                                    HorizontalBox(spacing = 4) {
+                                        Button(
+                                            (if (selectedLibraryCategoryId == category.syncId && !libraryPinnedOnly) "✓ " else "") +
+                                                category.title,
+                                            onClick = {
+                                                selectedLibraryCategoryId = category.syncId
+                                                libraryPinnedOnly = false
+                                            },
+                                        )
+                                        Button(
+                                            "Rename",
+                                            onClick = {
+                                                editingLibraryCategoryId = category.syncId
+                                                editingLibraryCategoryName = category.title
+                                            },
+                                            modifier = Modifier.sensitive(!libraryBusy),
+                                        )
+                                        Button(
+                                            "Delete",
+                                            onClick = { deleteNativeLibraryCategory(category.syncId) },
+                                            modifier = Modifier.sensitive(!libraryBusy),
+                                        )
+                                    }
+                                    if (editingLibraryCategoryId == category.syncId) {
+                                        Entry(
+                                            text = editingLibraryCategoryName,
+                                            onTextChange = {
+                                                editingLibraryCategoryName = it.take(DesktopLibraryStore.MAX_CATEGORY_TITLE_CHARS)
+                                            },
+                                            placeholderText = "Category name",
+                                        )
+                                        HorizontalBox(spacing = 4) {
+                                            Button(
+                                                "Save name",
+                                                onClick = ::renameNativeLibraryCategory,
+                                                modifier = Modifier.sensitive(!libraryBusy && editingLibraryCategoryName.isNotBlank()),
+                                            )
+                                            Button(
+                                                "Cancel",
+                                                onClick = {
+                                                    editingLibraryCategoryId = null
+                                                    editingLibraryCategoryName = ""
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalBox(spacing = 4) {
+                                Entry(
+                                    text = newLibraryCategoryName,
+                                    onTextChange = {
+                                        newLibraryCategoryName = it.take(DesktopLibraryStore.MAX_CATEGORY_TITLE_CHARS)
+                                    },
+                                    placeholderText = "New category",
+                                )
+                                Button(
+                                    "Create",
+                                    onClick = ::createNativeLibraryCategory,
+                                    modifier = Modifier.sensitive(!libraryBusy && newLibraryCategoryName.isNotBlank()),
+                                )
+                            }
+
+                            val visibleLibraryItems = libraryItems
+                                .filter { item ->
+                                    !item.filePath.isNullOrBlank() || item.isFavorite || item.lastReadAt > 0L
+                                }
+                                .filter { item ->
+                                    selectedLibraryCategoryId == null || selectedLibraryCategoryId in item.categorySyncIds
+                                }
+                                .filter { item -> !libraryPinnedOnly || item.isPinned }
+                                .sortedWith(
+                                    compareByDescending<DesktopLibraryItem> { it.isPinned }
+                                        .thenByDescending { it.lastReadAt },
+                                )
+                            val localItemIds = libraryItems.mapTo(HashSet()) { it.id }
+                            val phoneLibraryItems = if (syncState.enabled && syncState.signedIn) {
+                                syncRepository.syncedManga()
+                                    .filter { "remote:${it.sourceName}:${it.id}" !in localItemIds }
+                                    .filter { selectedLibraryCategoryId == null || selectedLibraryCategoryId in it.categorySyncIds }
+                                    .filter { !libraryPinnedOnly || it.isPinned }
+                                    .sortedWith(
+                                        compareByDescending<DesktopSyncedManga> { it.isPinned }
+                                            .thenBy { it.title.lowercase() },
+                                    )
+                            } else emptyList()
+
+                            if (visibleLibraryItems.isEmpty() && phoneLibraryItems.isEmpty()) {
+                                Label(
+                                    if (!syncState.enabled || !syncState.signedIn) {
+                                        "No library items match this view. Import a local document or add a manga from Discover."
+                                    } else {
+                                        "No library items match this view. Import a local document or add a manga favorite."
+                                    },
+                                    wrap = true,
+                                )
                             } else {
                                 ScrolledWindow(modifier = Modifier.expand()) {
                                     VerticalBox(spacing = 8) {
-                                        libraryItems.forEach { item ->
+                                        visibleLibraryItems.forEach { item ->
                                             VerticalBox(spacing = 4) {
                                                 Label(item.title, wrap = true)
                                                 Label(
-                                                    (item.format ?: "local").uppercase() +
-                                                        " · " + (item.pageCount.takeIf { it > 0 }?.toString() ?: "pages unknown") +
-                                                        " · " + (item.filePath ?: ""),
+                                                    (item.sourceName ?: item.format?.uppercase().orEmpty()) +
+                                                        if (item.filePath != null) " · " + (item.format ?: "local").uppercase() else "",
                                                     wrap = true,
                                                 )
+                                                if (item.lastReadAt > 0L) {
+                                                    Label(
+                                                        "Last read · " + (item.pageIndex + 1) +
+                                                            (item.pageCount.takeIf { it > 0 }?.let { " / $it" } ?: "") +
+                                                            (item.chapterTitle?.let { " · " + it } ?: ""),
+                                                        wrap = true,
+                                                    )
+                                                }
                                                 Button(
-                                                    label = "Open in reader",
+                                                    "Open",
                                                     onClick = { openLibraryItem(item) },
+                                                    modifier = Modifier.sensitive(!libraryBusy),
                                                 )
+                                                HorizontalBox(spacing = 4) {
+                                                    Button(
+                                                        if (item.isPinned) "Unpin" else "Pin",
+                                                        onClick = { toggleNativeLibraryPin(item.id, !item.isPinned) },
+                                                        modifier = Modifier.sensitive(!libraryBusy),
+                                                    )
+                                                    if (item.isFavorite) {
+                                                        Button(
+                                                            "Remove favorite",
+                                                            onClick = { removeNativeLibraryFavorite(item.id) },
+                                                            modifier = Modifier.sensitive(!libraryBusy),
+                                                        )
+                                                    }
+                                                }
+                                                if (libraryCategories.isNotEmpty()) {
+                                                    Label("Categories", wrap = true)
+                                                    libraryCategories.forEach { category ->
+                                                        val assigned = category.syncId in item.categorySyncIds
+                                                        Button(
+                                                            (if (assigned) "✓ " else "+ ") + category.title,
+                                                            onClick = { assignNativeLibraryCategory(item.id, category.syncId, assigned) },
+                                                            modifier = Modifier.sensitive(!libraryBusy),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (phoneLibraryItems.isNotEmpty()) {
+                                            Label("From phone sync", wrap = true)
+                                            phoneLibraryItems.forEach { item ->
+                                                VerticalBox(spacing = 3) {
+                                                    Label(item.title, wrap = true)
+                                                    Label(
+                                                        item.sourceName + if (item.isHistory) " · Phone history" else " · Phone favorite",
+                                                        wrap = true,
+                                                    )
+                                                    if (item.categorySyncIds.isNotEmpty()) {
+                                                        Label(
+                                                            libraryCategories.filter { it.syncId in item.categorySyncIds }
+                                                                .joinToString { it.title },
+                                                            wrap = true,
+                                                        )
+                                                    }
+                                                    if (item.isPinned) Label("Pinned on phone", wrap = true)
+                                                    Button(
+                                                        "Open",
+                                                        onClick = {
+                                                            val source = mangaSources.firstOrNull { it.name == item.sourceName }
+                                                            if (source == null || item.url.isBlank() || item.publicUrl.isBlank()) {
+                                                                message = "The phone record cannot be opened because its source or URL is missing."
+                                                            } else {
+                                                                openMangaDetails(
+                                                                    Manga(
+                                                                        id = item.id,
+                                                                        title = item.title,
+                                                                        altTitles = emptySet(),
+                                                                        url = item.url,
+                                                                        publicUrl = item.publicUrl,
+                                                                        rating = 0f,
+                                                                        contentRating = null,
+                                                                        coverUrl = item.coverUrl,
+                                                                        tags = emptySet(),
+                                                                        state = null,
+                                                                        authors = emptySet(),
+                                                                        source = source,
+                                                                    ),
+                                                                )
+                                                            }
+                                                        },
+                                                        modifier = Modifier.sensitive(!isDiscoverBusy),
+                                                    )
+                                                    if (!item.isHistory) {
+                                                        Button(
+                                                            "Add to desktop library",
+                                                            onClick = { importSyncedMangaToDesktop(item) },
+                                                            modifier = Modifier.sensitive(!libraryBusy),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                            Button("Refresh library", onClick = ::reloadLibrary)
+                            Button("Refresh library", onClick = ::reloadLibrary, modifier = Modifier.sensitive(!libraryBusy))
                         }
                         NativeSection.HISTORY -> {
                             Label("Reading history", wrap = true)
@@ -2738,6 +3101,14 @@ private fun GtkNativeWorkspace(
                                 Label(
                                     details.chapters.orEmpty().size.toString() + " chapters",
                                     wrap = true,
+                                )
+                                val localFavorite = libraryItems.any {
+                                    it.id == DesktopLibraryStore.remoteId(details) && it.isFavorite
+                                }
+                                Button(
+                                    if (localFavorite) "Saved in library" else "Add to library",
+                                    onClick = { saveNativeMangaFavorite(details) },
+                                    modifier = Modifier.sensitive(!localFavorite && !libraryBusy),
                                 )
                                 Button(
                                     "Read latest chapter",
