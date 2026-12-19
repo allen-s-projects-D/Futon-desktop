@@ -429,13 +429,15 @@ impl LibraryDatabase {
 
 impl ConnectionPool {
     fn acquire(pool: Arc<Self>) -> Result<ConnectionLease> {
-        let connection = pool
+        let idle_connection = pool
             .idle
             .lock()
             .map_err(|_| KonError::Task("database connection pool was poisoned".into()))?
-            .pop()
-            .map(Ok)
-            .unwrap_or_else(|| open_connection(&pool.path, &pool.key))?;
+            .pop();
+        let connection = match idle_connection {
+            Some(connection) => connection,
+            None => open_connection(&pool.path, &pool.key)?,
+        };
 
         Ok(ConnectionLease {
             pool,
@@ -739,7 +741,7 @@ fn migrate(connection: &mut Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::{ContentRating, MetadataOrigin};
+    use crate::library::ContentRating;
     use crate::source::SourceCapabilities;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -864,6 +866,8 @@ mod tests {
             "Title from source-a"
         );
 
+        drop(reopened);
+
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -897,6 +901,5 @@ mod tests {
         drop(database);
         let _ = fs::remove_dir_all(path.parent().unwrap());
 
-        let _ = MetadataOrigin::ImportedRecord;
     }
 }
