@@ -24,6 +24,7 @@ data class DesktopNovelReaderSettings(
     val pageMarginDp: Int = 18,
     val textAlignment: String = "LEFT",
     val readingMode: String = "CONTINUOUS_SCROLL",
+    val speechRateWpm: Int = DesktopSpeechService.DEFAULT_SPEED,
 ) {
     fun validated(): DesktopNovelReaderSettings {
         require(fontSizeSp in 12f..36f && fontSizeSp.isFinite()) { "Novel font size must be between 12 and 36 sp." }
@@ -41,6 +42,9 @@ data class DesktopNovelReaderSettings(
         require(pageMarginDp in 0..48) { "Novel page margins must be between 0 and 48 dp." }
         require(textAlignment in TEXT_ALIGNMENTS) { "Unknown novel text alignment." }
         require(readingMode in READING_MODES) { "Unknown novel reading mode." }
+        require(speechRateWpm in DesktopSpeechService.MIN_SPEED..DesktopSpeechService.MAX_SPEED) {
+            "Novel speech speed must be between ${DesktopSpeechService.MIN_SPEED} and ${DesktopSpeechService.MAX_SPEED} words per minute."
+        }
         return this
     }
 

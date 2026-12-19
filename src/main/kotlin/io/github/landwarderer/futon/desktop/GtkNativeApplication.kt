@@ -89,6 +89,7 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import org.gnome.gdk.Texture
 import org.gnome.gtk.ContentFit
+import org.gnome.gtk.Justification
 import org.gnome.gtk.GestureClick
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -1740,6 +1741,7 @@ private fun GtkNativeWorkspace(
             try {
                 withContext(Dispatchers.IO) { novelReaderSettingsStore.save(updated.validated()) }
                 nativeNovelReaderSettings = updated
+                speechSpeed = updated.speechRateWpm
                 settingsError = null
                 message = "Light-novel reader preferences saved."
             } catch (failure: CancellationException) {
@@ -1978,7 +1980,10 @@ private fun GtkNativeWorkspace(
         settings.second.onSuccess { nativeReaderSettings = it }.onFailure {
             settingsError = it.message ?: "Unable to load reader preferences."
         }
-        settings.third.onSuccess { nativeNovelReaderSettings = it }.onFailure {
+        settings.third.onSuccess {
+            nativeNovelReaderSettings = it
+            speechSpeed = it.speechRateWpm
+        }.onFailure {
             settingsError = it.message ?: "Unable to load light-novel reader preferences."
         }
 
@@ -2633,13 +2638,29 @@ private fun GtkNativeWorkspace(
                                                     "CUSTOM" -> nativeNovelReaderSettings.customTextColor
                                                     else -> "#E0E0E0"
                                                 }
+                                                val background = when (nativeNovelReaderSettings.theme) {
+                                                    "LIGHT" -> "#F5F0E6"
+                                                    "SEPIA" -> "#E8D8B5"
+                                                    "OLED", "AMOLED" -> "#000000"
+                                                    "CUSTOM" -> nativeNovelReaderSettings.customBackgroundColor
+                                                    else -> "#242320"
+                                                }
                                                 val family = when (nativeNovelReaderSettings.fontFamily) {
                                                     "sans-serif" -> "Sans"
                                                     "monospace" -> "Monospace"
                                                     else -> "Serif"
                                                 }
-                                                val markup = "<span font_desc=\"${family} ${nativeNovelReaderSettings.fontSizeSp}\" foreground=\"${foreground}\">${escapePangoMarkup(paragraph)}</span>"
-                                                Label(markup, wrap = true, useMarkup = true)
+                                                val markup = "<span font_desc=\"${family} ${nativeNovelReaderSettings.fontSizeSp}\" foreground=\"${foreground}\" background=\"${background}\" line_height=\"${nativeNovelReaderSettings.lineSpacingMultiplier}\">${escapePangoMarkup(paragraph)}</span>"
+                                                Label(
+                                                    markup,
+                                                    wrap = true,
+                                                    useMarkup = true,
+                                                    justify = if (nativeNovelReaderSettings.textAlignment == "JUSTIFY") {
+                                                        Justification.FILL
+                                                    } else {
+                                                        Justification.LEFT
+                                                    },
+                                                )
                                             }
                                         }
                                     }
@@ -2691,13 +2712,14 @@ private fun GtkNativeWorkspace(
                                 Button(
                                     "Speech speed: ${speechSpeed} words/min · Change",
                                     onClick = {
-                                        speechSpeed = if (speechSpeed >= DesktopSpeechService.MAX_SPEED) {
+                                        val next = if (speechSpeed >= DesktopSpeechService.MAX_SPEED) {
                                             DesktopSpeechService.MIN_SPEED
                                         } else {
                                             (speechSpeed + 25).coerceAtMost(DesktopSpeechService.MAX_SPEED)
                                         }
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(speechRateWpm = next))
                                     },
-                                    modifier = Modifier.sensitive(speechAvailable),
+                                    modifier = Modifier.sensitive(speechAvailable && !novelSettingsBusy),
                                 )
                                 Button(
                                     "Text size: ${nativeNovelReaderSettings.fontSizeSp.toInt()} sp · A−",

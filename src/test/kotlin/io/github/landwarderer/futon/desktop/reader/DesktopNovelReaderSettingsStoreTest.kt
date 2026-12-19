@@ -22,6 +22,7 @@ class DesktopNovelReaderSettingsStoreTest {
             pageMarginDp = 30,
             textAlignment = "JUSTIFY",
             readingMode = "PAGED",
+            speechRateWpm = 250,
         )
         DesktopNovelReaderSettingsStore(directory).save(expected)
         assertEquals(expected, DesktopNovelReaderSettingsStore(directory).load())
@@ -34,6 +35,9 @@ class DesktopNovelReaderSettingsStoreTest {
         }
         assertFailsWith<IllegalArgumentException> {
             DesktopNovelReaderSettings(customBackgroundColor = "red").validated()
+        }
+        assertFailsWith<IllegalArgumentException> {
+            DesktopNovelReaderSettings(speechRateWpm = 500).validated()
         }
     }
 
