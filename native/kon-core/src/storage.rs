@@ -447,7 +447,7 @@ impl LibraryDatabase {
                         last_local_push_timestamp, last_sync_timestamp
                      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT(server_url, user_id) DO UPDATE SET
-                        vault_version = COALESCE(excluded.vault_version, sync_state.vault_version),
+                        vault_version = MAX(COALESCE(excluded.vault_version, sync_state.vault_version), sync_state.vault_version),
                         items_since_timestamp = MAX(
                             sync_state.items_since_timestamp,
                             excluded.items_since_timestamp
@@ -477,9 +477,17 @@ impl LibraryDatabase {
                             deleted_at, created_at, updated_at
                          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                          ON CONFLICT(user_id, record_id) DO UPDATE SET
-                            encrypted_payload = excluded.encrypted_payload,
+                            encrypted_payload = CASE
+                                WHEN excluded.version >= opaque_sync_items.version
+                                THEN excluded.encrypted_payload
+                                ELSE opaque_sync_items.encrypted_payload
+                            END,
+                            deleted_at = CASE
+                                WHEN excluded.version >= opaque_sync_items.version
+                                THEN excluded.deleted_at
+                                ELSE opaque_sync_items.deleted_at
+                            END,
                             version = MAX(opaque_sync_items.version, excluded.version),
-                            deleted_at = excluded.deleted_at,
                             created_at = MIN(opaque_sync_items.created_at, excluded.created_at),
                             updated_at = MAX(opaque_sync_items.updated_at, excluded.updated_at)",
                         params![
@@ -559,9 +567,17 @@ impl LibraryDatabase {
                             deleted_at, created_at, updated_at
                          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                          ON CONFLICT(user_id, record_id) DO UPDATE SET
-                            encrypted_payload = excluded.encrypted_payload,
+                            encrypted_payload = CASE
+                                WHEN excluded.version >= opaque_sync_items.version
+                                THEN excluded.encrypted_payload
+                                ELSE opaque_sync_items.encrypted_payload
+                            END,
+                            deleted_at = CASE
+                                WHEN excluded.version >= opaque_sync_items.version
+                                THEN excluded.deleted_at
+                                ELSE opaque_sync_items.deleted_at
+                            END,
                             version = MAX(opaque_sync_items.version, excluded.version),
-                            deleted_at = excluded.deleted_at,
                             created_at = MIN(opaque_sync_items.created_at, excluded.created_at),
                             updated_at = MAX(opaque_sync_items.updated_at, excluded.updated_at)",
                         params![
@@ -678,24 +694,6 @@ impl LibraryDatabase {
         .await
     }
 
-        if record_id.is_empty() || record_id.len() > 512 || deleted_at <= 0 {
-            return Err(KonError::InvalidConfiguration(
-                "sync tombstones require a record ID and positive deletion timestamp".into(),
-            ));
-        }
-
-        self.with_connection(move |connection| {
-            connection.execute(
-                "INSERT INTO sync_tombstones (record_id, deleted_at)
-                 VALUES (?1, ?2)
-                 ON CONFLICT(record_id) DO UPDATE SET
-                    deleted_at = MAX(sync_tombstones.deleted_at, excluded.deleted_at)",
-                params![record_id, deleted_at],
-            )?;
-            Ok(())
-        })
-        .await
-    }
 }
 
 impl ConnectionPool {
@@ -739,13 +737,20 @@ impl Drop for ConnectionLease {
 
 
 fn validate_sync_identity(server_url: &str, user_id: &str) -> Result<()> {
+    let parsed = url::Url::parse(server_url)
+        .map_err(|_| KonError::InvalidConfiguration("invalid sync server URL".into()))?;
     if server_url.len() > 2_048
-        || !server_url.starts_with("https://")
+        || parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
         || user_id.is_empty()
         || user_id.len() > 512
     {
         return Err(KonError::InvalidConfiguration(
-            "sync state requires an HTTPS server URL and a valid account ID".into(),
+            "sync state requires an HTTPS server URL without credentials, query, or fragment and a valid account ID".into(),
         ));
     }
     Ok(())
@@ -1301,6 +1306,29 @@ mod tests {
         assert_eq!(restored[0].id, "future_record:17");
         assert_eq!(restored[0].encrypted_payload, "v1.opaque.encrypted-payload");
         assert_eq!(restored[0].version, 4);
+
+        // A replayed/stale page must not overwrite a newer opaque envelope.
+        database
+            .store_opaque_sync_items(
+                "phone-user".into(),
+                vec![SyncVaultItem {
+                    id: "future_record:17".into(),
+                    user_id: Some("phone-user".into()),
+                    encrypted_payload: "stale-envelope".into(),
+                    version: 3,
+                    deleted_at: Some(350),
+                    created_at: 100,
+                    updated_at: 350,
+                }],
+            )
+            .await
+            .unwrap();
+        let still_newer = database
+            .load_opaque_sync_items("phone-user".into())
+            .await
+            .unwrap();
+        assert_eq!(still_newer[0].encrypted_payload, "v1.opaque.encrypted-payload");
+        assert_eq!(still_newer[0].version, 4);
 
         let saved = database
             .load_sync_checkpoint(
