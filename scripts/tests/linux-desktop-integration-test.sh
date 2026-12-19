@@ -62,6 +62,8 @@ require_text "$PACKAGE" "gir1.2-gtk-4.0" "DEB packages depend on the GTK GObject
 require_text "$PACKAGE" "gir1.2-adw-1" "DEB packages depend on the Libadwaita typelib."
 require_text "$PACKAGE" "libgtk-4.so.1()(64bit)" "RPM packages declare GTK native shared-library requirements."
 require_text "$PACKAGE" "libadwaita-1.so.0()(64bit)" "RPM packages declare Libadwaita native shared-library requirements."
+require_text "$PACKAGE" \"typelib(Gtk)\" "RPM packages require the GTK GObject Introspection typelib."
+require_text "$PACKAGE" \"typelib(Adw)\" "RPM packages require the Libadwaita GObject Introspection typelib."
 require_text "$BUILD" "fileAssociation(" "Native DEB/RPM file handlers are defined."
 require_text "$BUILD" 'mimeType = "application/pdf"' "Native packages register PDF files."
 require_text "$BUILD" 'mimeType = "application/epub+zip"' "Native packages register EPUB files."

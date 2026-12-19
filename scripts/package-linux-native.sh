@@ -99,8 +99,8 @@ fpm -s dir -t deb \
     --package "$DEB_OUTPUT" \
     -C "$STAGE" .
 
-# RPM shared-library capabilities resolve the correct provider package, and
-# gtk4/libadwaita provide the GObject Introspection typelibs on RPM families.
+# RPM shared-library and GObject Introspection capabilities resolve the correct
+# provider packages across Fedora and openSUSE (where typelibs are separate RPMs).
 fpm -s dir -t rpm \
     --name futon \
     --version "$VERSION" \
@@ -117,6 +117,8 @@ fpm -s dir -t rpm \
     --depends "libadwaita" \
     --depends "libgtk-4.so.1()(64bit)" \
     --depends "libadwaita-1.so.0()(64bit)" \
+    --depends "typelib(Gtk)" \
+    --depends "typelib(Adw)" \
     --package "$RPM_OUTPUT" \
     -C "$STAGE" .
 

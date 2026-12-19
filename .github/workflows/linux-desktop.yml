@@ -343,6 +343,8 @@ jobs:
               dnf upgrade --assumeyes "$NEW_RPM"
               rpm -q --qf "%{VERSION}\n" futon | grep -F "10.0.0"
               rpm -q --requires futon | grep -F "libgtk-4.so.1()(64bit)"
+              rpm -q --requires futon | grep -F "typelib(Gtk)"
+              rpm -q --requires futon | grep -F "typelib(Adw)"
               grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/futon/upgrade-sentinel"
               dnf remove --assumeyes futon
               test -f "$HOME/.local/share/futon/upgrade-sentinel"
