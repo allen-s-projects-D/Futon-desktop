@@ -24,4 +24,10 @@ pub enum KonError {
     Io(#[from] std::io::Error),
     #[error("URL parser failed: {0}")]
     Url(#[from] url::ParseError),
+    #[error("database operation failed: {0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("secure secret storage is unavailable: {0}")]
+    SecretStore(String),
+    #[error("blocking task failed: {0}")]
+    Task(String),
 }
