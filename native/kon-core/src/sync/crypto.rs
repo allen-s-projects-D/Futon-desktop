@@ -164,15 +164,15 @@ impl SyncCrypto {
             Payload { msg: &blob[nonce_end..], aad: aad.as_bytes() },
         ).map_err(|_| KonError::Crypto)?;
 
+        let compressed = Zeroizing::new(compressed);
         let decoder = zstd::stream::read::Decoder::new(compressed.as_slice())?;
         let mut limited = decoder.take((MAX_SNAPSHOT_PLAINTEXT + 1) as u64);
-        let mut plaintext = Vec::new();
+        let mut plaintext = Zeroizing::new(Vec::new());
         limited.read_to_end(&mut plaintext)?;
         if plaintext.len() > MAX_SNAPSHOT_PLAINTEXT {
-            plaintext.zeroize();
             return Err(KonError::PayloadTooLarge { limit: MAX_SNAPSHOT_PLAINTEXT });
         }
-        Ok(plaintext)
+        Ok(std::mem::take(&mut *plaintext))
     }
 
     pub fn encrypt_item(
