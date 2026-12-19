@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
 /** Detects browser-verification pages without attempting to bypass them. */
 object DesktopSourceChallengeDetector {

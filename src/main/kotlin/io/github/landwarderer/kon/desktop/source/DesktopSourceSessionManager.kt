@@ -1,7 +1,7 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
-import io.github.landwarderer.futon.desktop.security.DesktopSecretStore
-import io.github.landwarderer.futon.desktop.security.LinuxSecretService
+import io.github.landwarderer.kon.desktop.security.DesktopSecretStore
+import io.github.landwarderer.kon.desktop.security.LinuxSecretService
 import kotlinx.serialization.Serializable
 import okhttp3.Cookie
 import okhttp3.HttpUrl
@@ -178,7 +178,7 @@ class DesktopSourceSessionManager(
                 "HTTP header values cannot contain line breaks."
             }
             require(!name.equals("Cookie", ignoreCase = true) && !name.equals("Host", ignoreCase = true)) {
-                "Enter cookies in the dedicated cookie field; the Host header is managed by Futon."
+                "Enter cookies in the dedicated cookie field; the Host header is managed by Kon."
             }
             result[name] = headerValue
         }

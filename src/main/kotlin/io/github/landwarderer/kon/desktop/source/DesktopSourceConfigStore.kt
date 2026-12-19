@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -59,7 +59,7 @@ class DesktopSourceConfigStore(
         return try {
             json.decodeFromString<StoredSourceConfigs>(Files.readString(file))
         } catch (error: Exception) {
-            throw IOException("The Futon per-source configuration file is invalid. It was not overwritten.", error)
+            throw IOException("The Kon per-source configuration file is invalid. It was not overwritten.", error)
         }
     }
 
@@ -107,7 +107,7 @@ class DesktopSourceConfigStore(
         fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
     }
 }
