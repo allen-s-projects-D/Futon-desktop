@@ -29,6 +29,9 @@ data class DesktopLaunchRequest(
  */
 object DesktopDeepLinks {
     const val SCHEME = "kon"
+    const val LEGACY_SCHEME = "futon"
+    private fun acceptsScheme(value: String?): Boolean =
+        value.equals(SCHEME, ignoreCase = true) || value.equals(LEGACY_SCHEME, ignoreCase = true)
     private val supportedExtensions = setOf("cbz", "pdf", "epub")
     private val libraryIdPattern = Regex("[A-Za-z0-9:_-]{1,256}")
 
@@ -36,12 +39,14 @@ object DesktopDeepLinks {
         val uri = try {
             URI(value)
         } catch (error: Exception) {
-            if (value.startsWith("$SCHEME:", ignoreCase = true)) {
+            if (value.startsWith("$SCHEME:", ignoreCase = true) ||
+                value.startsWith("$LEGACY_SCHEME:", ignoreCase = true)
+            ) {
                 throw IllegalArgumentException("The Kon link is malformed.", error)
             }
             return null
         }
-        if (!uri.scheme.equals(SCHEME, ignoreCase = true)) return null
+        if (!acceptsScheme(uri.scheme)) return null
         require(uri.rawUserInfo == null && uri.port == -1) { "Kon links cannot contain user information or ports." }
         require(uri.rawFragment == null) { "Kon links cannot contain fragments." }
         val command = uri.host?.lowercase(Locale.ROOT)
@@ -92,7 +97,9 @@ object DesktopDeepLinks {
             when {
                 argument == "--import-file" -> openFileDialog = true
                 argument.startsWith("--") -> Unit
-                argument.startsWith("$SCHEME:", ignoreCase = true) -> when (val target = parse(argument)) {
+                (argument.startsWith("$SCHEME:", ignoreCase = true) ||
+                    argument.startsWith("$LEGACY_SCHEME:", ignoreCase = true)
+                ) -> when (val target = parse(argument)) {
                     is DesktopLaunchTarget.OpenFile -> files.add(target.path)
                     is DesktopLaunchTarget.OpenLibraryItem -> {
                         require(libraryItemId == null || libraryItemId == target.itemId) {

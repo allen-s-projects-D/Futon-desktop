@@ -47,19 +47,12 @@ class LinuxSecretService(
     override fun put(key: String, value: String): Boolean {
         if (!isAvailable()) return false
         return runCatching {
-            val process = ProcessBuilder(
-                executable, "store", "--label=Kon desktop credentials",
+            val (exitCode, output) = runSecretTool(
+                "store", "--label=Kon desktop credentials",
                 "application", "kon", "key", key,
-            ).start()
-            process.outputStream.use { it.write(value.toByteArray(StandardCharsets.UTF_8)) }
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                throw IOException("Secret Service did not respond while saving a credential.")
-            }
-            if (process.exitValue() != 0) {
-                val reason = process.errorStream.bufferedReader().use { it.readText() }.take(500)
-                throw IOException(reason.ifBlank { "Secret Service rejected the credential." })
-            }
+                input = value,
+            )
+            if (exitCode != 0) throw IOException(output.take(500).ifBlank { "Secret Service rejected the credential." })
             true
         }.getOrDefault(false)
     }
@@ -67,33 +60,35 @@ class LinuxSecretService(
     override fun get(key: String): String? {
         if (!isAvailable()) return null
         return runCatching {
-            val process = ProcessBuilder(
-                executable, "lookup", "application", "kon", "key", key,
-            ).start()
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return@runCatching null
-            }
-            if (process.exitValue() != 0) return@runCatching null
-            process.inputStream.bufferedReader(StandardCharsets.UTF_8).use {
-                it.readText().trimEnd('\r', '\n')
-            }.takeIf { it.isNotEmpty() }
+            lookupSecret("kon", key) ?: lookupSecret("futon", key)
         }.getOrNull()
     }
 
     override fun delete(key: String): Boolean {
         if (!isAvailable()) return false
         return runCatching {
-            val process = ProcessBuilder(
-                executable, "clear", "application", "kon", "key", key,
-            ).start()
-            if (!process.waitFor(30, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                false
-            } else {
-                process.exitValue() == 0
-            }
+            val konDeleted = runSecretTool("clear", "application", "kon", "key", key).first == 0
+            val legacyDeleted = runSecretTool("clear", "application", "futon", "key", key).first == 0
+            konDeleted || legacyDeleted
         }.getOrDefault(false)
+    }
+
+    private fun runSecretTool(vararg arguments: String, input: String? = null): Pair<Int, String> {
+        val process = ProcessBuilder(listOf(executable) + arguments)
+            .redirectErrorStream(true)
+            .start()
+        if (input != null) process.outputStream.use { it.write(input.toByteArray(StandardCharsets.UTF_8)) }
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IOException("Secret Service did not respond.")
+        }
+        val output = process.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+        return process.exitValue() to output
+    }
+
+    private fun lookupSecret(application: String, key: String): String? {
+        val (exitCode, output) = runSecretTool("lookup", "application", application, "key", key)
+        return output.trimEnd('\r', '\n').takeIf { exitCode == 0 && it.isNotEmpty() }
     }
 
     private fun secretToolAvailable(): Boolean = runCatching {

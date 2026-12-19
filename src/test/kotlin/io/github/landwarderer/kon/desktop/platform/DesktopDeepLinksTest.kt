@@ -37,6 +37,23 @@ class DesktopDeepLinksTest {
     }
 
     @Test
+    fun oldFutonDeepLinksRemainCompatibleAfterTheKonRename() {
+        val directory = Files.createTempDirectory("kon-legacy-futon-link")
+        val file = Files.createFile(directory.resolve("legacy chapter.cbz"))
+        val encodedPath = java.net.URLEncoder.encode(file.toString(), Charsets.UTF_8).replace("+", "%20")
+        assertEquals(
+            DesktopLaunchTarget.OpenFile(file),
+            DesktopDeepLinks.parse("futon://open?path=$encodedPath"),
+        )
+        assertEquals(
+            DesktopLaunchTarget.OpenLibraryItem("manga:12345"),
+            DesktopDeepLinks.parse("futon://library?item=manga%3A12345"),
+        )
+        val launch = DesktopDeepLinks.fromArguments(arrayOf("futon://library?item=manga%3A12345"))
+        assertEquals("manga:12345", launch.libraryItemId)
+    }
+
+    @Test
     fun rejectsRemoteUrlsAndUnsupportedFileTypes() {
         assertNull(DesktopDeepLinks.parse("https://example.com/book.cbz"))
         assertFailsWith<IllegalArgumentException> {
