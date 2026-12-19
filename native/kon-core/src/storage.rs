@@ -8,6 +8,7 @@ use crate::library::{
 };
 use crate::secrets::LinuxSecretStore;
 use crate::source::SourceDescriptor;
+use crate::sync::api::SyncVaultItem;
 use crate::{KonError, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -22,6 +23,21 @@ use zeroize::{Zeroize, Zeroizing};
 
 const CONNECTION_POOL_SIZE: usize = 4;
 const SCHEMA_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, Default)]
+pub struct SyncCheckpoint {
+    pub vault_version: Option<i64>,
+    pub items_since_timestamp: i64,
+    pub last_local_push_timestamp: i64,
+    pub last_sync_timestamp: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct StoredSyncTombstone {
+    pub record_id: String,
+    pub deleted_at: i64,
+    pub payload: Value,
+}
 
 #[derive(Clone)]
 pub struct LibraryDatabase {
@@ -406,7 +422,262 @@ impl LibraryDatabase {
         .await
     }
 
-    pub async fn record_tombstone(&self, record_id: String, deleted_at: i64) -> Result<()> {
+    /// Atomically persists the result of a completed sync page/batch. The cursor
+    /// is advanced only in the same SQLCipher transaction that stores opaque records
+    /// and removes server-acknowledged tombstones.
+    pub async fn persist_sync_result(
+        &self,
+        server_url: String,
+        user_id: String,
+        checkpoint: SyncCheckpoint,
+        opaque_items: Vec<SyncVaultItem>,
+        acknowledged_tombstones: Vec<String>,
+    ) -> Result<()> {
+        validate_sync_identity(&server_url, &user_id)?;
+        validate_checkpoint(&checkpoint)?;
+        for item in &opaque_items {
+            validate_opaque_item(&user_id, item)?;
+        }
+
+        self.with_connection(move |connection| {
+            run_immediate_transaction(connection, || {
+                connection.execute(
+                    "INSERT INTO sync_state (
+                        server_url, user_id, vault_version, items_since_timestamp,
+                        last_local_push_timestamp, last_sync_timestamp
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                     ON CONFLICT(server_url, user_id) DO UPDATE SET
+                        vault_version = excluded.vault_version,
+                        items_since_timestamp = MAX(
+                            sync_state.items_since_timestamp,
+                            excluded.items_since_timestamp
+                        ),
+                        last_local_push_timestamp = MAX(
+                            sync_state.last_local_push_timestamp,
+                            excluded.last_local_push_timestamp
+                        ),
+                        last_sync_timestamp = MAX(
+                            sync_state.last_sync_timestamp,
+                            excluded.last_sync_timestamp
+                        )",
+                    params![
+                        server_url,
+                        user_id,
+                        checkpoint.vault_version,
+                        checkpoint.items_since_timestamp,
+                        checkpoint.last_local_push_timestamp,
+                        checkpoint.last_sync_timestamp
+                    ],
+                )?;
+
+                for item in opaque_items {
+                    connection.execute(
+                        "INSERT INTO opaque_sync_items (
+                            user_id, record_id, encrypted_payload, version,
+                            deleted_at, created_at, updated_at
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                         ON CONFLICT(user_id, record_id) DO UPDATE SET
+                            encrypted_payload = excluded.encrypted_payload,
+                            version = MAX(opaque_sync_items.version, excluded.version),
+                            deleted_at = excluded.deleted_at,
+                            created_at = MIN(opaque_sync_items.created_at, excluded.created_at),
+                            updated_at = MAX(opaque_sync_items.updated_at, excluded.updated_at)",
+                        params![
+                            user_id,
+                            item.id,
+                            item.encrypted_payload,
+                            item.version,
+                            item.deleted_at,
+                            item.created_at,
+                            item.updated_at
+                        ],
+                    )?;
+                }
+
+                for record_id in acknowledged_tombstones {
+                    connection.execute(
+                        "DELETE FROM sync_tombstones WHERE record_id = ?1",
+                        [record_id],
+                    )?;
+                }
+                Ok(())
+            })
+        })
+        .await
+    }
+
+    pub async fn load_sync_checkpoint(
+        &self,
+        server_url: String,
+        user_id: String,
+    ) -> Result<Option<SyncCheckpoint>> {
+        validate_sync_identity(&server_url, &user_id)?;
+        self.with_connection(move |connection| {
+            connection
+                .query_row(
+                    "SELECT vault_version, items_since_timestamp,
+                            last_local_push_timestamp, last_sync_timestamp
+                     FROM sync_state
+                     WHERE server_url = ?1 AND user_id = ?2",
+                    params![server_url, user_id],
+                    |row| {
+                        Ok(SyncCheckpoint {
+                            vault_version: row.get(0)?,
+                            items_since_timestamp: row.get(1)?,
+                            last_local_push_timestamp: row.get(2)?,
+                            last_sync_timestamp: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(Into::into)
+        })
+        .await
+    }
+
+    /// Persists unknown / future Android record types as encrypted envelopes. Kon
+    /// cannot inspect their payloads, but it can retain them for a future compatible
+    /// version without decrypting or rewriting their AAD-bound contents.
+    pub async fn store_opaque_sync_items(
+        &self,
+        user_id: String,
+        items: Vec<SyncVaultItem>,
+    ) -> Result<()> {
+        if user_id.is_empty() || user_id.len() > 512 {
+            return Err(KonError::InvalidConfiguration("invalid sync account ID".into()));
+        }
+        for item in &items {
+            validate_opaque_item(&user_id, item)?;
+        }
+
+        self.with_connection(move |connection| {
+            run_immediate_transaction(connection, || {
+                for item in items {
+                    connection.execute(
+                        "INSERT INTO opaque_sync_items (
+                            user_id, record_id, encrypted_payload, version,
+                            deleted_at, created_at, updated_at
+                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                         ON CONFLICT(user_id, record_id) DO UPDATE SET
+                            encrypted_payload = excluded.encrypted_payload,
+                            version = MAX(opaque_sync_items.version, excluded.version),
+                            deleted_at = excluded.deleted_at,
+                            created_at = MIN(opaque_sync_items.created_at, excluded.created_at),
+                            updated_at = MAX(opaque_sync_items.updated_at, excluded.updated_at)",
+                        params![
+                            user_id,
+                            item.id,
+                            item.encrypted_payload,
+                            item.version,
+                            item.deleted_at,
+                            item.created_at,
+                            item.updated_at
+                        ],
+                    )?;
+                }
+                Ok(())
+            })
+        })
+        .await
+    }
+
+    pub async fn load_opaque_sync_items(&self, user_id: String) -> Result<Vec<SyncVaultItem>> {
+        if user_id.is_empty() || user_id.len() > 512 {
+            return Err(KonError::InvalidConfiguration("invalid sync account ID".into()));
+        }
+        self.with_connection(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT record_id, encrypted_payload, version, deleted_at, created_at, updated_at
+                 FROM opaque_sync_items WHERE user_id = ?1 ORDER BY updated_at, record_id",
+            )?;
+            let rows = statement.query_map([&user_id], |row| {
+                Ok(SyncVaultItem {
+                    id: row.get(0)?,
+                    user_id: Some(user_id.clone()),
+                    encrypted_payload: row.get(1)?,
+                    version: row.get(2)?,
+                    deleted_at: row.get(3)?,
+                    created_at: row.get(4)?,
+                    updated_at: row.get(5)?,
+                })
+            })?;
+            let mut result = Vec::new();
+            for row in rows {
+                result.push(row?);
+            }
+            Ok(result)
+        })
+        .await
+    }
+
+    pub async fn remove_opaque_sync_item(&self, user_id: String, record_id: String) -> Result<bool> {
+        self.with_connection(move |connection| {
+            Ok(connection.execute(
+                "DELETE FROM opaque_sync_items WHERE user_id = ?1 AND record_id = ?2",
+                params![user_id, record_id],
+            )? > 0)
+        })
+        .await
+    }
+
+    pub async fn record_tombstone(
+        &self,
+        record_id: String,
+        deleted_at: i64,
+        payload: Value,
+    ) -> Result<()> {
+        if record_id.is_empty() || record_id.len() > 512 || deleted_at <= 0 {
+            return Err(KonError::InvalidConfiguration(
+                "sync tombstones require a record ID and positive deletion timestamp".into(),
+            ));
+        }
+
+        self.with_connection(move |connection| {
+            connection.execute(
+                "INSERT INTO sync_tombstones (record_id, deleted_at, payload_json)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(record_id) DO UPDATE SET
+                    payload_json = CASE
+                        WHEN excluded.deleted_at >= sync_tombstones.deleted_at
+                        THEN excluded.payload_json
+                        ELSE sync_tombstones.payload_json
+                    END,
+                    deleted_at = MAX(sync_tombstones.deleted_at, excluded.deleted_at)",
+                params![record_id, deleted_at, serde_json::to_string(&payload)?],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn load_tombstones(&self) -> Result<Vec<StoredSyncTombstone>> {
+        self.with_connection(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT record_id, deleted_at, payload_json
+                 FROM sync_tombstones ORDER BY deleted_at, record_id",
+            )?;
+            let rows = statement.query_map([], |row| {
+                let payload: String = row.get(2)?;
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    payload,
+                ))
+            })?;
+            let mut tombstones = Vec::new();
+            for row in rows {
+                let (record_id, deleted_at, payload) = row?;
+                tombstones.push(StoredSyncTombstone {
+                    record_id,
+                    deleted_at,
+                    payload: serde_json::from_str(&payload)?,
+                });
+            }
+            Ok(tombstones)
+        })
+        .await
+    }
+
         if record_id.is_empty() || record_id.len() > 512 || deleted_at <= 0 {
             return Err(KonError::InvalidConfiguration(
                 "sync tombstones require a record ID and positive deletion timestamp".into(),
@@ -462,6 +733,70 @@ impl Drop for ConnectionLease {
             if let Ok(mut idle) = self.pool.idle.lock() {
                 idle.push(connection);
             }
+        }
+    }
+}
+
+
+fn validate_sync_identity(server_url: &str, user_id: &str) -> Result<()> {
+    if server_url.len() > 2_048
+        || !server_url.starts_with("https://")
+        || user_id.is_empty()
+        || user_id.len() > 512
+    {
+        return Err(KonError::InvalidConfiguration(
+            "sync state requires an HTTPS server URL and a valid account ID".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_checkpoint(checkpoint: &SyncCheckpoint) -> Result<()> {
+    if checkpoint.vault_version.is_some_and(|value| value < 0)
+        || checkpoint.items_since_timestamp < 0
+        || checkpoint.last_local_push_timestamp < 0
+        || checkpoint.last_sync_timestamp < 0
+    {
+        return Err(KonError::InvalidConfiguration(
+            "sync checkpoint counters and timestamps cannot be negative".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_opaque_item(user_id: &str, item: &SyncVaultItem) -> Result<()> {
+    if item.id.is_empty()
+        || item.id.len() > 512
+        || item.encrypted_payload.is_empty()
+        || item.encrypted_payload.len() > 2 * 1024 * 1024
+        || item.version < 0
+        || item.created_at < 0
+        || item.updated_at < 0
+        || item.user_id.as_deref().is_some_and(|owner| owner != user_id)
+    {
+        return Err(KonError::InvalidEncryptedData(
+            "invalid or account-mismatched opaque sync item".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn run_immediate_transaction<T>(
+    connection: &Connection,
+    operation: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    connection.execute_batch("BEGIN IMMEDIATE")?;
+    match operation() {
+        Ok(value) => match connection.execute_batch("COMMIT") {
+            Ok(()) => Ok(value),
+            Err(error) => {
+                let _ = connection.execute_batch("ROLLBACK");
+                Err(error.into())
+            }
+        },
+        Err(error) => {
+            let _ = connection.execute_batch("ROLLBACK");
+            Err(error)
         }
     }
 }
@@ -723,8 +1058,33 @@ fn migrate(connection: &mut Connection) -> Result<()> {
 
          CREATE TABLE sync_tombstones (
              record_id TEXT PRIMARY KEY NOT NULL,
-             deleted_at INTEGER NOT NULL
+             deleted_at INTEGER NOT NULL,
+             payload_json TEXT NOT NULL
          );
+
+         CREATE TABLE sync_state (
+             server_url TEXT NOT NULL,
+             user_id TEXT NOT NULL,
+             vault_version INTEGER,
+             items_since_timestamp INTEGER NOT NULL DEFAULT 0,
+             last_local_push_timestamp INTEGER NOT NULL DEFAULT 0,
+             last_sync_timestamp INTEGER NOT NULL DEFAULT 0,
+             PRIMARY KEY (server_url, user_id)
+         );
+
+         CREATE TABLE opaque_sync_items (
+             user_id TEXT NOT NULL,
+             record_id TEXT NOT NULL,
+             encrypted_payload TEXT NOT NULL,
+             version INTEGER NOT NULL,
+             deleted_at INTEGER,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL,
+             PRIMARY KEY (user_id, record_id)
+         );
+
+         CREATE INDEX opaque_sync_updated_idx
+             ON opaque_sync_items(user_id, updated_at);
 
          CREATE TABLE provider_links (
              provider TEXT NOT NULL,
