@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals

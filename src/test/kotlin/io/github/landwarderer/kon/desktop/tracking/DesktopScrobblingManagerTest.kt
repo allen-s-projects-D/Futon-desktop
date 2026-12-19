@@ -1,6 +1,6 @@
-package io.github.landwarderer.futon.desktop.tracking
+package io.github.landwarderer.kon.desktop.tracking
 
-import io.github.landwarderer.futon.desktop.security.InMemoryDesktopSecretStore
+import io.github.landwarderer.kon.desktop.security.InMemoryDesktopSecretStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

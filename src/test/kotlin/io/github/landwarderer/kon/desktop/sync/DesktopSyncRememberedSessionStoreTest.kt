@@ -1,6 +1,6 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
-import io.github.landwarderer.futon.desktop.security.DesktopSecretStore
+import io.github.landwarderer.kon.desktop.security.DesktopSecretStore
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
