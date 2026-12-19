@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -48,7 +48,7 @@ data class DesktopSyncCache(
  * bookmarks, account identifiers, or source preferences to disk. The cache is encrypted with the
  * account's 256-bit vault key and authenticated to the account ID.
  *
- * The bearer token is deliberately not persisted. Users re-authenticate after restarting Futon;
+ * The bearer token is deliberately not persisted. Users re-authenticate after restarting Kon;
  * the encrypted local cache is unlocked only after a successful server login.
  */
 class DesktopSyncCacheStore(
@@ -65,7 +65,7 @@ class DesktopSyncCacheStore(
         val envelope = try {
             Files.readString(file, Charsets.UTF_8)
         } catch (error: IOException) {
-            throw IOException("Unable to read the encrypted Futon sync cache.", error)
+            throw IOException("Unable to read the encrypted Kon sync cache.", error)
         }
         val plaintext = crypto.decryptEnvelope(
             key = vaultKey,
@@ -75,12 +75,12 @@ class DesktopSyncCacheStore(
         return try {
             val cache = json.decodeFromString<DesktopSyncCache>(plaintext.toString(Charsets.UTF_8))
             require(cache.schemaVersion == SCHEMA_VERSION) {
-                "Unsupported local Futon sync cache version: ${cache.schemaVersion}"
+                "Unsupported local Kon sync cache version: ${cache.schemaVersion}"
             }
             require(cache.userId == userId) { "The local sync cache belongs to another account." }
             cache
         } catch (error: SerializationException) {
-            throw IOException("The encrypted Futon sync cache is invalid; it was not overwritten.", error)
+            throw IOException("The encrypted Kon sync cache is invalid; it was not overwritten.", error)
         } finally {
             plaintext.fill(0)
         }
@@ -158,7 +158,7 @@ class DesktopSyncCacheStore(
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             return (xdg?.let { Path.of(it) }
                 ?: Path.of(System.getProperty("user.home"), ".local", "share"))
-                .resolve("futon")
+                .resolve("kon")
         }
 
         private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {

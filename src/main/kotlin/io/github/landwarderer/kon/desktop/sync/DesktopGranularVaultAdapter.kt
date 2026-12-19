@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json

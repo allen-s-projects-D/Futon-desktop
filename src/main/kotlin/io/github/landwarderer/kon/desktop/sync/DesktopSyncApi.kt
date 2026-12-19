@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.SerialName
@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * JVM implementation of Futon's Android zero-knowledge protocol.
+ * JVM implementation of Kon's Android zero-knowledge protocol.
  *
  * Wire compatibility:
  * Argon2id -> HKDF-SHA256 ("auth" and "enc") -> AES-256-GCM.
@@ -166,7 +166,7 @@ class DesktopSyncCrypto {
         val minimumSize = SNAPSHOT_MAGIC.size + GCM_IV_BYTES + GCM_TAG_BYTES
         require(blob.size >= minimumSize) { "Encrypted vault snapshot is too short." }
         require(SNAPSHOT_MAGIC.indices.all { blob[it] == SNAPSHOT_MAGIC[it] }) {
-            "The file is not a Futon phone-compatible vault snapshot."
+            "The file is not a Kon phone-compatible vault snapshot."
         }
         val iv = blob.copyOfRange(SNAPSHOT_MAGIC.size, SNAPSHOT_MAGIC.size + GCM_IV_BYTES)
         val ciphertext = blob.copyOfRange(SNAPSHOT_MAGIC.size + GCM_IV_BYTES, blob.size)
@@ -190,7 +190,7 @@ class DesktopSyncCrypto {
     fun parseRecoveryCode(code: String): ByteArray {
         val normalized = code.trim().replace("-", "").replace(" ", "").uppercase(Locale.ROOT)
         require(normalized.length == KEY_BYTES * 2 && normalized.all { it in '0'..'9' || it in 'A'..'F' }) {
-            "Invalid recovery code. Enter the 64 hexadecimal characters from the Futon recovery kit."
+            "Invalid recovery code. Enter the 64 hexadecimal characters from the Kon recovery kit."
         }
         return ByteArray(KEY_BYTES) { index ->
             normalized.substring(index * 2, index * 2 + 2).toInt(16).toByte()
@@ -205,7 +205,7 @@ class DesktopSyncCrypto {
         recoveryKey: ByteArray,
     ): String {
         require(vaultKey.size == KEY_BYTES && recoveryKey.size == KEY_BYTES) {
-            "The Futon recovery kit requires 256-bit keys."
+            "The Kon recovery kit requires 256-bit keys."
         }
         val document = RecoveryKitDocument(
             email = normalizeEmail(email),
@@ -227,7 +227,7 @@ class DesktopSyncCrypto {
     ): Pair<RecoveryKitDocument, ByteArray> {
         require(recoveryKey.size == KEY_BYTES) { "Recovery code must decode to 32 bytes." }
         val document = json.decodeFromString<RecoveryKitDocument>(recoveryKitJson)
-        require(document.version == 1) { "Unsupported Futon recovery kit version: ${document.version}" }
+        require(document.version == 1) { "Unsupported Kon recovery kit version: ${document.version}" }
         require(document.userId.isNotBlank() && document.email.contains('@')) {
             "The recovery kit is missing its account identity."
         }
@@ -341,7 +341,7 @@ private object ZstdCodec {
         if (expectedSize == 0L) return ByteArray(0)
         val output = ByteArray(expectedSize.toInt())
         val actualSize = com.github.luben.zstd.Zstd.decompress(output, compressed)
-        check(!com.github.luben.zstd.Zstd.isError(actualSize)) { "Unable to decompress the Futon vault snapshot." }
+        check(!com.github.luben.zstd.Zstd.isError(actualSize)) { "Unable to decompress the Kon vault snapshot." }
         require(actualSize == expectedSize) { "The decompressed vault size does not match its Zstandard header." }
         return output
     }

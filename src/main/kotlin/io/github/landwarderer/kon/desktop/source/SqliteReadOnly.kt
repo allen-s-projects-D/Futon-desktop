@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
 import java.nio.file.Path
 import java.sql.Connection

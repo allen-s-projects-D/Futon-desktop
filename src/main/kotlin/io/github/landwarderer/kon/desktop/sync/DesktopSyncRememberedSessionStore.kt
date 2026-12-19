@@ -1,7 +1,7 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
-import io.github.landwarderer.futon.desktop.security.DesktopSecretStore
-import io.github.landwarderer.futon.desktop.security.LinuxSecretService
+import io.github.landwarderer.kon.desktop.security.DesktopSecretStore
+import io.github.landwarderer.kon.desktop.security.LinuxSecretService
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -61,7 +61,7 @@ class DesktopSyncRememberedSessionStore(
         val record = try {
             json.decodeFromString<RememberedSessionRecord>(raw)
         } catch (error: Exception) {
-            throw IOException("The saved Futon phone-sync session is invalid.", error)
+            throw IOException("The saved Kon phone-sync session is invalid.", error)
         }
         require(record.schemaVersion == SCHEMA_VERSION) { "Unsupported saved phone-sync session version." }
         require(record.serverUrl.startsWith("https://", ignoreCase = true)) {
