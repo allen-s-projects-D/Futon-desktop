@@ -1,44 +1,41 @@
 # Copilot instructions — Kon
 
-This repository contains the independent Linux-native Kon PC fork/port of AppFuton/Futon. See NOTICE.md for upstream attribution; do not remove upstream copyright or GPL-3.0-only notices.
+Kon is migrating to a Linux-first Rust application with GTK4/Libadwaita. Preserve upstream
+AppFuton/Futon and Kotatsu attribution and GPL-3.0-only notices.
 
-## Build identity
+## Architecture
 
-- Language/UI: Kotlin/JVM; GTK4/Libadwaita is the native Linux UI shell and Compose Desktop is the compatibility workspace.
-- Runtime: JDK 25. Native `createDistributable` packaging uses JEP 493 runtime-image linking; keep `includeAllModules` disabled so `jdk.jlink` is not linked into the application runtime.
-- Root project is the app. Use `./gradlew` from the repository root.
-- Current Linux packages: Debian, RPM, AppImage, Flatpak, and portable tar.gz for x86-64 and ARM64.
-- Do not add an Android application module or Android Gradle plugin. Android SDK/AndroidX are not build prerequisites.
+- New implementation belongs in native/kon-core and native/kon-app.
+- Use stable Rust, edition 2024, gtk-rs, GTK4 and Libadwaita.
+- Existing Kotlin/JVM code is a temporary migration reference/fallback, not the target
+  architecture for new features. Keep it building until Rust feature parity is verified.
+- Keep kon-core independent of GTK and desktop UI dependencies.
+- Never add Android SDK, Android app modules, Android framework, Hilt, Room, WorkManager,
+  or Android-only runtime components.
 
-## Structure
+## Compatibility
 
-- `src/main/kotlin/io/github/landwarderer/kon/desktop/`: Kon desktop application entry point and desktop-owned services.
-- `io.github.landwarderer.futon.desktop.extensions`: legacy Futon extension SPI retained for binary compatibility; new extension-manager implementation lives under the Kon namespace.
-- `src/test/kotlin/io/github/landwarderer/kon/desktop/`: JVM tests.
-- `scripts/`: package/host verification and smoke tests.
-- `flatpak/`, `resources/`, `examples/`: Linux packaging assets and extension repository example.
+- Preserve Futon Android sync endpoints, KDF, AES-GCM, AAD, FSK1 snapshot format,
+  Zstandard compression, granular record IDs, tombstones, and unknown snapshot sections.
+- Model a work by source ID and remote ID; remote IDs alone are not globally unique.
+- Preserve actual source URL, source ID, chapter ID, page, and scroll progress. Never
+  fabricate provider metadata or guess which source owns a record.
+- Do not remove Kotlin reference code until Rust tests and cross-client Android sync fixtures pass.
 
-## Hard separation rules
+## Security, networking, and moderation
 
-- Do not import Android framework (`android.*`), Android-only AndroidX components (for example Activity, Lifecycle, Room, or WorkManager), Hilt, or Kon Android packages. Compose Multiplatform APIs under `androidx.compose.*` are permitted.
-- Do not add the Android repository's `app/`, manifest, res/ resource tree, Gradle plugins, version catalog, or mobile release workflows.
-- Implement desktop storage, scheduling, UI, media, downloads, and credentials with JVM and host OS APIs.
-- Shared wire formats are acceptable only as independent protocol implementations; they must not create a source-code/runtime dependency on Kon Android.
-- Mihon/Tachiyomi APK and DEX files are supported only through an independently installed Suwayomi-Server. That server needs its own Java 21+ runtime. Kon is an API client and never executes those APK/DEX files.
-- Desktop JAR extensions run with the user's process privileges. Keep signature verification, checksum checks, and explicit signer trust.
-- CAPTCHA bypass is intentionally unsupported. Keep manual challenge handling.
-- Provider metadata must remain absent when neither the connected provider nor an exact-title supplemental source returns it.
+- Reuse shared Rust HTTP transport. Require HTTPS for account sync and preserve TLS
+  verification. Bound response sizes and concurrent work.
+- Tor requires SOCKS5H remote DNS and explicit opt-in. Never silently fall back to direct
+  networking. Proxy credentials do not belong in URLs, logs, or ordinary config files.
+- Never log credentials, tokens, cookies, authorization headers, or reading history.
+- Use secure Linux secret storage; never write plaintext secret fallbacks.
+- Content policy is user-controlled and local-first. Do not upload images or history for
+  classification. Do not claim classifier accuracy without evaluation.
+- Do not bypass CAPTCHA or source access controls.
 
-## Commands
+## Verification
 
-```bash
-./gradlew --no-daemon test check
-./gradlew --no-daemon run
-./gradlew --no-daemon createDistributable
-bash scripts/package-linux-native.sh 10.0.0
-bash -n scripts/*.sh
-bash scripts/tests/linux-device-smoke-test.sh
-bash scripts/tests/verify-suwayomi-runtime-test.sh
-```
-
-Preserve the repository's JDK/toolchain and packaging matrix. Add tests for behavior changes and do not claim physical E-Ink verification without target-device testing.
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace --all-targets
