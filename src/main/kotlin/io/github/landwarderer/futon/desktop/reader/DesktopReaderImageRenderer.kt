@@ -21,7 +21,7 @@ object DesktopReaderImageRenderer {
         zoomed: Boolean = false,
     ): ByteArray? {
         if (encodedImage == null) return null
-        val decoded = DesktopImageDecoder.decode(encodedImage) ?: return null
+        val decoded = DesktopImageDecoder.decode(encodedImage) ?: return encodedImage
         val zoomFactor = if (zoomed) settings.doubleTapZoom else 1f
         val remainingFraction = (1f - settings.cropPercent / 100f * 2f) / zoomFactor
         val cropWidth = (decoded.width * remainingFraction).roundToInt().coerceIn(1, decoded.width)
