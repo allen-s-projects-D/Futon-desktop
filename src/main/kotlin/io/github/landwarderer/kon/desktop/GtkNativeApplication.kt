@@ -858,9 +858,9 @@ private fun GtkNativeWorkspace(
             DesktopMediaService.pageCount(item)
         }
         require(totalPages > 0) { "This document does not contain readable pages." }
-        require(requestedPage in 0 until totalPages) { "The requested page is outside this document." }
+        val firstPage = requestedPage.coerceIn(0, totalPages - 1)
         val pagesToLoad = DesktopReaderLayout.batchSize(settingsForPage)
-        val pageIndices = (requestedPage until minOf(requestedPage + pagesToLoad, totalPages)).toList()
+        val pageIndices = (firstPage until minOf(firstPage + pagesToLoad, totalPages)).toList()
         nativeReaderImageBytes = null
         nativeReaderSourcePageImages = emptyList()
         nativeReaderRenderedPageImages = emptyList()
@@ -885,7 +885,7 @@ private fun GtkNativeWorkspace(
         }
         val sourcePages = results.mapNotNull { it.first }
         nativeReaderTotalPages = totalPages
-        nativeReaderPageIndex = requestedPage
+        nativeReaderPageIndex = firstPage
         nativeReaderVisiblePageCount = pageIndices.size
         nativeReaderSourcePageImages = sourcePages
         nativeReaderSourceImageBytes = sourcePages.firstOrNull()
@@ -894,6 +894,15 @@ private fun GtkNativeWorkspace(
         }
         nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
         nativeReaderText = results.firstOrNull()?.second
+
+        libraryItems = withContext(Dispatchers.IO) {
+            libraryStore.updateProgress(
+                id = item.id,
+                chapterTitle = null,
+                pageIndex = firstPage,
+                pageCount = totalPages,
+            )
+        }
     }
 
     suspend fun persistNativeRemoteProgress(manga: Manga, chapter: MangaChapter, pageIndex: Int, pageCount: Int) {
@@ -1108,14 +1117,14 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    fun openNativeReader(item: DesktopLibraryItem) {
+    fun openNativeReader(item: DesktopLibraryItem, startPageIndex: Int = 0) {
         nativeReaderItem = item
         nativeReaderManga = null
         nativeReaderChapter = null
         nativeReaderParser = null
         nativeReaderMangaPages = emptyList()
         nativeReaderPageUrls = emptyList()
-        nativeReaderPageIndex = 0
+        nativeReaderPageIndex = startPageIndex.coerceAtLeast(0)
         nativeReaderTotalPages = item.pageCount
         nativeReaderImageBytes = null
         nativeReaderSourceImageBytes = null
@@ -1128,7 +1137,7 @@ private fun GtkNativeWorkspace(
         scope.launch {
             nativeReaderLoading = true
             try {
-                loadNativeReaderPage(item, 0)
+                loadNativeReaderPage(item, startPageIndex)
                 message = "Opened " + item.title + "."
             } catch (failure: CancellationException) {
                 throw failure
@@ -1330,7 +1339,7 @@ private fun GtkNativeWorkspace(
 
     fun openLibraryItem(item: DesktopLibraryItem) {
         if (!item.filePath.isNullOrBlank()) {
-            openNativeReader(item)
+            openNativeReader(item, item.pageIndex)
             return
         }
         if (item.format == "novel" && !item.url.isNullOrBlank()) {
