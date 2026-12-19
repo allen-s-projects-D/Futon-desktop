@@ -308,7 +308,6 @@ private fun GtkNativeWorkspace(
     var speechSpeed by remember { mutableStateOf(DesktopSpeechService.DEFAULT_SPEED) }
     var einkHardwareAvailable by remember { mutableStateOf(false) }
     var repositoryUrl by remember { mutableStateOf("") }
-    var repositoryCandidate by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
     var displayDiagnostics by remember { mutableStateOf<List<String>>(emptyList()) }
     var settingsLoaded by remember { mutableStateOf(false) }
     var settingsBusy by remember { mutableStateOf(false) }
@@ -723,6 +722,7 @@ private fun GtkNativeWorkspace(
     }
 
     suspend fun loadNativeReaderPage(item: DesktopLibraryItem, requestedPage: Int) {
+        val settingsForPage = nativeReaderSettings
         val totalPages = item.pageCount.takeIf { it > 0 } ?: withContext(Dispatchers.IO) {
             DesktopMediaService.pageCount(item)
         }
@@ -743,7 +743,8 @@ private fun GtkNativeWorkspace(
         }
         nativeReaderTotalPages = totalPages
         nativeReaderPageIndex = requestedPage
-        nativeReaderImageBytes = result.first
+        nativeReaderSourceImageBytes = result.first
+        nativeReaderImageBytes = withContext(Dispatchers.IO) { renderReaderBytes(result.first, settingsForPage) }
         nativeReaderText = result.second
     }
 
@@ -770,6 +771,7 @@ private fun GtkNativeWorkspace(
         val chapter = nativeReaderChapter ?: throw IllegalStateException("No remote chapter is open.")
         val pageUrl = nativeReaderPageUrls.getOrNull(pageIndex)
             ?: throw IndexOutOfBoundsException("Remote manga page $pageIndex does not exist.")
+        val settingsForPage = nativeReaderSettings
         val encodedPng = withContext(Dispatchers.IO) {
             val request = Request.Builder().url(pageUrl).get()
             request.tag(MangaSource::class.java, parser.source)
@@ -807,7 +809,8 @@ private fun GtkNativeWorkspace(
         }
         nativeReaderTotalPages = nativeReaderPageUrls.size
         nativeReaderPageIndex = pageIndex
-        nativeReaderImageBytes = encodedPng
+        nativeReaderSourceImageBytes = encodedPng
+        nativeReaderImageBytes = withContext(Dispatchers.IO) { renderReaderBytes(encodedPng, settingsForPage) }
         nativeReaderText = null
         persistNativeRemoteProgress(manga, chapter, pageIndex, nativeReaderPageUrls.size)
         if (pageIndex >= nativeReaderPageUrls.lastIndex) {
@@ -847,6 +850,7 @@ private fun GtkNativeWorkspace(
                 }
                 nativeReaderManga = manga
                 nativeReaderChapter = chapter
+                nativeReaderControlsVisible = true
                 nativeReaderParser = loaded.first
                 nativeReaderPageUrls = loaded.second
                 nativeReaderItem = null
@@ -877,7 +881,9 @@ private fun GtkNativeWorkspace(
         nativeReaderPageIndex = 0
         nativeReaderTotalPages = item.pageCount
         nativeReaderImageBytes = null
+        nativeReaderSourceImageBytes = null
         nativeReaderText = null
+        nativeReaderControlsVisible = true
         section = NativeSection.READER
         scope.launch {
             nativeReaderLoading = true
@@ -975,8 +981,9 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    DisposableEffect(downloadManager, novelDownloadManager, extensionManager) {
+    DisposableEffect(downloadManager, novelDownloadManager, extensionManager, speechService) {
         onDispose {
+            speechService.close()
             downloadManager.close()
             novelDownloadManager.close()
             extensionManager.close()
@@ -994,6 +1001,30 @@ private fun GtkNativeWorkspace(
             isDiscoverBusy = true
             message = "Searching " + source.title + "…"
             try {
+                val startYear = mangaYearFrom.trim().takeIf(String::isNotEmpty)?.toIntOrNull() ?: 0
+                val endYear = mangaYearTo.trim().takeIf(String::isNotEmpty)?.toIntOrNull() ?: 0
+                require(startYear == 0 || startYear in 1900..2099) {
+                    "The starting year must be between 1900 and 2099."
+                }
+                require(endYear == 0 || endYear in 1900..2099) {
+                    "The ending year must be between 1900 and 2099."
+                }
+                require(startYear == 0 || endYear == 0 || startYear <= endYear) {
+                    "The starting year cannot be later than the ending year."
+                }
+                val capabilities = mangaFilterCapabilities
+                val appliedFilter = MangaListFilter(
+                    query = mangaSearchQuery.trim().takeIf { it.isNotEmpty() },
+                    tags = mangaIncludedTags,
+                    tagsExclude = mangaExcludedTags,
+                    states = mangaStates,
+                    contentRating = mangaRatings,
+                    types = mangaTypes,
+                    demographics = mangaDemographics,
+                    yearFrom = startYear,
+                    yearTo = endYear,
+                    author = mangaAuthor.trim().takeIf { capabilities?.isAuthorSearchSupported == true && it.isNotEmpty() },
+                )
                 mangaSearchResults = withContext(Dispatchers.IO) {
                     val parser = parserContext.newDesktopParserInstance(source)
                     val order = when {
@@ -1002,11 +1033,7 @@ private fun GtkNativeWorkspace(
                         else -> parser.availableSortOrders.firstOrNull()
                             ?: throw IllegalStateException("This source does not provide a supported list order.")
                     }
-                    parser.getList(
-                        0,
-                        order,
-                        MangaListFilter(query = mangaSearchQuery.trim().takeIf { it.isNotEmpty() }),
-                    )
+                    parser.getList(0, order, appliedFilter)
                 }
                 message = if (mangaSearchResults.isEmpty()) "No manga matched this search." else {
                     "Found " + mangaSearchResults.size + " results."
@@ -1649,6 +1676,10 @@ private fun GtkNativeWorkspace(
             try {
                 withContext(Dispatchers.IO) { readerSettingsStore.save(updated) }
                 nativeReaderSettings = updated
+                val currentPage = nativeReaderSourceImageBytes
+                if (currentPage != null) {
+                    nativeReaderImageBytes = withContext(Dispatchers.IO) { renderReaderBytes(currentPage, updated) }
+                }
                 settingsError = null
                 message = "Reader preferences saved."
             } catch (failure: CancellationException) {
@@ -1657,6 +1688,129 @@ private fun GtkNativeWorkspace(
                 settingsError = failure.message ?: "Unable to save reader preferences."
             } finally {
                 settingsBusy = false
+            }
+        }
+    }
+
+    fun saveNovelReaderSettings(updated: DesktopNovelReaderSettings) {
+        if (novelSettingsBusy) return
+        scope.launch {
+            novelSettingsBusy = true
+            try {
+                withContext(Dispatchers.IO) { novelReaderSettingsStore.save(updated.validated()) }
+                nativeNovelReaderSettings = updated
+                settingsError = null
+                message = "Light-novel reader preferences saved."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                settingsError = failure.message ?: "Unable to save light-novel reader preferences."
+            } finally {
+                novelSettingsBusy = false
+            }
+        }
+    }
+
+    fun speakNativeNovelChapter() {
+        val chapterText = nativeNovelChapterText ?: return
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { speechService.speak(chapterText, speechSpeed) }
+                message = "Text-to-speech started."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Unable to start text-to-speech."
+            }
+        }
+    }
+
+    fun refreshNativeEInkPage() {
+        val bytes = nativeReaderSourceImageBytes
+        if (bytes == null) {
+            settingsError = "Open an image page before requesting a hardware refresh."
+            return
+        }
+        scope.launch {
+            settingsBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val image = DesktopImageDecoder.decode(bytes)
+                        ?: throw IOException("The current reader page cannot be decoded for E-Ink output.")
+                    DesktopEInkHardwareController.refresh(
+                        image,
+                        waveform = nativeReaderSettings.einkWaveform,
+                        flash = nativeReaderSettings.einkFlashEnabled,
+                    )
+                }
+                message = "FBInk completed. Inspect the physical panel for ghosting, refresh artifacts, and readability."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                settingsError = failure.message ?: "The E-Ink hardware refresh failed."
+            } finally {
+                settingsBusy = false
+            }
+        }
+    }
+
+    fun toggleMangaTag(tag: MangaTag, include: Boolean) {
+        if (include) {
+            val supportsMultiple = mangaFilterCapabilities?.isMultipleTagsSupported == true
+            mangaIncludedTags = if (tag in mangaIncludedTags) {
+                mangaIncludedTags - tag
+            } else {
+                (if (supportsMultiple) mangaIncludedTags else emptySet()) + tag
+            }
+            mangaExcludedTags = mangaExcludedTags - tag
+        } else {
+            if (mangaFilterCapabilities?.isTagsExclusionSupported != true) return
+            mangaExcludedTags = if (tag in mangaExcludedTags) mangaExcludedTags - tag else mangaExcludedTags + tag
+            mangaIncludedTags = mangaIncludedTags - tag
+        }
+    }
+
+    fun inspectRepositoryEntry(entry: DesktopExtensionRepositoryEntry) {
+        if (isBusy) return
+        scope.launch {
+            isBusy = true
+            try {
+                inspectedExtension?.let(extensionManager::discard)
+                inspectedExtension = withContext(Dispatchers.IO) {
+                    extensionRepositoryManager.inspectExtension(entry, extensionManager)
+                }
+                signerFingerprintConfirmation = ""
+                message = "Manifest, archive digest, signer, and extension metadata verified. Confirm the publisher fingerprint out of band before installing."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to inspect the repository extension."
+            } finally {
+                isBusy = false
+            }
+        }
+    }
+
+    fun addExtensionRepository() {
+        try {
+            extensionRepositoryManager.addRepository(repositoryUrl)
+            repositoryUrl = ""
+            message = "Extension repository added. Refresh it to load its catalogue."
+        } catch (failure: Exception) {
+            message = failure.message ?: "Unable to add the extension repository."
+        }
+    }
+
+    fun refreshExtensionRepositories() {
+        if (extensionRepositoryState.refreshing) return
+        scope.launch {
+            try {
+                extensionRepositoryManager.refreshAll()
+                message = "Extension repository refresh completed. Review repository errors above."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to refresh extension repositories."
             }
         }
     }
@@ -1697,6 +1851,58 @@ private fun GtkNativeWorkspace(
         }
     }
 
+    LaunchedEffect(section, selectedMangaSourceIndex) {
+        if (section == NativeSection.DISCOVER) {
+            val source = mangaSources.getOrNull(selectedMangaSourceIndex)
+            mangaFilterOptions = null
+            mangaFilterCapabilities = null
+            mangaIncludedTags = emptySet()
+            mangaExcludedTags = emptySet()
+            mangaStates = emptySet()
+            mangaRatings = emptySet()
+            mangaTypes = emptySet()
+            mangaDemographics = emptySet()
+            mangaAuthor = ""
+            mangaYearFrom = ""
+            mangaYearTo = ""
+            if (source != null) {
+                mangaFilterLoading = true
+                try {
+                    val filterData = withContext(Dispatchers.IO) {
+                        val parser = parserContext.newDesktopParserInstance(source)
+                        parser.filterCapabilities to parser.getFilterOptions()
+                    }
+                    mangaFilterCapabilities = filterData.first
+                    mangaFilterOptions = filterData.second
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    message = failure.message ?: "This parser does not expose filter metadata."
+                } finally {
+                    mangaFilterLoading = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(selectedNovelSourceIndex) {
+        novelSearchOptions = DesktopNovelSearchOptions()
+        novelFilterOptions = DesktopNovelFilterOptions()
+        val source = novelService.sources.getOrNull(selectedNovelSourceIndex)
+        if (source != null) {
+            novelFilterLoading = true
+            try {
+                novelFilterOptions = withContext(Dispatchers.IO) { novelService.filterOptions(source.id) }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Unable to load light-novel filter options."
+            } finally {
+                novelFilterLoading = false
+            }
+        }
+    }
+
     LaunchedEffect(section) {
         if (section == NativeSection.TRACKING) loadTrackingManager()
     }
@@ -1712,8 +1918,14 @@ private fun GtkNativeWorkspace(
 
     LaunchedEffect(Unit) {
         libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+        speechAvailable = withContext(Dispatchers.IO) { speechService.availableEngine() != null }
+        einkHardwareAvailable = withContext(Dispatchers.IO) { DesktopEInkHardwareController.isAvailable() }
         val settings = withContext(Dispatchers.IO) {
-            runCatching { downloadPolicyStore.load() } to runCatching { readerSettingsStore.load() }
+            Triple(
+                runCatching { downloadPolicyStore.load() },
+                runCatching { readerSettingsStore.load() },
+                runCatching { novelReaderSettingsStore.load() },
+            )
         }
         settings.first.onSuccess {
             downloadPolicy = it
@@ -1724,6 +1936,9 @@ private fun GtkNativeWorkspace(
         }
         settings.second.onSuccess { nativeReaderSettings = it }.onFailure {
             settingsError = it.message ?: "Unable to load reader preferences."
+        }
+        settings.third.onSuccess { nativeNovelReaderSettings = it }.onFailure {
+            settingsError = it.message ?: "Unable to load light-novel reader preferences."
         }
 
         // GDK's GListModel and monitor objects belong to the GTK main context.
