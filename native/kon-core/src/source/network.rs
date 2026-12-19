@@ -190,7 +190,7 @@ impl SourceHttpTransport {
 
         let client = self.router.client_for_source(&source_id)
             .map_err(|error| SourceError::Request(error.to_string()))?;
-        let credentials = self.credentials.load(&source_id).await
+        let mut credentials = self.credentials.load(&source_id).await
             .map_err(|error| SourceError::Request(error.to_string()))?;
         let base_host = descriptor
             .base_url
@@ -253,6 +253,11 @@ impl SourceHttpTransport {
                 .get(CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
+            let set_cookies = response.headers()
+                .get_all(SET_COOKIE)
+                .iter()
+                .filter_map(|value| value.to_str().ok().map(str::to_owned))
+                .collect::<Vec<_>>();
             let content_length = response.headers()
                 .get(CONTENT_LENGTH)
                 .and_then(|value| value.to_str().ok())
@@ -274,6 +279,28 @@ impl SourceHttpTransport {
                     ));
                 }
                 body.extend_from_slice(&chunk);
+            }
+
+            if !set_cookies.is_empty() {
+                let host = current.host_str().unwrap_or_default().to_ascii_lowercase();
+                let scoped_headers = credentials.host_headers.entry(host).or_default();
+                let existing_cookie = scoped_headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("cookie"))
+                    .map(|(_, value)| value.as_str());
+                match merge_set_cookies(existing_cookie, &set_cookies) {
+                    Some(cookie_header) => {
+                        scoped_headers.retain(|name, _| !name.eq_ignore_ascii_case("cookie"));
+                        scoped_headers.insert("Cookie".into(), cookie_header);
+                    }
+                    None => {
+                        scoped_headers.retain(|name, _| !name.eq_ignore_ascii_case("cookie"));
+                    }
+                }
+                self.credentials.save(&source_id, &credentials).await
+                    .map_err(|error| SourceError::Request(format!(
+                        "unable to securely persist source session cookies: {error}"
+                    )))?;
             }
 
             drop(global_permit);
@@ -316,6 +343,59 @@ fn sanitize_network_error(error: reqwest::Error) -> SourceError {
     // reqwest errors may include the full request URL. Source URLs can contain
     // access tokens or other sensitive query parameters, so remove the URL.
     SourceError::Request(error.without_url().to_string())
+}
+
+fn merge_set_cookies(existing: Option<&str>, set_cookies: &[String]) -> Option<String> {
+    let mut cookies = BTreeMap::<String, String>::new();
+
+    if let Some(existing) = existing {
+        for item in existing.split(';') {
+            if let Some((name, value)) = item.trim().split_once('=') {
+                let name = name.trim();
+                if !name.is_empty() {
+                    cookies.insert(name.to_owned(), value.trim().to_owned());
+                }
+            }
+        }
+    }
+
+    for set_cookie in set_cookies {
+        let Some(pair) = set_cookie.split(';').next() else {
+            continue;
+        };
+        let Some((name, value)) = pair.trim().split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() || HeaderName::from_bytes(name.as_bytes()).is_err() {
+            continue;
+        }
+
+        let deletes_cookie = set_cookie.split(';').skip(1).any(|attribute| {
+            let Some((key, value)) = attribute.trim().split_once('=') else {
+                return false;
+            };
+            key.trim().eq_ignore_ascii_case("max-age") && value.trim() == "0"
+        });
+
+        if deletes_cookie {
+            cookies.remove(name);
+        } else {
+            cookies.insert(name.to_owned(), value.trim().to_owned());
+        }
+    }
+
+    if cookies.is_empty() {
+        None
+    } else {
+        Some(
+            cookies
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    }
 }
 
 fn validate_credentials(credentials: &SourceCredentials) -> Result<()> {
@@ -436,6 +516,28 @@ fn is_redirect(status: StatusCode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_cookies_merge_and_max_age_zero_removes_a_cookie() {
+        let initial = "session=old; theme=dark";
+        let merged = merge_set_cookies(
+            Some(initial),
+            &[
+                "session=new; Path=/; Secure".into(),
+                "visitor=abc; HttpOnly".into(),
+            ],
+        ).unwrap();
+        assert!(merged.contains("session=new"));
+        assert!(merged.contains("theme=dark"));
+        assert!(merged.contains("visitor=abc"));
+
+        let removed = merge_set_cookies(
+            Some(&merged),
+            &["session=; Max-Age=0; Path=/".into()],
+        ).unwrap();
+        assert!(!removed.contains("session="));
+        assert!(removed.contains("visitor=abc"));
+    }
 
     #[test]
     fn source_hosts_allow_parent_subdomains_but_not_lookalikes() {
