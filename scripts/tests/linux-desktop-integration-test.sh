@@ -6,6 +6,7 @@ BUILD="$ROOT/build.gradle.kts"
 PACKAGE="$ROOT/scripts/package-linux-native.sh"
 GTK_APP="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/GtkNativeApplication.kt"
 GTK_SMOKE="$ROOT/scripts/tests/linux-native-ui-smoke-test.sh"
+WORKFLOW="$ROOT/.github/workflows/linux-desktop.yml"
 SESSION_DOC="$ROOT/docs/LINUX_DESKTOP_VALIDATION.md"
 MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
 DEEPLINKS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopDeepLinks.kt"
@@ -36,7 +37,7 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$GTK_SMOKE" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
@@ -47,6 +48,10 @@ require_text "$BUILD" "io.github.gardencompose:gtk:1.0.1" "The Linux build inclu
 require_text "$BUILD" "io.github.gardencompose:adw:1.0.1" "The Linux build includes Libadwaita widget bindings."
 require_text "$BUILD" "jvmToolchain(25)" "The native GTK runtime uses the required JDK 25 toolchain."
 require_text "$BUILD" "javaToolchains.launcherFor" "The Compose application and GTK smoke runner use the JDK 25 runtime."
+require_text "$WORKFLOW" "uses: actions/setup-java@v6" "CI uses a maintained setup-java release."
+require_text "$WORKFLOW" "java-package: jdk+jmods" "CI installs Temurin JDK 25 with the JMODs required by Compose jpackage."
+require_text "$WORKFLOW" 'test -s "$JAVA_HOME/jmods/java.base.jmod"' "CI verifies that the selected packaging JDK includes java.base.jmod."
+require_text "$WORKFLOW" "Upload native runtime image diagnostics" "The CI workflow preserves jlink logs and arguments for packaging failures."
 require_text "$BUILD" "--enable-native-access=ALL-UNNAMED" "Java-GI native access is enabled for the desktop runtime."
 require_text "$MAIN" "runGtkNativeApplication(args, launchRequest)" "Linux launches into the native GTK application by default."
 require_text "$MAIN" "--legacy-ui" "The previous reader remains available through an explicit compatibility launch flag."

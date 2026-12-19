@@ -5,7 +5,7 @@ This repository contains only the independent Futon PC client.
 ## Build identity
 
 - Language/UI: Kotlin/JVM; GTK4/Libadwaita is the native Linux UI shell and Compose Desktop is the compatibility workspace.
-- Runtime: JDK 25.
+- Runtime: JDK 25. Native `createDistributable` packaging requires a JDK with `jmods/`; use Temurin 25 `jdk+jmods`, not the standard JMOD-free Temurin package.
 - Root project is the app. Use `./gradlew` from the repository root.
 - Current Linux packages: Debian, RPM, AppImage, Flatpak, and portable tar.gz for x86-64 and ARM64.
 - Do not add an Android application module or Android Gradle plugin. Android SDK/AndroidX are not build prerequisites.

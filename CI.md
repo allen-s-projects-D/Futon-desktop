@@ -4,7 +4,7 @@ The `Linux desktop` workflow is the only application build workflow in this repo
 
 ## Local verification
 
-Requirements: JDK 25, Gradle wrapper, Linux x86-64 or ARM64, and network access to Maven/Gradle repositories.
+Requirements: JDK 25 with JMODs, Gradle wrapper, Linux x86-64 or ARM64, and network access to Maven/Gradle repositories. For Temurin 25, use the `jdk+jmods` package; the standard package omits JMODs under JEP 493, which the current Compose Desktop `createDistributable` pipeline still requires.
 
 ```bash
 bash -n scripts/verify-linux-install.sh
@@ -24,7 +24,7 @@ bash scripts/tests/linux-native-ui-smoke-test.sh
 bash scripts/package-linux-native.sh 10.0.0
 ```
 
-The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with JDK 25, GTK 4.22, and Libadwaita 1.9. It builds DEB/RPM packages with native GTK/Adw dependencies, a GNOME 50 Flatpak, AppImage and portable archives. X11 and Weston headless-Wayland smoke tests exercise the GTK shell. Debian testing, Fedora and openSUSE container tests perform package upgrades, removal, and user-data retention checks.
+The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 plus JMODs, GTK 4.22, and Libadwaita 1.9. CI verifies the presence of `java.base.jmod` and archives jlink diagnostics for runtime-image failures. It builds DEB/RPM packages with native GTK/Adw dependencies, a GNOME 50 Flatpak, AppImage and portable archives. X11 and Weston headless-Wayland smoke tests exercise the GTK shell. Debian testing, Fedora and openSUSE container tests perform package upgrades, removal, and user-data retention checks.
 
 ## What CI cannot prove
 

@@ -5,10 +5,10 @@ The automated workflow checks native GTK startup under X11/Xvfb and under a head
 ## GNOME 50 (Wayland)
 
 - Launch Futon from the application grid. Verify the native Libadwaita window, decorations, app icon, and application ID.
-- Import CBZ, PDF, and EPUB files through the document portal and open each in the compatibility reader.
+- Import CBZ, PDF, and EPUB files through the document portal and open each in the native GTK reader. Verify image pages, EPUB text, previous/next navigation, and return to Library.
 - Open futon://open links and futon://library links from another application.
 - Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving.
-- Test keyboard-only navigation through the sidebar, Home, Library, import, and compatibility hand-off.
+- Test keyboard-only navigation through the sidebar, Home, Library, local reader, Discover, Downloads, Extensions, import, and compatibility hand-off.
 - Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements.
 - Test high contrast, dark/light preference changes, notifications, and portal file access.
 
