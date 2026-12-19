@@ -1061,8 +1061,9 @@ private fun GtkNativeWorkspace(
                     contentRating = mangaRatings,
                     types = mangaTypes,
                     demographics = mangaDemographics,
-                    yearFrom = startYear,
-                    yearTo = endYear,
+                    year = if (capabilities?.isYearSupported == true && capabilities.isYearRangeSupported.not()) startYear else 0,
+                    yearFrom = if (capabilities?.isYearRangeSupported == true) startYear else 0,
+                    yearTo = if (capabilities?.isYearRangeSupported == true) endYear else 0,
                     author = mangaAuthor.trim().takeIf { capabilities?.isAuthorSearchSupported == true && it.isNotEmpty() },
                 )
                 mangaSearchResults = withContext(Dispatchers.IO) {
@@ -2385,8 +2386,7 @@ private fun GtkNativeWorkspace(
                                                 (item?.title ?: remoteManga?.title.orEmpty()),
                                             contentFit = when (nativeReaderSettings.fitMode) {
                                                 "COVER" -> ContentFit.COVER
-                                                "FILL_WIDTH" -> ContentFit.FILL_WIDTH
-                                                "FILL_HEIGHT" -> ContentFit.FILL_HEIGHT
+                                                "FILL_WIDTH", "FILL_HEIGHT" -> ContentFit.FILL
                                                 else -> ContentFit.CONTAIN
                                             },
                                         )
