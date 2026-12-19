@@ -41,6 +41,7 @@ import io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager
 import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingManga
 import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService
 import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus
+import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -105,11 +106,15 @@ private fun GtkNativeWorkspace(
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
     val extensionManager = remember { DesktopExtensionManager() }
     val syncRepository = remember { DesktopSyncRepository() }
-    val scrobblingManager = remember { DesktopScrobblingManager() }
+    var scrobblingManager by remember { mutableStateOf<DesktopScrobblingManager?>(null) }
     val downloadQueue by downloadManager.state.collectAsState()
     val installedExtensions by extensionManager.state.collectAsState()
     val syncState by syncRepository.state.collectAsState()
-    val trackingUsers by scrobblingManager.state.collectAsState()
+    var trackingUsers by remember {
+        mutableStateOf<Map<DesktopTrackingService, DesktopTrackingUser?>>(emptyMap())
+    }
+    var trackingManagerLoading by remember { mutableStateOf(false) }
+    var trackingKeyringAvailable by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val splitState = rememberNavigationSplitViewState()
 
@@ -513,11 +518,12 @@ private fun GtkNativeWorkspace(
     }
 
     fun disconnectTrackingProvider() {
+        val manager = scrobblingManager ?: return
         if (trackingBusy) return
         scope.launch {
             trackingBusy = true
             try {
-                withContext(Dispatchers.IO) { scrobblingManager.disconnect(trackingService) }
+                withContext(Dispatchers.IO) { manager.disconnect(trackingService) }
                 trackingSearchResults = emptyList()
                 trackingMessage = "Disconnected from " + trackingService.label + "."
             } catch (failure: CancellationException) {
@@ -531,13 +537,14 @@ private fun GtkNativeWorkspace(
     }
 
     fun unlinkTrackingTitle() {
+        val manager = scrobblingManager ?: return
         val item = trackingLocalItem ?: return
         if (trackingBusy) return
         scope.launch {
             trackingBusy = true
             try {
                 val removed = withContext(Dispatchers.IO) {
-                    scrobblingManager.unlink(trackingService, item.id)
+                    manager.unlink(trackingService, item.id)
                 }
                 trackingMessage = if (removed) {
                     "Removed the local tracking link. The provider list entry was not changed."
@@ -723,13 +730,14 @@ private fun GtkNativeWorkspace(
     }
 
     fun searchTrackingProvider() {
+        val manager = scrobblingManager ?: return
         if (trackingBusy || trackingSearchQuery.isBlank() || trackingLocalItem == null) return
         scope.launch {
             trackingBusy = true
             trackingError = null
             try {
                 trackingSearchResults = withContext(Dispatchers.IO) {
-                    scrobblingManager.search(trackingService, trackingSearchQuery.trim())
+                    manager.search(trackingService, trackingSearchQuery.trim())
                 }
                 trackingMessage = if (trackingSearchResults.isEmpty()) {
                     "No provider titles matched the search."
@@ -747,11 +755,12 @@ private fun GtkNativeWorkspace(
     }
 
     fun startTrackingAuthorization() {
+        val manager = scrobblingManager ?: return
         if (trackingBusy || trackingClientId.isBlank() || trackingRedirectUri.isBlank()) return
         trackingBusy = true
         trackingError = null
         try {
-            val url = scrobblingManager.createAuthorizationUrl(
+            val url = manager.createAuthorizationUrl(
                 trackingService,
                 trackingClientId.trim(),
                 trackingClientSecret,
@@ -781,18 +790,19 @@ private fun GtkNativeWorkspace(
     }
 
     fun completeTrackingAuthorization() {
+        val manager = scrobblingManager ?: return
         if (trackingBusy || trackingAuthorizationUrl == null || trackingCallbackUrl.isBlank()) return
         scope.launch {
             trackingBusy = true
             trackingError = null
             try {
                 val connected = withContext(Dispatchers.IO) {
-                    scrobblingManager.completeOAuth(trackingService, trackingCallbackUrl.trim())
+                    manager.completeOAuth(trackingService, trackingCallbackUrl.trim())
                 }
                 trackingCallbackUrl = ""
                 trackingAuthorizationUrl = null
                 trackingMessage = "Connected as " + connected.name + ". " +
-                    scrobblingManager.connectionMessage(trackingService)
+                    manager.connectionMessage(trackingService)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -804,6 +814,7 @@ private fun GtkNativeWorkspace(
     }
 
     fun connectKitsuAccount() {
+        val manager = scrobblingManager ?: return
         if (trackingBusy || trackingUsername.isBlank() || trackingPassword.isEmpty()) return
         val password = trackingPassword.toCharArray()
         scope.launch {
@@ -811,11 +822,11 @@ private fun GtkNativeWorkspace(
             trackingError = null
             try {
                 val user = withContext(Dispatchers.IO) {
-                    scrobblingManager.connectKitsu(trackingUsername.trim(), password)
+                    manager.connectKitsu(trackingUsername.trim(), password)
                 }
                 trackingPassword = ""
                 trackingMessage = "Connected as " + user.name + ". " +
-                    scrobblingManager.connectionMessage(DesktopTrackingService.KITSU)
+                    manager.connectionMessage(DesktopTrackingService.KITSU)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -829,6 +840,7 @@ private fun GtkNativeWorkspace(
     }
 
     fun linkTrackingTitle(result: DesktopTrackingManga) {
+        val manager = scrobblingManager ?: return
         val item = trackingLocalItem ?: return
         if (trackingBusy) return
         scope.launch {
@@ -836,7 +848,7 @@ private fun GtkNativeWorkspace(
             trackingError = null
             try {
                 withContext(Dispatchers.IO) {
-                    scrobblingManager.link(trackingService, item.id, result)
+                    manager.link(trackingService, item.id, result)
                 }
                 trackingMessage = "Linked " + item.title + " to " + result.title + "."
             } catch (failure: CancellationException) {
@@ -850,8 +862,9 @@ private fun GtkNativeWorkspace(
     }
 
     fun updateTrackingEntry() {
+        val manager = scrobblingManager ?: return
         val item = trackingLocalItem ?: return
-        val statuses = scrobblingManager.supportedStatuses(trackingService)
+        val statuses = manager.supportedStatuses(trackingService)
         val selectedStatus = statuses.getOrNull(trackingStatusIndex) ?: statuses.firstOrNull() ?: return
         val score = trackingScore.toIntOrNull()
         if (trackingScore.isNotBlank() && score?.let { it !in 0..10 } != false) {
@@ -864,7 +877,7 @@ private fun GtkNativeWorkspace(
             trackingError = null
             try {
                 withContext(Dispatchers.IO) {
-                    scrobblingManager.updateEntry(
+                    manager.updateEntry(
                         trackingService,
                         item.id,
                         selectedStatus,
@@ -873,7 +886,7 @@ private fun GtkNativeWorkspace(
                     )
                 }
                 trackingMessage = "Updated " +
-                    (scrobblingManager.linkedTitle(trackingService, item.id) ?: item.title) +
+                    (manager.linkedTitle(trackingService, item.id) ?: item.title) +
                     " on " + trackingService.label + "."
             } catch (failure: CancellationException) {
                 throw failure
@@ -931,6 +944,34 @@ private fun GtkNativeWorkspace(
                 message = failure.message ?: "Automatic phone sync failed."
             }
         }
+    }
+
+    fun loadTrackingManager() {
+        if (scrobblingManager != null || trackingManagerLoading) return
+        scope.launch {
+            trackingManagerLoading = true
+            trackingError = null
+            try {
+                val manager = withContext(Dispatchers.IO) { DesktopScrobblingManager() }
+                scrobblingManager = manager
+                trackingKeyringAvailable = withContext(Dispatchers.IO) { manager.usesKeyring() }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Unable to initialize the tracking providers."
+            } finally {
+                trackingManagerLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(section) {
+        if (section == NativeSection.TRACKING) loadTrackingManager()
+    }
+
+    LaunchedEffect(scrobblingManager) {
+        val manager = scrobblingManager ?: return@LaunchedEffect
+        manager.state.collect { trackingUsers = it }
     }
 
     LaunchedEffect(Unit) {
@@ -1283,12 +1324,25 @@ private fun GtkNativeWorkspace(
                             Button("Open extension repositories and source management", onClick = { openLegacyWorkspace() })
                         }
                         NativeSection.TRACKING -> {
+                            val trackingManager = scrobblingManager
+                            if (trackingManager == null) {
+                                Label(
+                                    if (trackingManagerLoading) "Loading keyring-backed tracking accounts…"
+                                    else "Tracking accounts are not initialized.",
+                                    wrap = true,
+                                )
+                                Button(
+                                    "Retry tracking initialization",
+                                    onClick = ::loadTrackingManager,
+                                    modifier = Modifier.sensitive(!trackingManagerLoading),
+                                )
+                            } else {
                             val trackingUser = trackingUsers[trackingService]
                             val linkedTitle = trackingLocalItem?.let {
-                                scrobblingManager.linkedTitle(trackingService, it.id)
+                                trackingManager.linkedTitle(trackingService, it.id)
                             }
-                            val linkedEntries = scrobblingManager.linkedEntries(trackingService)
-                            val availableStatuses = scrobblingManager.supportedStatuses(trackingService)
+                            val linkedEntries = trackingManager.linkedEntries(trackingService)
+                            val availableStatuses = trackingManager.supportedStatuses(trackingService)
                             val selectedStatus = availableStatuses.getOrNull(trackingStatusIndex)
                                 ?: availableStatuses.firstOrNull()
                             Label("Tracking and scrobbling", wrap = true)
@@ -1369,9 +1423,9 @@ private fun GtkNativeWorkspace(
                                 )
                             } else {
                                 Label("Connected as " + trackingUser.name, wrap = true)
-                                Label(scrobblingManager.connectionMessage(trackingService), wrap = true)
+                                Label(trackingManager.connectionMessage(trackingService), wrap = true)
                                 Label(
-                                    if (scrobblingManager.usesKeyring()) {
+                                    if (trackingKeyringAvailable) {
                                         "Credentials can be persisted through the OS keyring."
                                     } else {
                                         "The OS keyring is unavailable; credentials remain in memory until Futon exits."
@@ -1478,6 +1532,7 @@ private fun GtkNativeWorkspace(
                             }
                             trackingMessage?.let { Label(it, wrap = true) }
                             trackingError?.let { Label(it, wrap = true) }
+                            }
                         }
                         NativeSection.SYNC -> {
                             Label("Encrypted phone synchronization", wrap = true)

@@ -23,7 +23,6 @@ Use JDK 25 and the Gradle wrapper:
 ./gradlew --no-daemon test check
 ./gradlew --no-daemon run
 ./gradlew --no-daemon createDistributable
-./gradlew --no-daemon createDistributable
 bash scripts/package-linux-native.sh 10.0.0
 ```
 

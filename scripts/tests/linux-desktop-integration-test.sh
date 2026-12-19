@@ -58,6 +58,8 @@ require_text "$GTK_APP" "NativeSection.SYNC ->" "Encrypted phone synchronization
 require_text "$GTK_APP" "scrobblingManager.completeOAuth" "Native tracking uses the existing OAuth state-validation flow."
 require_text "$GTK_APP" "syncRepository.rotateMasterPassword" "Native phone sync retains the encrypted vault password-rotation implementation."
 require_text "$GTK_APP" "Modifier.sensitive" "Native GTK controls are marked sensitive rather than relying on Compose-only enabled properties."
+require_text "$GTK_APP" "withContext(Dispatchers.IO) { DesktopScrobblingManager() }" "Tracking account restoration does not block the GTK UI thread."
+require_text "$GTK_APP" "withContext(Dispatchers.IO) { manager.usesKeyring() }" "Secret Service availability probing does not block the GTK UI thread."
 require_text "$BUILD" "--enable-native-access=ALL-UNNAMED" "Java-GI native access is enabled for the desktop runtime."
 require_text "$MAIN" "runGtkNativeApplication(args, launchRequest)" "Linux launches into the native GTK application by default."
 require_text "$MAIN" "--legacy-ui" "The previous reader remains available through an explicit compatibility launch flag."
