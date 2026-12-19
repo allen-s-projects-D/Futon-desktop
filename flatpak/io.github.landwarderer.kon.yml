@@ -1,0 +1,43 @@
+app-id: io.github.landwarderer.kon
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+command: kon
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Allow a one-time read-only import from the previous Futon Flatpak data directory.
+  - --filesystem=~/.var/app/io.github.landwarderer.futon/data:ro
+
+modules:
+  - name: kon
+    buildsystem: simple
+    build-commands:
+      - install -d /app/lib/kon /app/bin /app/share/applications /app/share/icons/hicolor/scalable/apps /app/share/metainfo
+      - cp -a . /app/lib/kon/
+      - |
+        cat > /app/bin/kon <<'EOF'
+        #!/bin/sh
+        exec /app/lib/kon/bin/kon "$@"
+        EOF
+      - chmod 0755 /app/bin/kon
+      - install -Dm0644 kon.desktop /app/share/applications/io.github.landwarderer.kon.desktop
+      - install -Dm0644 futon.desktop /app/share/applications/io.github.landwarderer.futon.desktop
+      - install -Dm0644 kon.svg /app/share/icons/hicolor/scalable/apps/io.github.landwarderer.kon.svg
+      - install -Dm0644 io.github.landwarderer.kon.metainfo.xml /app/share/metainfo/io.github.landwarderer.kon.metainfo.xml
+    sources:
+      - type: dir
+        path: ../build/compose/binaries/main/app/kon
+      - type: file
+        path: kon.desktop
+      - type: file
+        path: futon.desktop
+      - type: file
+        path: kon.svg
+      - type: file
+        path: ../resources/linux/io.github.landwarderer.kon.metainfo.xml

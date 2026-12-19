@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.landwarderer.kon</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Kon</name>
+  <summary>Linux-native manga and light novel reader</summary>
+  <description>
+    <p>Kon is an independent Linux-native PC fork and desktop port of AppFuton/Futon, itself derived from Kotatsu. It adapts the manga and light-novel reading experience to GTK4, Libadwaita, and the Linux desktop.</p>
+    <p>Discover, organize, download, and read manga and light novels; read CBZ, PDF, and EPUB documents; manage offline queues; connect tracking providers; and optionally use encrypted device sync.</p>
+  </description>
+  <launchable type="desktop-id">io.github.landwarderer.kon.desktop</launchable>
+  <provides>
+    <binary>kon</binary>
+    <binary>futon</binary>
+    <mediatype>application/pdf</mediatype>
+    <mediatype>application/epub+zip</mediatype>
+    <mediatype>application/vnd.comicbook+zip</mediatype>
+    <mediatype>x-scheme-handler/kon</mediatype>
+    <mediatype>x-scheme-handler/futon</mediatype>
+  </provides>
+  <url type="homepage">https://github.com/allen-s-projects-D/Kon</url>
+  <url type="bugtracker">https://github.com/allen-s-projects-D/Kon/issues</url>
+</component>
