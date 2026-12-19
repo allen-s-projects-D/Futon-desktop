@@ -20,6 +20,7 @@ import io.github.gardencompose.gtk.components.Entry
 import io.github.gardencompose.gtk.components.Label
 import io.github.gardencompose.gtk.components.Picture
 import io.github.gardencompose.gtk.components.ScrolledWindow
+import io.github.gardencompose.gtk.components.Switch
 import io.github.gardencompose.gtk.components.VerticalBox
 import io.github.gardencompose.modifier.Modifier
 import io.github.gardencompose.modifier.expand
@@ -28,13 +29,20 @@ import io.github.gardencompose.gtk.ImageSource
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicy
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
 import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate
 import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager
+import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest
 import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
+import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
+import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
+import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
+import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager
@@ -48,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Desktop as AwtDesktop
+import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -57,8 +66,12 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import org.gnome.gdk.Texture
 import org.gnome.gtk.ContentFit
+import okhttp3.Request
+import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
+import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 
@@ -106,6 +119,8 @@ private fun GtkNativeWorkspace(
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
     val extensionManager = remember { DesktopExtensionManager() }
     val syncRepository = remember { DesktopSyncRepository() }
+    val downloadPolicyStore = remember { DesktopDownloadPolicyStore() }
+    val readerSettingsStore = remember { DesktopReaderSettingsStore() }
     var scrobblingManager by remember { mutableStateOf<DesktopScrobblingManager?>(null) }
     val downloadQueue by downloadManager.state.collectAsState()
     val installedExtensions by extensionManager.state.collectAsState()
@@ -138,6 +153,10 @@ private fun GtkNativeWorkspace(
     var nativeReaderImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderText by remember { mutableStateOf<String?>(null) }
     var nativeReaderLoading by remember { mutableStateOf(false) }
+    var nativeReaderManga by remember { mutableStateOf<Manga?>(null) }
+    var nativeReaderChapter by remember { mutableStateOf<MangaChapter?>(null) }
+    var nativeReaderParser by remember { mutableStateOf<MangaParser?>(null) }
+    var nativeReaderPageUrls by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var syncServerUrl by remember(syncState.serverUrl) { mutableStateOf(syncState.serverUrl) }
     var syncEmail by remember(syncState.email) { mutableStateOf(syncState.email.orEmpty()) }
@@ -177,6 +196,14 @@ private fun GtkNativeWorkspace(
     var trackingBusy by remember { mutableStateOf(false) }
     var trackingMessage by remember { mutableStateOf<String?>(null) }
     var trackingError by remember { mutableStateOf<String?>(null) }
+    var downloadPolicy by remember { mutableStateOf(DesktopDownloadPolicy()) }
+    var nativeReaderSettings by remember { mutableStateOf(DesktopReaderSettings()) }
+    var displayDiagnostics by remember { mutableStateOf<List<String>>(emptyList()) }
+    var settingsLoaded by remember { mutableStateOf(false) }
+    var settingsBusy by remember { mutableStateOf(false) }
+    var settingsError by remember { mutableStateOf<String?>(null) }
+    var offPeakStartText by remember { mutableStateOf("22:00") }
+    var offPeakEndText by remember { mutableStateOf("07:00") }
 
     fun reloadLibrary() {
         scope.launch {
@@ -230,8 +257,133 @@ private fun GtkNativeWorkspace(
         nativeReaderText = result.second
     }
 
+    suspend fun persistNativeRemoteProgress(manga: Manga, chapter: MangaChapter, pageIndex: Int, pageCount: Int) {
+        withContext(Dispatchers.IO) {
+            libraryStore.trackRemote(manga)
+            libraryStore.updateProgress(
+                id = DesktopLibraryStore.remoteId(manga),
+                chapterTitle = chapter.name,
+                pageIndex = pageIndex,
+                pageCount = pageCount,
+                chapterId = chapter.id,
+            )
+            if (syncState.enabled && syncState.signedIn && !syncState.isSyncing) {
+                syncRepository.recordReadingProgress(manga, chapter, pageIndex, pageCount)
+            }
+        }
+        libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+    }
+
+    suspend fun loadNativeRemoteReaderPage(pageIndex: Int) {
+        val parser = nativeReaderParser ?: throw IllegalStateException("The manga source parser is no longer available.")
+        val manga = nativeReaderManga ?: throw IllegalStateException("No remote manga is open.")
+        val chapter = nativeReaderChapter ?: throw IllegalStateException("No remote chapter is open.")
+        val pageUrl = nativeReaderPageUrls.getOrNull(pageIndex)
+            ?: throw IndexOutOfBoundsException("Remote manga page $pageIndex does not exist.")
+        val encodedPng = withContext(Dispatchers.IO) {
+            val request = Request.Builder().url(pageUrl).get()
+            request.tag(MangaSource::class.java, parser.source)
+            parser.getRequestHeaders().forEach { (name, value) -> request.header(name, value) }
+            parserContext.httpClient.newCall(request.build()).execute().use { response ->
+                val body = response.body ?: throw IOException("The source returned an empty response.")
+                if (!response.isSuccessful) {
+                    val sample = body.byteStream().use { it.readNBytes(64 * 1024) }
+                    val challenge = DesktopSourceChallengeDetector.message(
+                        parser.source.name,
+                        response.code,
+                        String(sample, StandardCharsets.UTF_8),
+                    )
+                    throw IOException(challenge ?: "HTTP ${response.code} while loading the manga page.")
+                }
+                val bytes = body.byteStream().use {
+                    it.readNBytes(DesktopImageDecoder.MAX_ENCODED_BYTES + 1)
+                }
+                require(bytes.size <= DesktopImageDecoder.MAX_ENCODED_BYTES) {
+                    "Remote page exceeds the desktop image download limit."
+                }
+                DesktopSourceChallengeDetector.message(
+                    parser.source.name,
+                    response.code,
+                    String(bytes.take(64 * 1024).toByteArray(), StandardCharsets.UTF_8),
+                )?.let { throw IOException(it) }
+                val decoded = DesktopImageDecoder.decode(bytes)
+                    ?: throw IOException("The source returned an unsupported image format.")
+                val output = ByteArrayOutputStream()
+                check(ImageIO.write(decoded, "png", output)) {
+                    "Unable to convert the manga page for the native GTK reader."
+                }
+                output.toByteArray()
+            }
+        }
+        nativeReaderTotalPages = nativeReaderPageUrls.size
+        nativeReaderPageIndex = pageIndex
+        nativeReaderImageBytes = encodedPng
+        nativeReaderText = null
+        persistNativeRemoteProgress(manga, chapter, pageIndex, nativeReaderPageUrls.size)
+        if (pageIndex >= nativeReaderPageUrls.lastIndex) {
+            val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
+                ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
+                    .find(chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: 0
+            if (chapterNumber > 0) {
+                val manager = scrobblingManager ?: withContext(Dispatchers.IO) {
+                    DesktopScrobblingManager()
+                }.also { initialized ->
+                    scrobblingManager = initialized
+                    trackingKeyringAvailable = withContext(Dispatchers.IO) { initialized.usesKeyring() }
+                }
+                withContext(Dispatchers.IO) {
+                    manager.updateProgress(DesktopLibraryStore.remoteId(manga), chapterNumber)
+                }
+            }
+        }
+    }
+
+    fun openRemoteMangaChapter(manga: Manga, chapter: MangaChapter) {
+        if (isDiscoverBusy) return
+        scope.launch {
+            isDiscoverBusy = true
+            nativeReaderLoading = true
+            message = "Loading chapter pages…"
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    val source = manga.source as? ParserMangaSource
+                        ?: throw IllegalArgumentException("The manga source is not available in the desktop parser bundle.")
+                    val parser = parserContext.newDesktopParserInstance(source)
+                    val pages = parser.getPages(chapter)
+                    val urls = pages.map { page -> parser.getPageUrl(page) }
+                    require(urls.isNotEmpty()) { "This chapter has no readable pages." }
+                    parser to urls
+                }
+                nativeReaderManga = manga
+                nativeReaderChapter = chapter
+                nativeReaderParser = loaded.first
+                nativeReaderPageUrls = loaded.second
+                nativeReaderItem = null
+                nativeReaderImageBytes = null
+                nativeReaderText = null
+                nativeReaderTotalPages = loaded.second.size
+                nativeReaderPageIndex = 0
+                section = NativeSection.READER
+                loadNativeRemoteReaderPage(0)
+                message = "Opened " + manga.title + " · " + chapter.name + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to open the remote manga chapter."
+            } finally {
+                nativeReaderLoading = false
+                isDiscoverBusy = false
+            }
+        }
+    }
+
     fun openNativeReader(item: DesktopLibraryItem) {
         nativeReaderItem = item
+        nativeReaderManga = null
+        nativeReaderChapter = null
+        nativeReaderParser = null
+        nativeReaderPageUrls = emptyList()
         nativeReaderPageIndex = 0
         nativeReaderTotalPages = item.pageCount
         nativeReaderImageBytes = null
@@ -253,12 +405,17 @@ private fun GtkNativeWorkspace(
     }
 
     fun changeNativeReaderPage(pageIndex: Int) {
-        val item = nativeReaderItem ?: return
         if (nativeReaderLoading || pageIndex !in 0 until nativeReaderTotalPages) return
+        val localItem = nativeReaderItem
+        if (localItem == null && nativeReaderChapter == null) return
         scope.launch {
             nativeReaderLoading = true
             try {
-                loadNativeReaderPage(item, pageIndex)
+                if (localItem != null) {
+                    loadNativeReaderPage(localItem, pageIndex)
+                } else {
+                    loadNativeRemoteReaderPage(pageIndex)
+                }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -946,6 +1103,69 @@ private fun GtkNativeWorkspace(
         }
     }
 
+    fun saveDownloadPolicy(update: (DesktopDownloadPolicy) -> DesktopDownloadPolicy) {
+        if (settingsBusy) return
+        val updated = try {
+            update(downloadPolicy).validated()
+        } catch (failure: Exception) {
+            settingsError = failure.message ?: "The download policy is invalid."
+            return
+        }
+        scope.launch {
+            settingsBusy = true
+            try {
+                withContext(Dispatchers.IO) { downloadPolicyStore.save(updated) }
+                downloadPolicy = updated
+                offPeakStartText = updated.offPeakStart
+                offPeakEndText = updated.offPeakEnd
+                settingsError = null
+                message = "Download policy saved."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                settingsError = failure.message ?: "Unable to save the download policy."
+            } finally {
+                settingsBusy = false
+            }
+        }
+    }
+
+    fun saveNativeReaderSettings(updated: DesktopReaderSettings) {
+        if (settingsBusy) return
+        scope.launch {
+            settingsBusy = true
+            try {
+                withContext(Dispatchers.IO) { readerSettingsStore.save(updated) }
+                nativeReaderSettings = updated
+                settingsError = null
+                message = "Reader preferences saved."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                settingsError = failure.message ?: "Unable to save reader preferences."
+            } finally {
+                settingsBusy = false
+            }
+        }
+    }
+
+    fun refreshDisplayDiagnostics() {
+        if (settingsBusy) return
+        scope.launch {
+            settingsBusy = true
+            try {
+                displayDiagnostics = withContext(Dispatchers.IO) { LinuxDesktopDisplayDiagnostics.describe() }
+                settingsError = null
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                settingsError = failure.message ?: "Unable to inspect the desktop display environment."
+            } finally {
+                settingsBusy = false
+            }
+        }
+    }
+
     fun loadTrackingManager() {
         if (scrobblingManager != null || trackingManagerLoading) return
         scope.launch {
@@ -976,6 +1196,27 @@ private fun GtkNativeWorkspace(
 
     LaunchedEffect(Unit) {
         libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+        val settings = withContext(Dispatchers.IO) {
+            Triple(
+                runCatching { downloadPolicyStore.load() },
+                runCatching { readerSettingsStore.load() },
+                runCatching { LinuxDesktopDisplayDiagnostics.describe() },
+            )
+        }
+        settings.first.onSuccess {
+            downloadPolicy = it
+            offPeakStartText = it.offPeakStart
+            offPeakEndText = it.offPeakEnd
+        }.onFailure {
+            settingsError = it.message ?: "Unable to load download policy."
+        }
+        settings.second.onSuccess { nativeReaderSettings = it }.onFailure {
+            settingsError = it.message ?: "Unable to load reader preferences."
+        }
+        settings.third.onSuccess { displayDiagnostics = it }.onFailure {
+            settingsError = it.message ?: "Unable to inspect the desktop display environment."
+        }
+        settingsLoaded = true
         println("GTK_NATIVE_UI_READY")
         if (args.contains("--gtk-smoke-test")) {
             delay(500)
@@ -1041,7 +1282,9 @@ private fun GtkNativeWorkspace(
                     HeaderBar(
                         title = { Label(section.title, wrap = true) },
                     )
-                    when (section) {
+                    ScrolledWindow(modifier = Modifier.expand()) {
+                        VerticalBox(spacing = 10) {
+                            when (section) {
                         NativeSection.HOME -> {
                             Label("A Linux-native reading workspace", wrap = true)
                             Label(
@@ -1137,11 +1380,25 @@ private fun GtkNativeWorkspace(
                                     details.chapters.orEmpty().size.toString() + " chapters",
                                     wrap = true,
                                 )
+                                Button(
+                                    "Read latest chapter",
+                                    onClick = {
+                                        details.chapters.orEmpty().lastOrNull()?.let { chapter ->
+                                            openRemoteMangaChapter(details, chapter)
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!isDiscoverBusy && !details.chapters.isNullOrEmpty()),
+                                )
                                 ScrolledWindow(modifier = Modifier.expand()) {
                                     VerticalBox(spacing = 8) {
                                         details.chapters.orEmpty().forEach { chapter ->
                                             VerticalBox(spacing = 4) {
                                                 Label(chapter.name, wrap = true)
+                                                Button(
+                                                    "Read chapter",
+                                                    onClick = { openRemoteMangaChapter(details, chapter) },
+                                                    modifier = Modifier.sensitive(!isDiscoverBusy),
+                                                )
                                                 Button(
                                                     "Add to downloads",
                                                     onClick = {
@@ -1159,13 +1416,29 @@ private fun GtkNativeWorkspace(
                         }
                         NativeSection.READER -> {
                             val item = nativeReaderItem
-                            if (item == null) {
-                                Label("No local document is open.", wrap = true)
+                            val remoteManga = nativeReaderManga
+                            val remoteChapter = nativeReaderChapter
+                            if (item == null && remoteManga == null) {
+                                Label("No document or manga chapter is open.", wrap = true)
                                 Button("Return to library", onClick = { section = NativeSection.LIBRARY })
                             } else {
-                                Label(item.title, wrap = true)
                                 Label(
-                                    (item.format ?: "document").uppercase() + " · " +
+                                    item?.title ?: (remoteManga?.title.orEmpty() + " · " + remoteChapter?.name.orEmpty()),
+                                    wrap = true,
+                                )
+                                Button(
+                                    "Image fit: " + if (nativeReaderSettings.fitMode == "COVER") "Crop to fill" else "Fit to page",
+                                    onClick = {
+                                        saveNativeReaderSettings(
+                                            nativeReaderSettings.copy(
+                                                fitMode = if (nativeReaderSettings.fitMode == "COVER") "CONTAIN" else "COVER",
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
+                                )
+                                Label(
+                                    (item?.format ?: "manga").uppercase() + " · " +
                                         nativeReaderPageIndex.plus(1) + " / " + nativeReaderTotalPages,
                                     wrap = true,
                                 )
@@ -1183,8 +1456,13 @@ private fun GtkNativeWorkspace(
                                         Picture(
                                             image = currentImage,
                                             modifier = Modifier.expand(),
-                                            alternativeText = "Page " + (nativeReaderPageIndex + 1) + " of " + item.title,
-                                            contentFit = ContentFit.CONTAIN,
+                                            alternativeText = "Page " + (nativeReaderPageIndex + 1) + " of " +
+                                                (item?.title ?: remoteManga?.title.orEmpty()),
+                                            contentFit = if (nativeReaderSettings.fitMode == "COVER") {
+                                                ContentFit.COVER
+                                            } else {
+                                                ContentFit.CONTAIN
+                                            },
                                         )
                                     } else {
                                         Label(nativeReaderText ?: "This page has no displayable content.", wrap = true)
@@ -1199,12 +1477,16 @@ private fun GtkNativeWorkspace(
                                     onClick = { changeNativeReaderPage(nativeReaderPageIndex + 1) },
                                 )
                                 Button(
-                                    "Back to library",
+                                    if (remoteManga != null) "Back to manga details" else "Back to library",
                                     onClick = {
                                         nativeReaderItem = null
+                                        nativeReaderManga = null
+                                        nativeReaderChapter = null
+                                        nativeReaderParser = null
+                                        nativeReaderPageUrls = emptyList()
                                         nativeReaderImageBytes = null
                                         nativeReaderText = null
-                                        section = NativeSection.LIBRARY
+                                        section = if (remoteManga != null) NativeSection.DISCOVER else NativeSection.LIBRARY
                                     },
                                 )
                             }
@@ -1656,6 +1938,121 @@ private fun GtkNativeWorkspace(
                             syncState.message?.let { Label(it, wrap = true) }
                             syncState.error?.let { Label(it, wrap = true) }
                         }
+                        NativeSection.SETTINGS -> {
+                            Label("Futon Desktop settings", wrap = true)
+                            Label("Local data directory: " + DesktopDownloadPolicyStore.defaultDataDirectory(), wrap = true)
+                            Label("Local formats: CBZ, PDF, EPUB", wrap = true)
+                            if (!settingsLoaded) {
+                                Label("Loading saved preferences and desktop diagnostics…", wrap = true)
+                            } else {
+                                Label("Offline download policy", wrap = true)
+                                Button(
+                                    "Concurrent downloads: " + downloadPolicy.maxConcurrentPerQueue + " / 4",
+                                    onClick = {
+                                        saveDownloadPolicy {
+                                            it.copy(maxConcurrentPerQueue = if (it.maxConcurrentPerQueue >= 4) 1 else it.maxConcurrentPerQueue + 1)
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Wait for an unmetered connection", wrap = true)
+                                Switch(
+                                    active = downloadPolicy.requireUnmeteredNetwork,
+                                    onToggle = { enabled -> saveDownloadPolicy { it.copy(requireUnmeteredNetwork = enabled) } },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Require external power", wrap = true)
+                                Switch(
+                                    active = downloadPolicy.requireExternalPower,
+                                    onToggle = { enabled -> saveDownloadPolicy { it.copy(requireExternalPower = enabled) } },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Download only during off-peak hours", wrap = true)
+                                Switch(
+                                    active = downloadPolicy.offPeakOnly,
+                                    onToggle = { enabled -> saveDownloadPolicy { it.copy(offPeakOnly = enabled) } },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Entry(
+                                    text = offPeakStartText,
+                                    onTextChange = { offPeakStartText = it.take(5) },
+                                    placeholderText = "Off-peak start (HH:mm)",
+                                    maxLength = 5,
+                                )
+                                Entry(
+                                    text = offPeakEndText,
+                                    onTextChange = { offPeakEndText = it.take(5) },
+                                    placeholderText = "Off-peak end (HH:mm)",
+                                    maxLength = 5,
+                                )
+                                Button(
+                                    "Save off-peak window",
+                                    onClick = {
+                                        saveDownloadPolicy {
+                                            it.copy(offPeakStart = offPeakStartText, offPeakEnd = offPeakEndText)
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Desktop download notifications", wrap = true)
+                                Switch(
+                                    active = downloadPolicy.notificationsEnabled,
+                                    onToggle = { enabled -> saveDownloadPolicy { it.copy(notificationsEnabled = enabled) } },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Maximum retries: " + downloadPolicy.maxRetries,
+                                    onClick = {
+                                        saveDownloadPolicy {
+                                            it.copy(maxRetries = if (it.maxRetries >= 8) 0 else it.maxRetries + 1)
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                val retryDelays = listOf(5L, 15L, 30L, 60L, 120L, 300L, 900L, 1_800L, 3_600L)
+                                Button(
+                                    "Retry backoff: " + downloadPolicy.retryBackoffSeconds + " seconds",
+                                    onClick = {
+                                        saveDownloadPolicy {
+                                            val index = retryDelays.indexOf(it.retryBackoffSeconds)
+                                            it.copy(retryBackoffSeconds = retryDelays[(index + 1).mod(retryDelays.size)])
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Smart next chapters: " + downloadPolicy.smartDownloadNextChapters,
+                                    onClick = {
+                                        saveDownloadPolicy {
+                                            it.copy(
+                                                smartDownloadNextChapters = (it.smartDownloadNextChapters + 1).mod(21),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Native reader", wrap = true)
+                                Button(
+                                    "Image fit: " + if (nativeReaderSettings.fitMode == "COVER") "Crop to fill" else "Fit to page",
+                                    onClick = {
+                                        saveNativeReaderSettings(
+                                            nativeReaderSettings.copy(
+                                                fitMode = if (nativeReaderSettings.fitMode == "COVER") "CONTAIN" else "COVER",
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Desktop display diagnostics", wrap = true)
+                                displayDiagnostics.forEach { diagnostic -> Label(diagnostic, wrap = true) }
+                                Button(
+                                    "Refresh display diagnostics",
+                                    onClick = ::refreshDisplayDiagnostics,
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                            }
+                            settingsError?.let { Label(it, wrap = true) }
+                        }
                         else -> {
                             Label(section.description, wrap = true)
                             Label(
@@ -1667,6 +2064,8 @@ private fun GtkNativeWorkspace(
                                 label = "Open " + section.title + " in the full workspace",
                                 onClick = { openLegacyWorkspace() },
                             )
+                        }
+                            }
                         }
                     }
                     Label(message, wrap = true)

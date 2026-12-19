@@ -1,6 +1,6 @@
 # Futon Desktop for Linux
 
-Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and migrated workflows use native GTK4 and Libadwaita widgets through Garden Compose, while the original Compose Desktop workspace remains available for light novels, remote manga reading, advanced reader controls, source authentication, and detailed settings. It does not compile or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
+Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and core manga workflows use native GTK4 and Libadwaita widgets through Garden Compose. The Compose Desktop compatibility workspace remains available for light novels, source authentication, advanced reader preferences, and selected account/settings flows not yet migrated. It does not compile or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
 > **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
@@ -41,7 +41,7 @@ GitHub Actions artifacts are temporary (currently 14-day retention), not a stabl
 
 ## Build and test from source
 
-Requirements: Linux x86-64 or ARM64, JDK 25, GTK 4.22+, Libadwaita 1.9+, GTK/Adw GObject Introspection typelibs, and network access to Gradle repositories. Native application-image packaging also requires the JDK's `jmods/` directory. For Temurin 25, install the `jdk+jmods` package; the standard Temurin archive omits JMODs under JEP 493, and the current Compose Desktop packaging pipeline still needs them.
+Requirements: Linux x86-64 or ARM64, JDK 25 with JEP 493 runtime-image linking, GTK 4.22+, Libadwaita 1.9+, GTK/Adw GObject Introspection typelibs, and network access to Gradle repositories. The application runtime keeps `includeAllModules` disabled; it does not request the `jdk.jlink` tool module.
 
 The Gradle wrapper is included. Android Studio and the Android SDK are not required for the standalone desktop build.
 
@@ -58,11 +58,14 @@ cd Futon-desktop
 # Build the self-contained JVM application image
 ./gradlew createDistributable
 
-# Assemble DEB and RPM packages with GTK/Libadwaita runtime requirements
-bash scripts/package-linux-native.sh 10.0.0
+# Assemble the DEB and Fedora RPM
+bash scripts/package-linux-native.sh 10.0.0 fedora
+
+# Assemble the openSUSE-specific RPM
+bash scripts/package-linux-native.sh 10.0.0 opensuse
 ~~~
 
-The application image is under build/compose/binaries/main/app/. Debian and RPM packages are generated under build/compose/binaries/main/deb/ and build/compose/binaries/main/rpm/. DEB/RPM packages declare GTK 4.22+, Libadwaita 1.9+, and the matching GTK/Adw typelibs. AppImage and portable archives use the system GTK/Libadwaita runtime; they are not self-contained GTK distributions.
+The application image is under build/compose/binaries/main/app/. The DEB and RPM packages are generated under build/compose/binaries/main/deb/ and build/compose/binaries/main/rpm/. The Fedora RPM depends on `gtk4` and `libadwaita`, which contain the typelibs on Fedora. The openSUSE RPM has its own release suffix and depends on `libgtk-4-1`, `libadwaita-1-0`, `typelib-1_0-Gtk-4_0`, and `typelib-1_0-Adw-1`. AppImage and portable archives use the system GTK/Libadwaita runtime; they are not self-contained GTK distributions.
 
 ### Install a Debian package
 
@@ -78,11 +81,16 @@ sudo apt remove futon
 From the repository root after building:
 
 ~~~bash
-sudo dnf install ./build/compose/binaries/main/rpm/*.rpm
+sudo dnf install ./build/compose/binaries/main/rpm/futon-10.0.0-1.x86_64.rpm
 sudo dnf remove futon
 ~~~
 
-Use zypper on openSUSE instead of dnf.
+On openSUSE Tumbleweed, install its dedicated RPM variant:
+
+~~~bash
+sudo zypper install ./build/compose/binaries/main/rpm/futon-10.0.0-1.opensuse.x86_64.rpm
+sudo zypper remove futon
+~~~
 
 ### Run the AppImage
 
@@ -193,7 +201,7 @@ The Flatpak bundle does not request unrestricted home-directory access. File imp
 
 ## Automated verification
 
-The Linux workflow targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 plus JMODs. It runs unit tests, X11 and Weston headless-Wayland GTK smoke tests, builds the jpackage app image and GNOME 50 Flatpak, creates AppImage and portable archive builds, and packages DEB/RPM with native GTK/Libadwaita and typelib dependencies. It verifies `java.base.jmod` before packaging and preserves jlink diagnostics when runtime-image creation fails. It upgrades 9.9.9 packages to 10.0.0 and checks desktop registration, removal, and user-data retention in Debian testing, Fedora, and openSUSE containers. A successful CI run still does not replace a real workstation test.
+The Linux workflow targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 and JEP 493 runtime-image linking. It runs unit tests, X11 and Weston headless-Wayland GTK smoke tests, builds the jpackage app image and GNOME 50 Flatpak, creates AppImage and portable archives, and packages a DEB plus distinct Fedora/openSUSE RPM variants. jlink diagnostics are preserved when runtime-image creation fails. It upgrades 9.9.9 packages to 10.0.0 and checks desktop registration, removal, and user-data retention in Debian testing, Fedora, and openSUSE containers. A successful CI run still does not replace a real workstation test.
 
 ## Linux desktop integration status
 
@@ -207,11 +215,11 @@ The Linux application now starts in a GTK4/Libadwaita-native shell while retaini
 
 The following are still not complete and must not be mistaken for native integration:
 
-- **Toolkit:** the GTK4/Libadwaita shell, Home, local Library/import, local CBZ/PDF/EPUB reader, manga source search/details and chapter queueing, download-queue controls, signed-JVM-extension management, AniList/MyAnimeList/Kitsu/Shikimori connections, provider title linking, list updates, encrypted phone-sync sign-in/register/sync/conflict handling, password rotation, and recovery export are native. Light-novel discovery/reading, remote manga-page reading, advanced reader preferences, Source authentication, and detailed Settings still use the Compose compatibility workspace.
+- **Toolkit:** the GTK4/Libadwaita shell, Home, local Library/import, local CBZ/PDF/EPUB reader, authenticated remote manga-page reader, manga source search/details and chapter queueing, download-queue controls, signed-JVM-extension management, AniList/MyAnimeList/Kitsu/Shikimori connections, provider title linking/list updates, encrypted phone-sync sign-in/register/sync/conflict handling, password rotation/recovery export, and core download/reader Settings are native. Light-novel discovery/reading, source authentication, advanced E-Ink/tap/reader preferences, and broader account/application settings remain in the Compose compatibility workspace.
 - **Wayland and scaling:** the native shell uses GDK's Wayland backend when the session is Wayland; GDK handles compositor scale information and fractional scaling. CI runs X11 at 2x and a headless Weston Wayland smoke test. Mixed-DPI monitor moves and fractional-scale presentation still require real GNOME/Plasma/wlroots sessions. The compatibility window remains on Compose/Skiko.
 - **Accessibility:** native GTK controls use GTK accessibility roles/actions and AT-SPI. CI launches the native shell with GTK's AT-SPI backend under X11 and Wayland. Orca announcements, high contrast, focus order, and the remaining Compose compatibility screens still need actual desktop screen-reader testing.
 - **Desktop coverage:** automated tests run generic X11 and Weston Wayland sessions. Real GNOME, KDE Plasma, Xfce, Cinnamon, and wlroots portal/theme/accessibility behavior remains a manual test; use docs/LINUX_DESKTOP_VALIDATION.md.
-- **Package lifecycle:** CI creates distinct 9.9.9 and 10.0.0 DEB/RPM packages and exercises upgrades, launcher registration, removal, and persistence of ~/.local/share/futon in Debian testing, Fedora, and openSUSE. Other distro releases still need testing.
+- **Package lifecycle:** CI creates 9.9.9 and 10.0.0 DEBs, Fedora RPMs, and openSUSE-specific RPMs, then exercises upgrades, launcher registration, removal, and persistence of ~/.local/share/futon in Debian testing, Fedora, and openSUSE. Other distro releases still need testing.
 
 ## Platform and integration boundaries
 

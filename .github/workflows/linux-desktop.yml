@@ -137,8 +137,10 @@ jobs:
       - name: Build Debian and RPM packages with GTK runtime dependencies
         working-directory: .
         run: |
-          bash scripts/package-linux-native.sh 10.0.0
-          bash scripts/package-linux-native.sh 9.9.9
+          bash scripts/package-linux-native.sh 10.0.0 fedora
+          bash scripts/package-linux-native.sh 10.0.0 opensuse
+          bash scripts/package-linux-native.sh 9.9.9 fedora
+          bash scripts/package-linux-native.sh 9.9.9 opensuse
 
       - name: Assemble a self-contained portable archive
         shell: bash
@@ -366,8 +368,8 @@ jobs:
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             fedora:latest bash -lc '
               set -euo pipefail
-              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.*.rpm" -print -quit)"
-              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.*.rpm" -print -quit)"
+              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.x86_64.rpm" -print -quit)"
+              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.x86_64.rpm" -print -quit)"
               test -n "$OLD_RPM" && test -n "$NEW_RPM"
               dnf install --assumeyes "$OLD_RPM"
               mkdir -p "$HOME/.local/share/futon"
@@ -375,8 +377,12 @@ jobs:
               dnf upgrade --assumeyes "$NEW_RPM"
               rpm -q --qf "%{VERSION}\n" futon | grep -F "10.0.0"
               rpm -q --requires futon | grep -F "libgtk-4.so.1()(64bit)"
-              rpm -q --requires futon | grep -F "typelib(Gtk)"
-              rpm -q --requires futon | grep -F "typelib(Adw)"
+              rpm -q --requires futon | grep -F "gtk4"
+              rpm -q --requires futon | grep -F "libadwaita"
+              if rpm -q --requires futon | grep -Eq '^typelib\('; then
+                echo "Fedora RPM must not require typelib() capabilities that Fedora does not publish." >&2
+                exit 1
+              fi
               grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/futon/upgrade-sentinel"
               dnf remove --assumeyes futon
               test -f "$HOME/.local/share/futon/upgrade-sentinel"
@@ -392,14 +398,18 @@ jobs:
             opensuse/tumbleweed:latest bash -lc '
               set -euo pipefail
               zypper --non-interactive refresh
-              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.*.rpm" -print -quit)"
-              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.*.rpm" -print -quit)"
+              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.opensuse.x86_64.rpm" -print -quit)"
+              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.opensuse.x86_64.rpm" -print -quit)"
               test -n "$OLD_RPM" && test -n "$NEW_RPM"
               zypper --non-interactive install "$OLD_RPM"
               mkdir -p "$HOME/.local/share/futon"
               printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/futon/upgrade-sentinel"
               zypper --non-interactive install "$NEW_RPM"
               rpm -q --qf "%{VERSION}\n" futon | grep -F "10.0.0"
+              rpm -q --requires futon | grep -F "libgtk-4-1"
+              rpm -q --requires futon | grep -F "libadwaita-1-0"
+              rpm -q --requires futon | grep -F "typelib-1_0-Gtk-4_0"
+              rpm -q --requires futon | grep -F "typelib-1_0-Adw-1"
               grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/futon/upgrade-sentinel"
               zypper --non-interactive remove futon
               test -f "$HOME/.local/share/futon/upgrade-sentinel"

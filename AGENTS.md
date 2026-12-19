@@ -23,7 +23,8 @@ Use JDK 25 and the Gradle wrapper:
 ./gradlew --no-daemon test check
 ./gradlew --no-daemon run
 ./gradlew --no-daemon createDistributable
-bash scripts/package-linux-native.sh 10.0.0
+bash scripts/package-linux-native.sh 10.0.0 fedora
+bash scripts/package-linux-native.sh 10.0.0 opensuse
 ```
 
 The Linux CI workflow additionally assembles AppImage, Flatpak, and portable tar.gz artifacts and runs CLI/package smoke checks.
@@ -44,6 +45,6 @@ The Linux CI workflow additionally assembles AppImage, Flatpak, and portable tar
 
 - Add or update JVM unit tests for changed behavior.
 - Run `./gradlew test check`.
-- For packaging, run `./gradlew createDistributable` followed by `bash scripts/package-linux-native.sh 10.0.0`.
+- For packaging, run `./gradlew createDistributable`, then `bash scripts/package-linux-native.sh 10.0.0 fedora` and `bash scripts/package-linux-native.sh 10.0.0 opensuse`.
 - Shell scripts must pass `bash -n` and their corresponding script tests.
 - Hardware-dependent E-Ink refresh quality must be called unverified unless tested on the actual reader.

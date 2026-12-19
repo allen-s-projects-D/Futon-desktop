@@ -6,11 +6,14 @@ The automated workflow checks native GTK startup under X11/Xvfb and under a head
 
 - Launch Futon from the application grid. Verify the native Libadwaita window, decorations, app icon, and application ID.
 - Import CBZ, PDF, and EPUB files through the document portal and open each in the native GTK reader. Verify image pages, EPUB text, previous/next navigation, and return to Library.
+- In Discover, search a manga, open a chapter, navigate several pages, and verify parser cookies/headers, challenge messages, reading progress, and chapter-end tracking updates.
 - Open futon://open links and futon://library links from another application.
 - Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving.
-- Test keyboard-only navigation through the sidebar, Home, Library, local reader, Discover, Downloads, Extensions, Tracking, Phone Sync, import, and compatibility hand-off.
+- Test keyboard-only navigation through the sidebar, Home, Library, local reader, Discover, Downloads, Extensions, Tracking, Phone Sync, Settings, import, and compatibility hand-off.
 - Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements.
 - Test high contrast, dark/light preference changes, notifications, and portal file access.
+- Change download concurrency, metered-network/power/off-peak constraints, retries/backoff, notification settings, smart chapter queue count, and local-reader fit; verify persistence after restart and that the download worker honors the saved policy.
+- Refresh display diagnostics and compare reported X11/Wayland session, display count, bounds, and scale hints with the host.
 - Connect test accounts to each tracking provider and verify OAuth state validation or Kitsu login; search/link a manga, update status/score/comment, disconnect, and confirm credentials are removed from Secret Service.
 - Against a test sync server, create/sign in, synchronize, toggle auto-sync, resolve each conflict direction, rotate the master password, export the recovery JSON, and verify the export is owner-readable/writable only.
 

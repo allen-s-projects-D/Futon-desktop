@@ -1,6 +1,6 @@
 # Desktop CI and release verification
 
-The `Linux desktop` workflow is the only application build workflow in this repository. It runs JVM tests and checks, builds the jpackage application image, produces Debian/RPM/AppImage/Flatpak/portable artifacts, and performs package/CLI smoke tests.
+The `Linux desktop` workflow is the only application build workflow in this repository. It runs JVM tests and checks, builds the jpackage application image, produces Debian, Fedora/openSUSE RPM, AppImage, Flatpak, and portable artifacts, and performs package/CLI smoke tests.
 
 ## Local verification
 
@@ -21,10 +21,11 @@ bash scripts/tests/linux-desktop-integration-test.sh
 bash scripts/tests/linux-native-ui-smoke-test.sh
 ./gradlew --no-daemon test check
 ./gradlew --no-daemon createDistributable
-bash scripts/package-linux-native.sh 10.0.0
+bash scripts/package-linux-native.sh 10.0.0 fedora
+bash scripts/package-linux-native.sh 10.0.0 opensuse
 ```
 
-The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 using JEP 493 runtime-image linking, GTK 4.22, and Libadwaita 1.9. CI verifies the JEP 493 capability and archives jlink diagnostics for runtime-image failures. It builds DEB/RPM packages with native GTK/Adw dependencies, a GNOME 50 Flatpak, AppImage and portable archives. X11 and Weston headless-Wayland smoke tests exercise the GTK shell. Debian testing, Fedora and openSUSE container tests perform package upgrades, removal, and user-data retention checks.
+The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 using JEP 493 runtime-image linking, GTK 4.22, and Libadwaita 1.9. CI verifies the JEP 493 capability and archives jlink diagnostics for runtime-image failures. It builds a DEB, distinct Fedora/openSUSE RPM packages with GTK/Adw typelib dependencies, a GNOME 50 Flatpak, AppImage and portable archives. X11 and Weston headless-Wayland smoke tests exercise the GTK shell. Debian testing, Fedora and openSUSE container tests perform package upgrades, removal, and user-data retention checks.
 
 ## What CI cannot prove
 
