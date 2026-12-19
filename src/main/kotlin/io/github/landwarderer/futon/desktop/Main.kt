@@ -4302,16 +4302,12 @@ private fun SourceAuthenticationScreen(
                                 }
                             }
                             is ConfigKey.InterceptCloudflare -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Enable Cloudflare interception")
-                                        Text("Uses only challenge handling implemented by the parser.", color = Muted, fontSize = 11.sp)
-                                    }
-                                    Switch(
-                                        checked = sourceConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
-                                        onCheckedChange = { saveSourceConfig(key.key, it.toString()) },
-                                    )
-                                }
+                                Text(
+                                    "Automated Cloudflare/CAPTCHA interception is not supported. " +
+                                        "Complete browser challenges manually and import permitted cookies.",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                )
                             }
                         }
                     }

@@ -109,6 +109,7 @@ import org.koitharu.kotatsu.parsers.model.MangaState
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
+import org.koitharu.kotatsu.parsers.config.ConfigKey
 
 private fun escapePangoMarkup(value: String): String = value
     .replace("&", "&amp;")
@@ -241,6 +242,8 @@ private fun GtkNativeWorkspace(
     var sourceAuthDomain by remember { mutableStateOf("") }
     var sourceAuthUserAgent by remember { mutableStateOf("") }
     var sourceAuthPersisted by remember { mutableStateOf(false) }
+    var sourceAuthParserConfigKeys by remember { mutableStateOf<List<ConfigKey<*>>>(emptyList()) }
+    var sourceAuthConfigValues by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var sourceAuthLoaded by remember { mutableStateOf(false) }
     var sourceAuthBusy by remember { mutableStateOf(false) }
     var sourceAuthMessage by remember { mutableStateOf<String?>(null) }
@@ -504,6 +507,7 @@ private fun GtkNativeWorkspace(
     fun loadSourceAuthentication() {
         val selectedName = sourceAuthSessionName
         val selectedNovelTab = sourceAuthNovelTab
+        val selectedSource = selectedAuthMangaSource
         if (selectedName.isBlank()) {
             sourceAuthLoaded = false
             sourceAuthError = "Choose a source first."
@@ -519,22 +523,29 @@ private fun GtkNativeWorkspace(
                     val session = parserContext.sourceSessions.load(selectedName)
                     val config = if (selectedNovelTab) emptyMap()
                     else parserContext.sourceConfigStore.snapshot(selectedName)
+                    val configKeys = if (selectedNovelTab || selectedSource == null) {
+                        emptyList()
+                    } else {
+                        val parser = parserContext.newDesktopParserInstance(selectedSource)
+                        buildList<ConfigKey<*>> { parser.onCreateConfig(this) }
+                    }
                     Triple(
-                        session,
-                        parserContext.sourceSessions.isPersisted(selectedName),
-                        config,
+                        Triple(session, parserContext.sourceSessions.isPersisted(selectedName), config),
+                        configKeys,
                     )
                 }
                 if (sourceAuthSessionName != selectedName || sourceAuthNovelTab != selectedNovelTab) {
                     return@launch
                 }
-                sourceAuthHeaderValues = loaded.first.headers
+                sourceAuthHeaderValues = loaded.first.first.headers
                 sourceAuthHeaderName = ""
                 sourceAuthHeaderValue = ""
-                sourceAuthCookieHeader = loaded.first.cookieHeader
-                sourceAuthPersisted = loaded.second
-                sourceAuthDomain = loaded.third["domain"].orEmpty()
-                sourceAuthUserAgent = loaded.third["user_agent"].orEmpty()
+                sourceAuthCookieHeader = loaded.first.first.cookieHeader
+                sourceAuthPersisted = loaded.first.second
+                sourceAuthConfigValues = loaded.first.third
+                sourceAuthParserConfigKeys = loaded.second
+                sourceAuthDomain = loaded.first.third["domain"].orEmpty()
+                sourceAuthUserAgent = loaded.first.third["user_agent"].orEmpty()
                 sourceAuthLoaded = true
             } catch (failure: CancellationException) {
                 throw failure
@@ -542,6 +553,60 @@ private fun GtkNativeWorkspace(
                 if (sourceAuthSessionName == selectedName && sourceAuthNovelTab == selectedNovelTab) {
                     sourceAuthError = failure.message ?: "Unable to load this source's session."
                 }
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun saveParserSourceOption(key: String, value: String?) {
+        if (!sourceAuthLoaded || sourceAuthBusy || sourceAuthNovelTab || sourceAuthSessionName.isBlank()) return
+        val selectedName = sourceAuthSessionName
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            try {
+                val values = withContext(Dispatchers.IO) {
+                    parserContext.sourceConfigStore.put(selectedName, key, value)
+                    parserContext.sourceConfigStore.snapshot(selectedName)
+                }
+                if (sourceAuthSessionName == selectedName && !sourceAuthNovelTab) {
+                    sourceAuthConfigValues = values
+                    sourceAuthMessage = "Parser setting saved. New parser instances will use this value."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                sourceAuthError = failure.message ?: "Unable to save the parser setting."
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun resetParserSourceOptions() {
+        if (!sourceAuthLoaded || sourceAuthBusy || sourceAuthNovelTab || sourceAuthSessionName.isBlank()) return
+        val selectedName = sourceAuthSessionName
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            try {
+                val values = withContext(Dispatchers.IO) {
+                    sourceAuthParserConfigKeys.forEach { key ->
+                        parserContext.sourceConfigStore.put(selectedName, key.key, null)
+                    }
+                    parserContext.sourceConfigStore.snapshot(selectedName)
+                }
+                if (sourceAuthSessionName == selectedName) {
+                    sourceAuthConfigValues = values
+                    sourceAuthDomain = ""
+                    sourceAuthUserAgent = ""
+                    sourceAuthMessage = "Parser settings restored to source defaults."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                sourceAuthError = failure.message ?: "Unable to reset parser settings."
             } finally {
                 sourceAuthBusy = false
             }
@@ -581,6 +646,9 @@ private fun GtkNativeWorkspace(
                 }
                 if (sourceAuthSessionName == selectedName && sourceAuthNovelTab == selectedNovelTab) {
                     sourceAuthPersisted = saved.persistedToKeyring
+                    sourceAuthConfigValues = withContext(Dispatchers.IO) {
+                        parserContext.sourceConfigStore.snapshot(selectedName)
+                    }
                     sourceAuthMessage = saved.message
                 }
             } catch (failure: CancellationException) {
@@ -3703,6 +3771,8 @@ private fun GtkNativeWorkspace(
                                     sourceAuthHeaderName = ""
                                     sourceAuthHeaderValue = ""
                                     sourceAuthCookieHeader = ""
+                                    sourceAuthParserConfigKeys = emptyList()
+                                    sourceAuthConfigValues = emptyMap()
                                     sourceAuthMessage = null
                                     sourceAuthError = null
                                 },
@@ -3733,16 +3803,89 @@ private fun GtkNativeWorkspace(
                                     wrap = true,
                                 )
                                 if (!sourceAuthNovelTab) {
+                                    val domainDefault = sourceAuthParserConfigKeys
+                                        .filterIsInstance<ConfigKey.Domain>().firstOrNull()?.defaultValue
+                                    val userAgentDefault = sourceAuthParserConfigKeys
+                                        .filterIsInstance<ConfigKey.UserAgent>().firstOrNull()?.defaultValue
                                     Entry(
                                         text = sourceAuthDomain,
                                         onTextChange = { sourceAuthDomain = it.take(256) },
-                                        placeholderText = "Source domain or mirror (optional)",
+                                        placeholderText = "Source domain or mirror" +
+                                            (domainDefault?.let { " (default: $it)" } ?: " (optional)"),
                                     )
                                     Entry(
                                         text = sourceAuthUserAgent,
                                         onTextChange = { sourceAuthUserAgent = it.take(8_192) },
-                                        placeholderText = "Custom user agent (optional)",
+                                        placeholderText = "Custom user agent" +
+                                            (userAgentDefault?.let { " (default: $it)" } ?: " (optional)"),
                                     )
+                                    if (sourceAuthParserConfigKeys.isNotEmpty()) {
+                                        Label("Advanced parser options", wrap = true)
+                                        Label(
+                                            "Values are stored per source and read by new parser instances. Unsupported challenge bypass remains disabled.",
+                                            wrap = true,
+                                        )
+                                        sourceAuthParserConfigKeys.forEach { key ->
+                                            when (key) {
+                                                is ConfigKey.Domain,
+                                                is ConfigKey.UserAgent -> Unit
+                                                is ConfigKey.ShowSuspiciousContent -> {
+                                                    Label("Show suspicious content", wrap = true)
+                                                    Switch(
+                                                        active = sourceAuthConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                                        onToggle = { enabled -> saveParserSourceOption(key.key, enabled.toString()) },
+                                                        modifier = Modifier.sensitive(!sourceAuthBusy),
+                                                    )
+                                                }
+                                                is ConfigKey.SplitByTranslations -> {
+                                                    Label("Split listings by translations", wrap = true)
+                                                    Switch(
+                                                        active = sourceAuthConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                                        onToggle = { enabled -> saveParserSourceOption(key.key, enabled.toString()) },
+                                                        modifier = Modifier.sensitive(!sourceAuthBusy),
+                                                    )
+                                                }
+                                                is ConfigKey.PreferredImageServer -> {
+                                                    val presets = key.presetValues.entries.toList()
+                                                    val selectedValue = sourceAuthConfigValues[key.key] ?: key.defaultValue.orEmpty()
+                                                    val selectedIndex = presets.indexOfFirst { it.key.orEmpty() == selectedValue }.coerceAtLeast(0)
+                                                    val selectedLabel = presets.getOrNull(selectedIndex)?.value
+                                                        ?: "Automatic image server"
+                                                    Button(
+                                                        "Preferred image server: ${selectedLabel} · Change",
+                                                        onClick = {
+                                                            if (presets.isNotEmpty()) {
+                                                                val next = (selectedIndex + 1) % presets.size
+                                                                saveParserSourceOption(key.key, presets[next].key.orEmpty())
+                                                            }
+                                                        },
+                                                        modifier = Modifier.sensitive(!sourceAuthBusy && presets.isNotEmpty()),
+                                                    )
+                                                }
+                                                is ConfigKey.DisableUpdateChecking -> {
+                                                    Label("Disable background update checks · Manual browsing remains available.", wrap = true)
+                                                    Switch(
+                                                        active = sourceAuthConfigValues[key.key]?.toBooleanStrictOrNull() ?: key.defaultValue,
+                                                        onToggle = { enabled -> saveParserSourceOption(key.key, enabled.toString()) },
+                                                        modifier = Modifier.sensitive(!sourceAuthBusy),
+                                                    )
+                                                }
+                                                is ConfigKey.InterceptCloudflare -> {
+                                                    Label(
+                                                        "Automated Cloudflare/CAPTCHA interception is not supported. Complete browser challenges manually, then import permitted cookies.",
+                                                        wrap = true,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Button(
+                                            "Reset parser settings to source defaults",
+                                            onClick = ::resetParserSourceOptions,
+                                            modifier = Modifier.sensitive(!sourceAuthBusy),
+                                        )
+                                    } else {
+                                        Label("This parser has no advanced configuration options.", wrap = true)
+                                    }
                                 }
                                 Label("Custom HTTP headers", wrap = true)
                                 if (sourceAuthHeaderValues.isEmpty()) {
