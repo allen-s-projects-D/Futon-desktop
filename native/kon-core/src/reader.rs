@@ -1,24 +1,28 @@
 //! Platform-independent reader navigation and progress state.
 
 use crate::library::{ChapterId, ReadingProgress, WorkId};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 const WEBTOON_BATCH_SIZE: u32 = 5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReaderLayout {
     SinglePage,
     DoubleSpread,
     Webtoon,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReadingDirection {
     LeftToRight,
     RightToLeft,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReaderFit {
     Contain,
     Width,
@@ -26,7 +30,8 @@ pub enum ReaderFit {
     Original,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReaderPalette {
     Light,
     Sepia,
@@ -35,7 +40,8 @@ pub enum ReaderPalette {
     Grayscale,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReaderRotation {
     None,
     Clockwise90,
@@ -43,7 +49,8 @@ pub enum ReaderRotation {
     CounterClockwise90,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ReaderPreferences {
     pub layout: ReaderLayout,
     pub direction: ReadingDirection,

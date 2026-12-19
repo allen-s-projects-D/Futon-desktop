@@ -8,6 +8,7 @@ use crate::library::{
 };
 use crate::secrets::LinuxSecretStore;
 use crate::moderation::ModerationProfile;
+use crate::reader::ReaderPreferences;
 use crate::source::SourceDescriptor;
 use crate::sync::api::SyncVaultItem;
 use crate::sync::snapshot::VaultSnapshotDocument;
@@ -683,6 +684,44 @@ impl LibraryDatabase {
         .await
     }
 
+    pub async fn save_reader_preferences(
+        &self,
+        preferences: ReaderPreferences,
+        updated_at: i64,
+    ) -> Result<()> {
+        preferences.validate().map_err(|error| {
+            KonError::InvalidConfiguration(error.to_string())
+        })?;
+        self.with_connection(move |connection| {
+            connection.execute(
+                "INSERT INTO reader_preferences (profile_id, preferences_json, updated_at)
+                 VALUES ('default', ?1, ?2)
+                 ON CONFLICT(profile_id) DO UPDATE SET
+                    preferences_json = excluded.preferences_json,
+                    updated_at = excluded.updated_at",
+                params![serde_json::to_string(&preferences)?, updated_at],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn load_reader_preferences(&self) -> Result<ReaderPreferences> {
+        self.with_connection(move |connection| {
+            connection
+                .query_row(
+                    "SELECT preferences_json FROM reader_preferences WHERE profile_id = 'default'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|value| serde_json::from_str::<ReaderPreferences>(&value).map_err(KonError::from))
+                .transpose()
+                .map(|preferences| preferences.unwrap_or_default())
+        })
+        .await
+    }
+
     pub async fn save_moderation_profile(
         &self,
         profile: ModerationProfile,
@@ -1185,6 +1224,12 @@ fn migrate(connection: &mut Connection) -> Result<()> {
          CREATE INDEX opaque_sync_updated_idx
              ON opaque_sync_items(user_id, updated_at);
 
+         CREATE TABLE reader_preferences (
+             profile_id TEXT PRIMARY KEY NOT NULL CHECK (profile_id = 'default'),
+             preferences_json TEXT NOT NULL,
+             updated_at INTEGER NOT NULL
+         );
+
          CREATE TABLE content_policy (
              profile_id TEXT PRIMARY KEY NOT NULL CHECK (profile_id = 'default'),
              profile_json TEXT NOT NULL,
@@ -1490,6 +1535,34 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        drop(database);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn reader_preferences_are_persisted_and_validated() {
+        let path = temp_database_path();
+        let database = LibraryDatabase::open_encrypted(&path, Zeroizing::new([0x60; 32]))
+            .await
+            .unwrap();
+        let preferences = ReaderPreferences {
+            layout: crate::reader::ReaderLayout::DoubleSpread,
+            direction: crate::reader::ReadingDirection::RightToLeft,
+            palette: crate::reader::ReaderPalette::Sepia,
+            e_ink_tones: 4,
+            ..ReaderPreferences::default()
+        };
+        database.save_reader_preferences(preferences.clone(), 10).await.unwrap();
+        let saved = database.load_reader_preferences().await.unwrap();
+        assert_eq!(saved.layout, preferences.layout);
+        assert_eq!(saved.direction, preferences.direction);
+        assert_eq!(saved.palette, preferences.palette);
+        assert_eq!(saved.e_ink_tones, 4);
+
+        let mut invalid = ReaderPreferences::default();
+        invalid.e_ink_tones = 3;
+        assert!(database.save_reader_preferences(invalid, 11).await.is_err());
+
         drop(database);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
