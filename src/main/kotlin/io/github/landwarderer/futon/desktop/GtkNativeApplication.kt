@@ -48,6 +48,7 @@ import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest
 import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
 import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
+import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
 import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
@@ -74,6 +75,7 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import org.gnome.gdk.Texture
 import org.gnome.gtk.ContentFit
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.model.Manga
@@ -91,6 +93,7 @@ private enum class NativeSection(val title: String, val description: String) {
     NOVEL_READER("Novel reader", "Read a light novel chapter"),
     DOWNLOADS("Downloads", "Offline manga and novel downloads"),
     EXTENSIONS("Extensions", "Manage signed JVM extensions"),
+    SOURCE_AUTH("Source authentication", "Configure source cookies and HTTP settings"),
     TRACKING("Tracking", "Connect reading-tracking accounts"),
     SYNC("Phone sync", "Encrypted device synchronization"),
     SETTINGS("Settings", "Reader and desktop preferences"),
@@ -156,6 +159,27 @@ private fun GtkNativeWorkspace(
     var isBusy by remember { mutableStateOf(false) }
     var inspectedExtension by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
     var signerFingerprintConfirmation by remember { mutableStateOf("") }
+    var sourceAuthNovelTab by remember { mutableStateOf(false) }
+    var selectedAuthMangaSourceIndex by remember { mutableStateOf(0) }
+    var selectedAuthNovelSourceIndex by remember { mutableStateOf(0) }
+    val selectedAuthMangaSource = mangaSources.getOrNull(selectedAuthMangaSourceIndex)
+    val selectedAuthNovelSource = novelService.sources.getOrNull(selectedAuthNovelSourceIndex)
+    val sourceAuthSessionName = if (sourceAuthNovelTab) {
+        selectedAuthNovelSource?.name.orEmpty()
+    } else {
+        selectedAuthMangaSource?.name.orEmpty()
+    }
+    var sourceAuthHeaderValues by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var sourceAuthHeaderName by remember { mutableStateOf("") }
+    var sourceAuthHeaderValue by remember { mutableStateOf("") }
+    var sourceAuthCookieHeader by remember { mutableStateOf("") }
+    var sourceAuthDomain by remember { mutableStateOf("") }
+    var sourceAuthUserAgent by remember { mutableStateOf("") }
+    var sourceAuthPersisted by remember { mutableStateOf(false) }
+    var sourceAuthLoaded by remember { mutableStateOf(false) }
+    var sourceAuthBusy by remember { mutableStateOf(false) }
+    var sourceAuthMessage by remember { mutableStateOf<String?>(null) }
+    var sourceAuthError by remember { mutableStateOf<String?>(null) }
     val mangaSources = remember(parserContext) {
         parserContext.parsers.sources.filterNot { it.isBroken }.sortedBy { it.title.lowercase() }
     }
@@ -375,6 +399,237 @@ private fun GtkNativeWorkspace(
                 throw failure
             } catch (failure: Exception) {
                 message = failure.message ?: "Unable to import the downloaded novel."
+            }
+        }
+    }
+
+    suspend fun selectedSourceAuthUrl(): String {
+        if (sourceAuthNovelTab) {
+            return selectedAuthNovelSource?.baseUrl
+                ?: throw IllegalStateException("Choose a light-novel source first.")
+        }
+        val source = selectedAuthMangaSource
+            ?: throw IllegalStateException("Choose a manga source first.")
+        val domain = withContext(Dispatchers.IO) {
+            parserContext.newDesktopParserInstance(source).domain
+        }
+        return "https://" + domain
+    }
+
+    fun loadSourceAuthentication() {
+        val selectedName = sourceAuthSessionName
+        val selectedNovelTab = sourceAuthNovelTab
+        if (selectedName.isBlank()) {
+            sourceAuthLoaded = false
+            sourceAuthError = "Choose a source first."
+            return
+        }
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthLoaded = false
+            sourceAuthError = null
+            sourceAuthMessage = null
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    val session = parserContext.sourceSessions.load(selectedName)
+                    val config = if (selectedNovelTab) emptyMap()
+                    else parserContext.sourceConfigStore.snapshot(selectedName)
+                    Triple(
+                        session,
+                        parserContext.sourceSessions.isPersisted(selectedName),
+                        config,
+                    )
+                }
+                if (sourceAuthSessionName != selectedName || sourceAuthNovelTab != selectedNovelTab) {
+                    return@launch
+                }
+                sourceAuthHeaderValues = loaded.first.headers
+                sourceAuthHeaderName = ""
+                sourceAuthHeaderValue = ""
+                sourceAuthCookieHeader = loaded.first.cookieHeader
+                sourceAuthPersisted = loaded.second
+                sourceAuthDomain = loaded.third["domain"].orEmpty()
+                sourceAuthUserAgent = loaded.third["user_agent"].orEmpty()
+                sourceAuthLoaded = true
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                if (sourceAuthSessionName == selectedName && sourceAuthNovelTab == selectedNovelTab) {
+                    sourceAuthError = failure.message ?: "Unable to load this source's session."
+                }
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun saveSourceAuthentication() {
+        if (!sourceAuthLoaded || sourceAuthBusy || sourceAuthSessionName.isBlank()) return
+        val selectedName = sourceAuthSessionName
+        val selectedNovelTab = sourceAuthNovelTab
+        val headerText = sourceAuthHeaderValues.entries
+            .sortedBy { it.key.lowercase() }
+            .joinToString("\n") { it.key + ": " + it.value }
+        val cookieHeader = sourceAuthCookieHeader
+        val domainOverride = sourceAuthDomain.trim().takeIf { it.isNotEmpty() }
+        val userAgentOverride = sourceAuthUserAgent.trim().takeIf { it.isNotEmpty() }
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    if (domainOverride != null && !selectedNovelTab) {
+                        require(Regex("[A-Za-z0-9.-]+(?::[0-9]{1,5})?").matches(domainOverride)) {
+                            "Enter a valid source host name, optionally followed by a port."
+                        }
+                    }
+                    val result = parserContext.sourceSessions.save(
+                        selectedName,
+                        headerText,
+                        cookieHeader,
+                    )
+                    if (!selectedNovelTab) {
+                        parserContext.sourceConfigStore.put(selectedName, "domain", domainOverride)
+                        parserContext.sourceConfigStore.put(selectedName, "user_agent", userAgentOverride)
+                    }
+                    result
+                }
+                if (sourceAuthSessionName == selectedName && sourceAuthNovelTab == selectedNovelTab) {
+                    sourceAuthPersisted = saved.persistedToKeyring
+                    sourceAuthMessage = saved.message
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                if (sourceAuthSessionName == selectedName && sourceAuthNovelTab == selectedNovelTab) {
+                    sourceAuthError = failure.message ?: "Unable to save source authentication."
+                }
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun importSourceCookies() {
+        if (!sourceAuthLoaded || sourceAuthBusy || sourceAuthSessionName.isBlank()) return
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            sourceAuthMessage = null
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    val selectedFile = DesktopFileDialogs.openFile(
+                        "Import Netscape cookies.txt",
+                        "cookies.txt",
+                    ) ?: return@withContext null
+                    val sourceUrl = selectedSourceAuthUrl().toHttpUrl()
+                    val cookies = NetscapeCookieImporter.readCookies(selectedFile, sourceUrl)
+                    parserContext.sourceSessions.importBrowserCookies(sourceAuthSessionName, cookies.cookies)
+                }
+                if (imported != null) {
+                    sourceAuthPersisted = imported.persistedToKeyring
+                    val refreshed = withContext(Dispatchers.IO) {
+                        parserContext.sourceSessions.load(sourceAuthSessionName)
+                    }
+                    sourceAuthHeaderValues = refreshed.headers
+                    sourceAuthCookieHeader = refreshed.cookieHeader
+                    sourceAuthMessage = imported.message
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                sourceAuthError = failure.message ?: "Unable to import the selected cookie export."
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun openSourceInBrowser() {
+        if (sourceAuthSessionName.isBlank() || sourceAuthBusy) return
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            try {
+                val url = withContext(Dispatchers.IO) { selectedSourceAuthUrl() }
+                withContext(Dispatchers.IO) {
+                    if (!AwtDesktop.isDesktopSupported() ||
+                        !AwtDesktop.getDesktop().isSupported(AwtDesktop.Action.BROWSE)
+                    ) {
+                        throw IllegalStateException("This desktop session does not expose a default browser.")
+                    }
+                    AwtDesktop.getDesktop().browse(URI(url))
+                }
+                sourceAuthMessage = "Opened the source. Complete its login or browser challenge, export cookies.txt, then import it here."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                sourceAuthError = failure.message ?: "Unable to open the source in the browser."
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun clearSourceAuthentication() {
+        if (sourceAuthSessionName.isBlank() || sourceAuthBusy) return
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            try {
+                withContext(Dispatchers.IO) {
+                    parserContext.sourceSessions.clear(sourceAuthSessionName)
+                }
+                sourceAuthHeaderValues = emptyMap()
+                sourceAuthHeaderName = ""
+                sourceAuthHeaderValue = ""
+                sourceAuthCookieHeader = ""
+                sourceAuthPersisted = false
+                sourceAuthMessage = "Saved cookies and custom headers cleared."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                sourceAuthError = failure.message ?: "Unable to clear source authentication."
+            } finally {
+                sourceAuthBusy = false
+            }
+        }
+    }
+
+    fun testSourceAuthentication() {
+        if (sourceAuthSessionName.isBlank() || sourceAuthBusy) return
+        scope.launch {
+            sourceAuthBusy = true
+            sourceAuthError = null
+            sourceAuthMessage = "Testing the selected source…"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    if (sourceAuthNovelTab) {
+                        val source = selectedAuthNovelSource
+                            ?: throw IllegalStateException("Choose a light-novel source first.")
+                        val novels = novelService.search(source.id, "", page = 1)
+                        "Source responded with " + novels.size + " catalogue entries."
+                    } else {
+                        val source = selectedAuthMangaSource
+                            ?: throw IllegalStateException("Choose a manga source first.")
+                        val parser = parserContext.newDesktopParserInstance(source)
+                        val order = when {
+                            SortOrder.UPDATED in parser.availableSortOrders -> SortOrder.UPDATED
+                            SortOrder.RELEVANCE in parser.availableSortOrders -> SortOrder.RELEVANCE
+                            else -> parser.availableSortOrders.firstOrNull()
+                                ?: throw IllegalStateException("This source exposes no supported catalogue order.")
+                        }
+                        val results = parser.getList(0, order, MangaListFilter())
+                        "Source responded with " + results.size + " manga entries."
+                    }
+                }
+                sourceAuthMessage = result
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                sourceAuthError = failure.message ?: "Source authentication test failed."
+            } finally {
+                sourceAuthBusy = false
             }
         }
     }
@@ -1383,6 +1638,10 @@ private fun GtkNativeWorkspace(
 
     LaunchedEffect(section) {
         if (section == NativeSection.TRACKING) loadTrackingManager()
+    }
+
+    LaunchedEffect(section, sourceAuthSessionName, sourceAuthNovelTab) {
+        if (section == NativeSection.SOURCE_AUTH) loadSourceAuthentication()
     }
 
     LaunchedEffect(scrobblingManager) {
@@ -2489,6 +2748,135 @@ private fun GtkNativeWorkspace(
                                 )
                             }
                             settingsError?.let { Label(it, wrap = true) }
+                        }
+                        NativeSection.SOURCE_AUTH -> {
+                            Label("Source authentication", wrap = true)
+                            Label(
+                                "Configure cookies, custom HTTP headers, and parser settings for sources you are permitted to access. Futon does not solve CAPTCHAs or browser challenges automatically.",
+                                wrap = true,
+                            )
+                            Button(
+                                if (sourceAuthNovelTab) "Source type: Light novels · Switch to manga"
+                                else "Source type: Manga · Switch to light novels",
+                                onClick = {
+                                    sourceAuthNovelTab = !sourceAuthNovelTab
+                                    sourceAuthLoaded = false
+                                    sourceAuthHeaderValues = emptyMap()
+                                    sourceAuthHeaderName = ""
+                                    sourceAuthHeaderValue = ""
+                                    sourceAuthCookieHeader = ""
+                                    sourceAuthMessage = null
+                                    sourceAuthError = null
+                                },
+                                modifier = Modifier.sensitive(!sourceAuthBusy),
+                            )
+                            val chosenName = if (sourceAuthNovelTab) {
+                                selectedAuthNovelSource?.name
+                            } else {
+                                selectedAuthMangaSource?.title
+                            }
+                            Button(
+                                "Selected source: " + (chosenName ?: "No source") + " · Next",
+                                onClick = {
+                                    if (sourceAuthNovelTab && novelService.sources.isNotEmpty()) {
+                                        selectedAuthNovelSourceIndex =
+                                            (selectedAuthNovelSourceIndex + 1) % novelService.sources.size
+                                    } else if (!sourceAuthNovelTab && mangaSources.isNotEmpty()) {
+                                        selectedAuthMangaSourceIndex =
+                                            (selectedAuthMangaSourceIndex + 1) % mangaSources.size
+                                    }
+                                },
+                                modifier = Modifier.sensitive(!sourceAuthBusy),
+                            )
+                            if (sourceAuthLoaded) {
+                                Label(
+                                    if (sourceAuthPersisted) "Credentials persisted in Linux Secret Service"
+                                    else "Session available for this run only",
+                                    wrap = true,
+                                )
+                                if (!sourceAuthNovelTab) {
+                                    Entry(
+                                        text = sourceAuthDomain,
+                                        onTextChange = { sourceAuthDomain = it.take(256) },
+                                        placeholderText = "Source domain or mirror (optional)",
+                                    )
+                                    Entry(
+                                        text = sourceAuthUserAgent,
+                                        onTextChange = { sourceAuthUserAgent = it.take(8_192) },
+                                        placeholderText = "Custom user agent (optional)",
+                                    )
+                                }
+                                Label("Custom HTTP headers", wrap = true)
+                                if (sourceAuthHeaderValues.isEmpty()) {
+                                    Label("No custom headers are configured.", wrap = true)
+                                } else {
+                                    sourceAuthHeaderValues.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (name, value) ->
+                                        VerticalBox(spacing = 4) {
+                                            Label(name + ": " + value, wrap = true)
+                                            Button(
+                                                "Remove " + name,
+                                                onClick = {
+                                                    sourceAuthHeaderValues = sourceAuthHeaderValues
+                                                        .filterKeys { !it.equals(name, ignoreCase = true) }
+                                            }
+                                            )
+                                        }
+                                    }
+                                }
+                                Entry(
+                                    text = sourceAuthHeaderName,
+                                    onTextChange = { sourceAuthHeaderName = it.take(120) },
+                                    placeholderText = "Header name",
+                                )
+                                Entry(
+                                    text = sourceAuthHeaderValue,
+                                    onTextChange = { sourceAuthHeaderValue = it.take(8_192) },
+                                    placeholderText = "Header value",
+                                )
+                                Button(
+                                    "Add / replace HTTP header",
+                                    onClick = {
+                                        val name = sourceAuthHeaderName.trim()
+                                        val value = sourceAuthHeaderValue.trim()
+                                        if (name.isBlank() || value.isBlank() ||
+                                            name.any { it.isWhitespace() || it == ':' || it.isISOControl() } ||
+                                            value.any { it == '\\r' || it == '\\n' }
+                                        ) {
+                                            sourceAuthError = "Enter a valid one-line HTTP header name and value."
+                                        } else if (name.equals("Cookie", ignoreCase = true) ||
+                                            name.equals("Host", ignoreCase = true)
+                                        ) {
+                                            sourceAuthError = "Cookies have a dedicated field; the Host header is managed by Futon."
+                                        } else {
+                                            sourceAuthHeaderValues = sourceAuthHeaderValues
+                                                .filterKeys { !it.equals(name, ignoreCase = true) } + (name to value)
+                                            sourceAuthHeaderName = ""
+                                            sourceAuthHeaderValue = ""
+                                            sourceAuthError = null
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!sourceAuthBusy),
+                                )
+                                Label("Cookie header", wrap = true)
+                                Entry(
+                                    text = sourceAuthCookieHeader,
+                                    onTextChange = { sourceAuthCookieHeader = it.take(32_768) },
+                                    placeholderText = "session=…; cf_clearance=…",
+                                )
+                                Button("Save source session", onClick = ::saveSourceAuthentication, modifier = Modifier.sensitive(!sourceAuthBusy))
+                                Button("Open source in browser", onClick = ::openSourceInBrowser, modifier = Modifier.sensitive(!sourceAuthBusy))
+                                Button("Import Netscape cookies.txt", onClick = ::importSourceCookies, modifier = Modifier.sensitive(!sourceAuthBusy))
+                                Button("Test source authentication", onClick = ::testSourceAuthentication, modifier = Modifier.sensitive(!sourceAuthBusy))
+                                Button("Clear saved credentials", onClick = ::clearSourceAuthentication, modifier = Modifier.sensitive(!sourceAuthBusy))
+                            } else {
+                                Label(
+                                    if (sourceAuthBusy) "Loading source session from the OS keyring…"
+                                    else "Choose a source to load its session settings.",
+                                    wrap = true,
+                                )
+                            }
+                            sourceAuthMessage?.let { Label(it, wrap = true) }
+                            sourceAuthError?.let { Label(it, wrap = true) }
                         }
                         else -> {
                             Label(section.description, wrap = true)

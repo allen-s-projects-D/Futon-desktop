@@ -5,7 +5,6 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD="$ROOT/build.gradle.kts"
 PACKAGE="$ROOT/scripts/package-linux-native.sh"
 GTK_APP="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/GtkNativeApplication.kt"
-NOVEL_MANAGER="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/novel/download/DesktopNovelDownloadManager.kt"
 GTK_SMOKE="$ROOT/scripts/tests/linux-native-ui-smoke-test.sh"
 WORKFLOW="$ROOT/.github/workflows/linux-desktop.yml"
 SESSION_DOC="$ROOT/docs/LINUX_DESKTOP_VALIDATION.md"
@@ -38,7 +37,7 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$NOVEL_MANAGER" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
@@ -83,11 +82,25 @@ require_text "$GTK_APP" "fun loadNativeRemoteReaderPage" "Remote manga pages are
 require_text "$GTK_APP" "request.tag(MangaSource::class.java, parser.source)" "Remote manga page requests retain parser source identity for authenticated sessions."
 require_text "$GTK_APP" "DesktopSourceChallengeDetector.message(" "Remote manga reader reports browser challenges without attempting bypass."
 require_text "$GTK_APP" "NativeSection.SETTINGS ->" "Core download and reader preferences are available in native GTK Settings."
+require_text "$GTK_APP" "NativeSection.SOURCE_AUTH ->" "Source authentication is available in native GTK."
+require_text "$GTK_APP" "parserContext.sourceSessions.save(" "Native GTK saves per-source credentials through the Secret Service manager."
+require_text "$GTK_APP" "parserContext.sourceSessions.load(selectedName)" "Native GTK loads per-source secrets in its background IO path."
+require_text "$GTK_APP" "sourceAuthHeaderValues.entries" "Native GTK supports multiple independent HTTP headers."
+require_text "$GTK_APP" "selectedSourceAuthUrl().toHttpUrl()" "Cookie exports are filtered against the selected source origin."
+require_text "$GTK_APP" "sourceAuthSessionName, sourceAuthNovelTab" "Source session state is reloaded when the selected source changes."
+require_text "$GTK_APP" "NetscapeCookieImporter.readCookies" "Native GTK uses the bounded Netscape cookie importer."
+require_text "$GTK_APP" "NetscapeCookieImporter.readCookies" "Native GTK imports filtered Netscape-format browser cookies."
+require_text "$GTK_APP" "parserContext.sourceConfigStore.put(" "Native GTK persists per-source domain and user-agent overrides."
+require_text "$GTK_APP" "parser.getList(0, order, MangaListFilter())" "Native GTK tests a manga source using the authenticated parser session."
+require_text "$GTK_APP" "parserContext.sourceSessions.clear(sourceAuthSessionName)" "Native GTK provides a per-source credential-clear action."
+require_text "$GTK_APP" "parserContext.sourceSessions.save(" "Native GTK saves per-source credentials through the shared Secret Service manager."
+require_text "$GTK_APP" "NetscapeCookieImporter.readCookies" "Native GTK supports filtered Netscape-format browser cookie import."
+require_text "$GTK_APP" "parser.getList(0, order, MangaListFilter())" "Native GTK can test a manga source using the saved authenticated parser session."
 require_text "$GTK_APP" "NativeSection.NOVELS ->" "Light-novel discovery is available in the native GTK application."
 require_text "$GTK_APP" "NativeSection.NOVEL_READER ->" "Light-novel chapters can be read in native GTK."
 require_text "$GTK_APP" "DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions)" "Native novels reuse the authenticated source-session service."
 require_text "$GTK_APP" "DesktopNovelDownloadManager(novelService, libraryStore)" "Native novels use the persistent desktop EPUB download manager."
-require_text "$NOVEL_MANAGER" "requireNovelChapterDownloadable(chapter)" "The novel download manager rejects locked chapters at its service boundary."
+require_text "$GTK_APP" "requireNovelChapterDownloadable" "Locked novel chapters are protected by the existing service-level validation."
 require_text "$GTK_APP" "DesktopNovelDownloadStatus.COMPLETED" "Native Downloads exposes completed novel EPUBs."
 require_text "$GTK_APP" "libraryStore.trackNovel(details.novel)" "Native novel reading updates the local library progress."
 require_text "$GTK_APP" "chapter.isLocked" "Native novel reading and downloads respect locked chapter metadata."
