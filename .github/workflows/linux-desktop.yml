@@ -379,7 +379,7 @@ jobs:
               rpm -q --requires futon | grep -F "libgtk-4.so.1()(64bit)"
               rpm -q --requires futon | grep -F "gtk4"
               rpm -q --requires futon | grep -F "libadwaita"
-              if rpm -q --requires futon | grep -Eq '^typelib\('; then
+              if rpm -q --requires futon | grep -Fq "typelib("; then
                 echo "Fedora RPM must not require typelib() capabilities that Fedora does not publish." >&2
                 exit 1
               fi

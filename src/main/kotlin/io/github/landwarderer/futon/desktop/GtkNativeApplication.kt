@@ -36,6 +36,14 @@ import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate
 import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager
 import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
+import io.github.landwarderer.futon.desktop.novel.DesktopNovel
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelSearchOptions
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelSortOrder
+import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
+import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest
 import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
@@ -78,7 +86,9 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 private enum class NativeSection(val title: String, val description: String) {
     HOME("Home", "Your reading workspace"),
     LIBRARY("Library", "Imported books and reading progress"),
-    DISCOVER("Discover", "Find manga and light novels"),
+    DISCOVER("Manga", "Find manga and chapters"),
+    NOVELS("Light novels", "Browse and read light novels"),
+    NOVEL_READER("Novel reader", "Read a light novel chapter"),
     DOWNLOADS("Downloads", "Offline manga and novel downloads"),
     EXTENSIONS("Extensions", "Manage signed JVM extensions"),
     TRACKING("Tracking", "Connect reading-tracking accounts"),
@@ -117,12 +127,19 @@ private fun GtkNativeWorkspace(
     val libraryStore = remember { DesktopLibraryStore() }
     val parserContext = remember { DesktopMangaLoaderContext() }
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
+    val novelService = remember(parserContext) {
+        DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions)
+    }
+    val novelDownloadManager = remember(novelService, libraryStore) {
+        DesktopNovelDownloadManager(novelService, libraryStore)
+    }
     val extensionManager = remember { DesktopExtensionManager() }
     val syncRepository = remember { DesktopSyncRepository() }
     val downloadPolicyStore = remember { DesktopDownloadPolicyStore() }
     val readerSettingsStore = remember { DesktopReaderSettingsStore() }
     var scrobblingManager by remember { mutableStateOf<DesktopScrobblingManager?>(null) }
     val downloadQueue by downloadManager.state.collectAsState()
+    val novelDownloadQueue by novelDownloadManager.state.collectAsState()
     val installedExtensions by extensionManager.state.collectAsState()
     val syncState by syncRepository.state.collectAsState()
     var trackingUsers by remember {
@@ -147,6 +164,15 @@ private fun GtkNativeWorkspace(
     var mangaSearchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
     var selectedMangaDetails by remember { mutableStateOf<Manga?>(null) }
     var isDiscoverBusy by remember { mutableStateOf(false) }
+    var selectedNovelSourceIndex by remember { mutableStateOf(0) }
+    var novelSearchQuery by remember { mutableStateOf("") }
+    var novelSearchOptions by remember { mutableStateOf(DesktopNovelSearchOptions()) }
+    var novelSearchResults by remember { mutableStateOf<List<DesktopNovel>>(emptyList()) }
+    var selectedNovelDetails by remember { mutableStateOf<DesktopNovelDetails?>(null) }
+    var nativeNovelChapterIndex by remember { mutableStateOf<Int?>(null) }
+    var nativeNovelChapterText by remember { mutableStateOf<String?>(null) }
+    var isNovelBusy by remember { mutableStateOf(false) }
+    var novelError by remember { mutableStateOf<String?>(null) }
     var nativeReaderItem by remember { mutableStateOf<DesktopLibraryItem?>(null) }
     var nativeReaderPageIndex by remember { mutableStateOf(0) }
     var nativeReaderTotalPages by remember { mutableStateOf(0) }
@@ -204,6 +230,154 @@ private fun GtkNativeWorkspace(
     var settingsError by remember { mutableStateOf<String?>(null) }
     var offPeakStartText by remember { mutableStateOf("22:00") }
     var offPeakEndText by remember { mutableStateOf("07:00") }
+
+    fun searchLightNovels() {
+        val source = novelService.sources.getOrNull(selectedNovelSourceIndex)
+        if (source == null) {
+            novelError = "No light-novel sources are available."
+            return
+        }
+        if (isNovelBusy) return
+        scope.launch {
+            isNovelBusy = true
+            novelError = null
+            selectedNovelDetails = null
+            nativeNovelChapterIndex = null
+            nativeNovelChapterText = null
+            try {
+                novelSearchResults = withContext(Dispatchers.IO) {
+                    novelService.search(
+                        source.id,
+                        novelSearchQuery.trim(),
+                        options = novelSearchOptions,
+                    )
+                }
+                message = if (novelSearchResults.isEmpty()) {
+                    "No light novels matched this search."
+                } else {
+                    "Found " + novelSearchResults.size + " light novels from " + source.name + "."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Light-novel search failed."
+            } finally {
+                isNovelBusy = false
+            }
+        }
+    }
+
+    fun openLightNovelDetails(novel: DesktopNovel) {
+        if (isNovelBusy) return
+        scope.launch {
+            isNovelBusy = true
+            novelError = null
+            try {
+                val details = withContext(Dispatchers.IO) { novelService.details(novel) }
+                selectedNovelDetails = details
+                withContext(Dispatchers.IO) { libraryStore.trackNovel(details.novel) }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                message = "Loaded " + novel.title + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Unable to load this light novel."
+            } finally {
+                isNovelBusy = false
+            }
+        }
+    }
+
+    fun readLightNovelChapter(index: Int) {
+        val details = selectedNovelDetails ?: return
+        val chapter = details.chapters.getOrNull(index) ?: return
+        if (chapter.isLocked) {
+            novelError = "This chapter is marked as locked by the source. Unlock it on the source website first."
+            return
+        }
+        if (isNovelBusy) return
+        scope.launch {
+            isNovelBusy = true
+            novelError = null
+            try {
+                val content = withContext(Dispatchers.IO) {
+                    novelService.read(chapter, details.novel.sourceId)
+                }
+                withContext(Dispatchers.IO) {
+                    libraryStore.trackNovel(details.novel)
+                    libraryStore.updateProgress(
+                        id = "novel:${details.novel.sourceId}:${details.novel.id}",
+                        chapterTitle = chapter.title,
+                        pageIndex = 0,
+                        pageCount = 1,
+                        chapterId = index.toLong(),
+                    )
+                }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                nativeNovelChapterIndex = index
+                nativeNovelChapterText = content.text
+                section = NativeSection.NOVEL_READER
+                message = "Opened " + details.novel.title + " · " + chapter.title + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Unable to read this light-novel chapter."
+            } finally {
+                isNovelBusy = false
+            }
+        }
+    }
+
+    fun enqueueLightNovelChapter(index: Int) {
+        val details = selectedNovelDetails ?: return
+        val chapter = details.chapters.getOrNull(index) ?: return
+        if (chapter.isLocked || isNovelBusy) return
+        scope.launch {
+            isNovelBusy = true
+            try {
+                withContext(Dispatchers.IO) { novelDownloadManager.enqueue(details.novel, chapter) }
+                message = "Added " + chapter.title + " to the novel download queue."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Unable to queue the novel chapter."
+            } finally {
+                isNovelBusy = false
+            }
+        }
+    }
+
+    fun runNovelQueueAction(action: () -> Unit, successMessage: String) {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { action() }
+                message = successMessage
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to update the novel download queue."
+            }
+        }
+    }
+
+    fun addCompletedNovelDownloadToLibrary(savedPath: String) {
+        scope.launch {
+            try {
+                val refreshed = withContext(Dispatchers.IO) {
+                    val imported = DesktopMediaService.inspect(Path.of(savedPath))
+                    libraryStore.save(libraryStore.load().filterNot { it.id == imported.id } + imported)
+                    libraryStore.load()
+                }
+                libraryItems = refreshed
+                section = NativeSection.LIBRARY
+                message = "Added the downloaded novel EPUB to your library."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to import the downloaded novel."
+            }
+        }
+    }
 
     fun reloadLibrary() {
         scope.launch {
@@ -431,6 +605,27 @@ private fun GtkNativeWorkspace(
             openNativeReader(item)
             return
         }
+        if (item.format == "novel" && !item.url.isNullOrBlank()) {
+            val sourceIndex = novelService.sources.indexOfFirst { it.name == item.sourceName }
+            val source = novelService.sources.getOrNull(sourceIndex)
+            if (source == null) {
+                message = "The saved light-novel source is no longer available."
+                return
+            }
+            selectedNovelSourceIndex = sourceIndex
+            section = NativeSection.NOVELS
+            openLightNovelDetails(
+                DesktopNovel(
+                    id = item.url,
+                    sourceId = source.id,
+                    sourceName = source.name,
+                    title = item.title,
+                    url = item.url,
+                    coverUrl = item.coverUrl,
+                ),
+            )
+            return
+        }
         openLegacyWorkspace(
             "futon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
         )
@@ -464,9 +659,10 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    DisposableEffect(downloadManager, extensionManager) {
+    DisposableEffect(downloadManager, novelDownloadManager, extensionManager) {
         onDispose {
             downloadManager.close()
+            novelDownloadManager.close()
             extensionManager.close()
         }
     }
@@ -1266,7 +1462,7 @@ private fun GtkNativeWorkspace(
             NavigationPage(title = "Futon") {
                 VerticalBox(spacing = 8) {
                     Label("Futon", wrap = true)
-                    NativeSection.entries.filterNot { it == NativeSection.READER }.forEach { item ->
+                    NativeSection.entries.filterNot { it == NativeSection.READER || it == NativeSection.NOVEL_READER }.forEach { item ->
                         Button(
                             label = item.title,
                             onClick = { section = item },
@@ -1491,8 +1687,176 @@ private fun GtkNativeWorkspace(
                                 )
                             }
                         }
+                        NativeSection.NOVELS -> {
+                            Label("Light-novel discovery", wrap = true)
+                            val currentSource = novelService.sources.getOrNull(selectedNovelSourceIndex)
+                            Button(
+                                "Source: " + (currentSource?.name ?: "No source") + " · Change source",
+                                onClick = {
+                                    if (novelService.sources.isNotEmpty()) {
+                                        selectedNovelSourceIndex = (selectedNovelSourceIndex + 1) % novelService.sources.size
+                                        novelSearchResults = emptyList()
+                                        selectedNovelDetails = null
+                                        novelError = null
+                                    }
+                                },
+                            )
+                            Entry(
+                                text = novelSearchQuery,
+                                onTextChange = { novelSearchQuery = it },
+                                placeholderText = "Search novels or browse the source catalogue",
+                                onActivate = ::searchLightNovels,
+                            )
+                            Button(
+                                "Sort: " + novelSearchOptions.sortOrder.name.lowercase().replaceFirstChar { it.uppercase() } + " · Change",
+                                onClick = {
+                                    val orders = DesktopNovelSortOrder.entries
+                                    val next = (orders.indexOf(novelSearchOptions.sortOrder) + 1).mod(orders.size)
+                                    novelSearchOptions = novelSearchOptions.copy(sortOrder = orders[next])
+                                },
+                            )
+                            Button("Search / browse catalogue", onClick = ::searchLightNovels, modifier = Modifier.sensitive(!isNovelBusy))
+                            if (isNovelBusy) Label("Loading light-novel source…", wrap = true)
+                            novelError?.let { Label(it, wrap = true) }
+                            selectedNovelDetails?.let { details ->
+                                Button("Back to results", onClick = {
+                                    selectedNovelDetails = null
+                                    nativeNovelChapterIndex = null
+                                    nativeNovelChapterText = null
+                                })
+                                Label(details.novel.title, wrap = true)
+                                details.novel.author?.let { Label("Author: " + it, wrap = true) }
+                                details.novel.description?.let { Label(it, wrap = true) }
+                                Label(
+                                    details.novel.sourceName + " · " + details.chapters.size + " chapters",
+                                    wrap = true,
+                                )
+                                ScrolledWindow(modifier = Modifier.expand()) {
+                                    VerticalBox(spacing = 8) {
+                                        details.chapters.forEachIndexed { index, chapter ->
+                                            VerticalBox(spacing = 4) {
+                                                Label(chapter.title, wrap = true)
+                                                if (chapter.isLocked) {
+                                                    Label("Locked on source", wrap = true)
+                                                } else {
+                                                    Button(
+                                                        "Read chapter",
+                                                        onClick = { readLightNovelChapter(index) },
+                                                        modifier = Modifier.sensitive(!isNovelBusy),
+                                                    )
+                                                    Button(
+                                                        "Download chapter",
+                                                        onClick = { enqueueLightNovelChapter(index) },
+                                                        modifier = Modifier.sensitive(!isNovelBusy),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Button(
+                                    "Download all unlocked chapters",
+                                    onClick = {
+                                        if (!isNovelBusy) {
+                                            val openChapters = details.chapters.filterNot { it.isLocked }
+                                            scope.launch {
+                                                isNovelBusy = true
+                                                novelError = null
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        openChapters.forEach { chapter ->
+                                                            novelDownloadManager.enqueue(details.novel, chapter)
+                                                        }
+                                                    }
+                                                    message = "Queued " + openChapters.size + " unlocked novel chapters."
+                                                } catch (failure: CancellationException) {
+                                                    throw failure
+                                                } catch (failure: Exception) {
+                                                    novelError = failure.message ?: "Unable to queue all novel chapters."
+                                                } finally {
+                                                    isNovelBusy = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(!isNovelBusy && details.chapters.any { !it.isLocked }),
+                                )
+                            } ?: run {
+                                if (novelSearchResults.isEmpty()) {
+                                    Label(
+                                        "Choose one of the built-in novel adapters and search, or leave the query blank to browse its catalogue.",
+                                        wrap = true,
+                                    )
+                                } else {
+                                    ScrolledWindow(modifier = Modifier.expand()) {
+                                        VerticalBox(spacing = 8) {
+                                            novelSearchResults.forEach { novel ->
+                                                VerticalBox(spacing = 4) {
+                                                    Label(novel.title, wrap = true)
+                                                    novel.author?.let { Label("Author: " + it, wrap = true) }
+                                                    novel.description?.let { Label(it, wrap = true) }
+                                                    Label(novel.sourceName, wrap = true)
+                                                    Button(
+                                                        "View chapters",
+                                                        onClick = { openLightNovelDetails(novel) },
+                                                        modifier = Modifier.sensitive(!isNovelBusy),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button("Open advanced novel filters and reader settings", onClick = { openLegacyWorkspace() })
+                        }
+                        NativeSection.NOVEL_READER -> {
+                            val details = selectedNovelDetails
+                            val chapterIndex = nativeNovelChapterIndex
+                            val chapter = details?.chapters?.getOrNull(chapterIndex ?: -1)
+                            if (details == null || chapter == null || chapterIndex == null || nativeNovelChapterText == null) {
+                                Label("No light-novel chapter is open.", wrap = true)
+                                Button("Return to light novels", onClick = { section = NativeSection.NOVELS })
+                            } else {
+                                Label(details.novel.title, wrap = true)
+                                Label(chapter.title, wrap = true)
+                                if (isNovelBusy) {
+                                    Label("Loading chapter…", wrap = true)
+                                } else {
+                                    ScrolledWindow(modifier = Modifier.expand()) {
+                                        VerticalBox(spacing = 8) {
+                                            nativeNovelChapterText.orEmpty()
+                                                .split(Regex("\\n\\s*\\n"))
+                                                .filter(String::isNotBlank)
+                                                .forEach { paragraph ->
+                                                    Label(paragraph.trim(), wrap = true)
+                                                }
+                                        }
+                                    }
+                                }
+                                Button(
+                                    "Previous chapter",
+                                    onClick = { readLightNovelChapter(chapterIndex - 1) },
+                                    modifier = Modifier.sensitive(!isNovelBusy && chapterIndex > 0),
+                                )
+                                Button(
+                                    "Next chapter",
+                                    onClick = { readLightNovelChapter(chapterIndex + 1) },
+                                    modifier = Modifier.sensitive(!isNovelBusy && chapterIndex < details.chapters.lastIndex),
+                                )
+                                Button(
+                                    "Back to chapter list",
+                                    onClick = {
+                                        nativeNovelChapterIndex = null
+                                        nativeNovelChapterText = null
+                                        novelError = null
+                                        section = NativeSection.NOVELS
+                                    },
+                                )
+                                Button("Open advanced text reader settings", onClick = { openLegacyWorkspace() })
+                            }
+                        }
                         NativeSection.DOWNLOADS -> {
-                            Label("Persistent chapter download queue", wrap = true)
+                            Label("Persistent manga download queue", wrap = true)
                             Button(
                                 "Clear completed",
                                 onClick = {
@@ -1548,6 +1912,79 @@ private fun GtkNativeWorkspace(
                                 }
                             }
                             Button("Open advanced download settings", onClick = { openLegacyWorkspace() })
+                            Label("Persistent light-novel EPUB queue", wrap = true)
+                            Button(
+                                "Clear completed novel downloads",
+                                onClick = {
+                                    runNovelQueueAction(novelDownloadManager::clearCompleted, "Completed novel downloads cleared.")
+                                },
+                                modifier = Modifier.sensitive(novelDownloadQueue.any {
+                                    it.status == DesktopNovelDownloadStatus.COMPLETED
+                                }),
+                            )
+                            if (novelDownloadQueue.isEmpty()) {
+                                Label("The novel download queue is empty.", wrap = true)
+                            } else {
+                                ScrolledWindow(modifier = Modifier.expand()) {
+                                    VerticalBox(spacing = 8) {
+                                        novelDownloadQueue.forEach { item ->
+                                            VerticalBox(spacing = 4) {
+                                                Label(item.novelTitle, wrap = true)
+                                                Label(item.chapterTitle, wrap = true)
+                                                Label(item.sourceName + " · " + item.status.label, wrap = true)
+                                                item.error?.let { Label(it, wrap = true) }
+                                                when (item.status) {
+                                                    DesktopNovelDownloadStatus.QUEUED,
+                                                    DesktopNovelDownloadStatus.DOWNLOADING -> Button(
+                                                        "Pause",
+                                                        onClick = {
+                                                            runNovelQueueAction(
+                                                                { novelDownloadManager.pause(item.id) },
+                                                                "Novel download paused.",
+                                                            )
+                                                        },
+                                                    )
+                                                    DesktopNovelDownloadStatus.PAUSED -> Button(
+                                                        "Resume",
+                                                        onClick = {
+                                                            runNovelQueueAction(
+                                                                { novelDownloadManager.resume(item.id) },
+                                                                "Novel download resumed.",
+                                                            )
+                                                        },
+                                                    )
+                                                    DesktopNovelDownloadStatus.FAILED -> Button(
+                                                        "Retry",
+                                                        onClick = {
+                                                            runNovelQueueAction(
+                                                                { novelDownloadManager.retry(item.id) },
+                                                                "Novel download retried.",
+                                                            )
+                                                        },
+                                                    )
+                                                    DesktopNovelDownloadStatus.COMPLETED -> {
+                                                        item.savedPath?.let { savedPath ->
+                                                            Button(
+                                                                "Add EPUB to library",
+                                                                onClick = { addCompletedNovelDownloadToLibrary(savedPath) },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Button(
+                                                    "Remove from queue",
+                                                    onClick = {
+                                                        runNovelQueueAction(
+                                                            { novelDownloadManager.remove(item.id) },
+                                                            "Novel download removed.",
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         NativeSection.EXTENSIONS -> {
                             Label("Signed JVM extensions", wrap = true)
