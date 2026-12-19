@@ -1,12 +1,12 @@
 name: Bug report
-description: Report a problem in Futon Desktop
+description: Report a problem in Kon Desktop
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
-      label: Futon Desktop version
-      description: Run `futon --version`.
+      label: Kon Desktop version
+      description: Run `kon --version`.
     validations:
       required: true
   - type: input
@@ -43,7 +43,7 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics and logs
-      description: Run `futon --diagnostics`. Remove cookies, tokens, and personal data before sharing logs.
+      description: Run `kon --diagnostics`. Remove cookies, tokens, and personal data before sharing logs.
       render: text
     validations:
       required: false
