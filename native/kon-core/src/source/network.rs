@@ -31,8 +31,12 @@ const DEFAULT_RESPONSE_LIMIT: usize = 24 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SourceCredentials {
-    /// Custom source headers, including Cookie, Referer or Authorization when needed.
+    /// Non-sensitive headers reused across the source's explicitly approved hosts.
+    /// Cookie and Authorization values here are applied only to the source base host.
     pub headers: BTreeMap<String, String>,
+    /// Sensitive headers scoped to an exact host or parent domain, such as a login
+    /// cookie for the source host or a separate API token for its API subdomain.
+    pub host_headers: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone)]
@@ -187,8 +191,17 @@ impl SourceHttpTransport {
             .map_err(|error| SourceError::Request(error.to_string()))?;
         let credentials = self.credentials.load(&source_id).await
             .map_err(|error| SourceError::Request(error.to_string()))?;
-        let mut headers = credentials_to_headers(&credentials)
-            .map_err(|error| SourceError::Request(error.to_string()))?;
+        let base_host = descriptor
+            .base_url
+            .as_deref()
+            .and_then(|value| Url::parse(value).ok())
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+        let mut headers = credentials_to_headers(
+            &credentials,
+            current.host_str().unwrap_or_default(),
+            base_host.as_deref(),
+        )
+        .map_err(|error| SourceError::Request(error.to_string()))?;
         let mut may_send_credentials = true;
 
         let redirects = policy.max_redirects.min(MAX_REDIRECTS);
@@ -305,12 +318,35 @@ fn sanitize_network_error(error: reqwest::Error) -> SourceError {
 }
 
 fn validate_credentials(credentials: &SourceCredentials) -> Result<()> {
-    if credentials.headers.len() > MAX_HEADER_COUNT {
+    let total_headers = credentials.headers.len()
+        + credentials.host_headers.values().map(BTreeMap::len).sum::<usize>();
+    if total_headers > MAX_HEADER_COUNT
+        || credentials.host_headers.len() > MAX_HEADER_COUNT
+    {
         return Err(KonError::InvalidConfiguration(
-            "source session contains too many custom headers".into(),
+            "source session contains too many custom headers or host scopes".into(),
         ));
     }
-    for (name, value) in &credentials.headers {
+
+    for (host, headers) in &credentials.host_headers {
+        let parsed = Url::parse(&format!("https://{host}"))
+            .map_err(|_| KonError::InvalidConfiguration("source credential host scope is invalid".into()))?;
+        if parsed.host_str().is_none()
+            || parsed.path() != "/"
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err(KonError::InvalidConfiguration(
+                "source credential scopes must be host names only".into(),
+            ));
+        }
+        validate_header_map(headers)?;
+    }
+    validate_header_map(&credentials.headers)
+}
+
+fn validate_header_map(headers: &BTreeMap<String, String>) -> Result<()> {
+    for (name, value) in headers {
         if name.is_empty()
             || name.len() > MAX_HEADER_NAME_BYTES
             || value.len() > MAX_HEADER_VALUE_BYTES
@@ -335,14 +371,35 @@ fn validate_credentials(credentials: &SourceCredentials) -> Result<()> {
     Ok(())
 }
 
-fn credentials_to_headers(credentials: &SourceCredentials) -> Result<HeaderMap> {
+fn credentials_to_headers(
+    credentials: &SourceCredentials,
+    request_host: &str,
+    source_base_host: Option<&str>,
+) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     for (name, value) in &credentials.headers {
-        let name = HeaderName::from_bytes(name.as_bytes())
+        let header_name = HeaderName::from_bytes(name.as_bytes())
             .map_err(|error| KonError::InvalidConfiguration(error.to_string()))?;
-        let value = HeaderValue::from_str(value)
-            .map_err(|error| KonError::InvalidConfiguration(error.to_string()))?;
-        headers.insert(name, value);
+        let sensitive = matches!(header_name.as_str(), "cookie" | "authorization");
+        if !sensitive
+            || source_base_host.is_some_and(|host| host.eq_ignore_ascii_case(request_host))
+        {
+            let header_value = HeaderValue::from_str(value)
+                .map_err(|error| KonError::InvalidConfiguration(error.to_string()))?;
+            headers.insert(header_name, header_value);
+        }
+    }
+
+    for (scope, scoped_headers) in &credentials.host_headers {
+        if host_is_allowed(request_host, &[scope.clone()].into()) {
+            for (name, value) in scoped_headers {
+                let header_name = HeaderName::from_bytes(name.as_bytes())
+                    .map_err(|error| KonError::InvalidConfiguration(error.to_string()))?;
+                let header_value = HeaderValue::from_str(value)
+                    .map_err(|error| KonError::InvalidConfiguration(error.to_string()))?;
+                headers.insert(header_name, header_value);
+            }
+        }
     }
     Ok(headers)
 }
@@ -388,13 +445,56 @@ mod tests {
     #[test]
     fn credentials_reject_invalid_and_hop_by_hop_headers() {
         let mut credentials = SourceCredentials::default();
-        credentials.headers.insert("Cookie".into(), "session=abc".into());
+        credentials.headers.insert("User-Agent".into(), "Kon/1.0".into());
+        credentials.host_headers.insert(
+            "reader.example.org".into(),
+            [("Cookie".into(), "session=abc".into())].into(),
+        );
         assert!(validate_credentials(&credentials).is_ok());
         credentials.headers.insert("Host".into(), "attacker.test".into());
         assert!(validate_credentials(&credentials).is_err());
         credentials.headers.remove("Host");
         credentials.headers.insert("X-Test".into(), "line1\r\nInjected: yes".into());
         assert!(validate_credentials(&credentials).is_err());
+    }
+
+    #[test]
+    fn sensitive_credentials_are_not_sent_to_unrelated_approved_hosts() {
+        let credentials = SourceCredentials {
+            headers: [
+                ("User-Agent".into(), "Kon/1.0".into()),
+                ("Cookie".into(), "session=source".into()),
+            ].into(),
+            host_headers: [
+                ("api.example.org".into(), [
+                    ("Authorization".into(), "Bearer api-secret".into())
+                ].into())
+            ].into(),
+        };
+
+        let base_headers = credentials_to_headers(
+            &credentials,
+            "reader.example.org",
+            Some("reader.example.org"),
+        ).unwrap();
+        assert!(base_headers.contains_key("cookie"));
+        assert!(base_headers.contains_key("user-agent"));
+        assert!(!base_headers.contains_key("authorization"));
+
+        let cdn_headers = credentials_to_headers(
+            &credentials,
+            "images.example.org",
+            Some("reader.example.org"),
+        ).unwrap();
+        assert!(!cdn_headers.contains_key("cookie"));
+        assert!(cdn_headers.contains_key("user-agent"));
+
+        let api_headers = credentials_to_headers(
+            &credentials,
+            "api.example.org",
+            Some("reader.example.org"),
+        ).unwrap();
+        assert_eq!(api_headers.get("authorization").unwrap(), "Bearer api-secret");
     }
 
     #[test]
