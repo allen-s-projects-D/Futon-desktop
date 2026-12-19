@@ -76,7 +76,7 @@ object DesktopDeepLinks {
                     "Futon library links require exactly one 'item' parameter."
                 }
                 val id = parameters.getValue("item")
-                require(libraryIdPattern.matches(id)) { "The Futon library item identifier is invalid." }
+                require(isValidLibraryItemId(id)) { "The Futon library item identifier is invalid." }
                 DesktopLaunchTarget.OpenLibraryItem(id)
             }
             else -> throw IllegalArgumentException("Unsupported Futon link action: $command")
@@ -109,6 +109,14 @@ object DesktopDeepLinks {
             "A Futon launch cannot open a file and a library item simultaneously."
         }
         return DesktopLaunchRequest(files.toList(), libraryItemId, openFileDialog)
+    }
+
+    private fun isValidLibraryItemId(id: String): Boolean {
+        if (libraryIdPattern.matches(id)) return true
+        if (!id.startsWith("local:") || id.length > 4096 || id.any { it.isISOControl() }) return false
+
+        val path = runCatching { Path.of(id.removePrefix("local:")) }.getOrNull() ?: return false
+        return path.isAbsolute && path == path.normalize()
     }
 
     private fun parseFileArgument(value: String): Path? = runCatching {
