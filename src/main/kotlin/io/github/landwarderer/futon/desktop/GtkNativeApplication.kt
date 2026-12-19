@@ -75,6 +75,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Desktop as AwtDesktop
+import java.awt.image.BufferedImage
+import java.awt.geom.AffineTransform
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
@@ -110,13 +114,45 @@ private fun escapePangoMarkup(value: String): String = value
     .replace("\"", "&quot;")
     .replace("'", "&apos;")
 
-private fun renderReaderBytes(bytes: ByteArray?, settings: DesktopReaderSettings): ByteArray? {
+private fun renderReaderBytes(
+    bytes: ByteArray?,
+    settings: DesktopReaderSettings,
+    zoomed: Boolean = false,
+): ByteArray? {
     if (bytes == null) return null
-    if (!settings.einkMode) return bytes
     val decoded = DesktopImageDecoder.decode(bytes) ?: return bytes
-    val rendered = DesktopEInkRenderer.render(decoded, settings.einkToneLevels)
+    val zoomFactor = if (zoomed) settings.doubleTapZoom else 1f
+    val remainingWidth = (1f - settings.cropPercent / 100f * 2f) / zoomFactor
+    val cropWidth = (decoded.width * remainingWidth).roundToInt().coerceIn(1, decoded.width)
+    val cropHeight = (decoded.height * remainingWidth).roundToInt().coerceIn(1, decoded.height)
+    val cropped = decoded.getSubimage(
+        ((decoded.width - cropWidth) / 2).coerceAtLeast(0),
+        ((decoded.height - cropHeight) / 2).coerceAtLeast(0),
+        cropWidth,
+        cropHeight,
+    )
+    val radians = Math.toRadians(settings.rotationDegrees.toDouble())
+    val cosine = abs(kotlin.math.cos(radians))
+    val sine = abs(kotlin.math.sin(radians))
+    val outputWidth = (cropWidth * cosine + cropHeight * sine).roundToInt().coerceAtLeast(1)
+    val outputHeight = (cropHeight * cosine + cropWidth * sine).roundToInt().coerceAtLeast(1)
+    val rotated = BufferedImage(outputWidth, outputHeight, BufferedImage.TYPE_INT_ARGB)
+    val graphics = rotated.createGraphics()
+    try {
+        val transform = AffineTransform.getTranslateInstance(outputWidth / 2.0, outputHeight / 2.0)
+        transform.rotate(radians)
+        transform.translate(-cropWidth / 2.0, -cropHeight / 2.0)
+        graphics.drawImage(cropped, transform, null)
+    } finally {
+        graphics.dispose()
+    }
+    val rendered = if (settings.einkMode) {
+        DesktopEInkRenderer.render(rotated, settings.einkToneLevels)
+    } else {
+        rotated
+    }
     val output = ByteArrayOutputStream()
-    check(ImageIO.write(rendered, "png", output)) { "Unable to encode the software E-Ink page." }
+    check(ImageIO.write(rendered, "png", output)) { "Unable to encode the transformed reader page." }
     return output.toByteArray()
 }
 
@@ -3420,6 +3456,200 @@ private fun GtkNativeWorkspace(
                                         )
                                     },
                                     modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Manga and document reader settings", wrap = true)
+                                Button(
+                                    "Display mode: ${nativeReaderSettings.displayMode} · Change",
+                                    onClick = {
+                                        val values = listOf("PAGED", "DOUBLE_PAGE", "WEBTOON")
+                                        val next = (values.indexOf(nativeReaderSettings.displayMode).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Palette: ${nativeReaderSettings.palette} · Change",
+                                    onClick = {
+                                        val values = listOf("LIGHT", "SEPIA", "DARK", "AMOLED")
+                                        val next = (values.indexOf(nativeReaderSettings.palette).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(palette = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Orientation: ${nativeReaderSettings.orientationMode} · Change",
+                                    onClick = {
+                                        val values = listOf("AUTO", "PORTRAIT_PAGE", "LANDSCAPE_SPREAD")
+                                        val next = (values.indexOf(nativeReaderSettings.orientationMode).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(orientationMode = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Switch(
+                                    active = nativeReaderSettings.rightToLeft,
+                                    onToggle = { enabled -> saveNativeReaderSettings(nativeReaderSettings.copy(rightToLeft = enabled)) },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Right-to-left page direction", wrap = true)
+                                Button(
+                                    "Rotation: ${nativeReaderSettings.rotationDegrees}° · Change",
+                                    onClick = {
+                                        val values = listOf(0, 90, 180, 270)
+                                        val next = (values.indexOf(nativeReaderSettings.rotationDegrees).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(rotationDegrees = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Crop: ${nativeReaderSettings.cropPercent}% · Change",
+                                    onClick = {
+                                        val values = listOf(0, 5, 10, 15, 20, 25, 30, 35, 40)
+                                        val next = (values.indexOf(nativeReaderSettings.cropPercent).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(cropPercent = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("E-Ink rendering and device refresh", wrap = true)
+                                Switch(
+                                    active = nativeReaderSettings.einkMode,
+                                    onToggle = { enabled -> saveNativeReaderSettings(nativeReaderSettings.copy(einkMode = enabled)) },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Software grayscale tone rendering", wrap = true)
+                                Button(
+                                    "Tone levels: ${nativeReaderSettings.einkToneLevels} · Change",
+                                    onClick = {
+                                        val values = listOf(2, 4, 16)
+                                        val next = (values.indexOf(nativeReaderSettings.einkToneLevels).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(einkToneLevels = values[next], einkMode = true))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Switch(
+                                    active = nativeReaderSettings.einkFlashEnabled,
+                                    onToggle = { enabled -> saveNativeReaderSettings(nativeReaderSettings.copy(einkFlashEnabled = enabled)) },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Full flash requested for hardware page refresh", wrap = true)
+                                Button(
+                                    "Flash color: ${nativeReaderSettings.einkFlashColor} · Change",
+                                    onClick = {
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(
+                                            einkFlashColor = if (nativeReaderSettings.einkFlashColor == "WHITE") "BLACK" else "WHITE",
+                                        ))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Hardware waveform: ${nativeReaderSettings.einkWaveform} · Change",
+                                    onClick = {
+                                        val values = DesktopEInkHardwareController.supportedWaveforms.sorted()
+                                        val next = (values.indexOf(nativeReaderSettings.einkWaveform).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(einkWaveform = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy && einkHardwareAvailable),
+                                )
+                                Switch(
+                                    active = nativeReaderSettings.einkHardwareRefresh,
+                                    onToggle = { enabled -> saveNativeReaderSettings(nativeReaderSettings.copy(einkHardwareRefresh = enabled)) },
+                                    modifier = Modifier.sensitive(!settingsBusy && einkHardwareAvailable),
+                                )
+                                Label(
+                                    if (einkHardwareAvailable) {
+                                        "Device-specific FBInk waveform controls detected. This does not prove panel compatibility."
+                                    } else {
+                                        "No device-specific FBInk waveform backend was detected. Software E-Ink rendering remains available."
+                                    },
+                                    wrap = true,
+                                )
+                                Button(
+                                    "Refresh current page on E-Ink hardware",
+                                    onClick = ::refreshNativeEInkPage,
+                                    modifier = Modifier.sensitive(
+                                        einkHardwareAvailable && nativeReaderSettings.einkHardwareRefresh &&
+                                            nativeReaderSourceImageBytes != null && !settingsBusy,
+                                    ),
+                                )
+                                Label("Native tap-zone and gesture controls", wrap = true)
+                                val tapActions = listOf("PREVIOUS", "NEXT", "TOGGLE_CONTROLS", "NONE")
+                                Button(
+                                    "Left zone: ${nativeReaderSettings.tapLeftAction} · Change",
+                                    onClick = {
+                                        val next = (tapActions.indexOf(nativeReaderSettings.tapLeftAction).coerceAtLeast(0) + 1) % tapActions.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(tapLeftAction = tapActions[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Center zone: ${nativeReaderSettings.tapCenterAction} · Change",
+                                    onClick = {
+                                        val next = (tapActions.indexOf(nativeReaderSettings.tapCenterAction).coerceAtLeast(0) + 1) % tapActions.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(tapCenterAction = tapActions[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Right zone: ${nativeReaderSettings.tapRightAction} · Change",
+                                    onClick = {
+                                        val next = (tapActions.indexOf(nativeReaderSettings.tapRightAction).coerceAtLeast(0) + 1) % tapActions.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(tapRightAction = tapActions[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Double-click zoom: ${nativeReaderSettings.doubleTapZoom}× · Change",
+                                    onClick = {
+                                        val next = if (nativeReaderSettings.doubleTapZoom >= 4f) {
+                                            1.5f
+                                        } else {
+                                            (nativeReaderSettings.doubleTapZoom + 0.5f).coerceAtMost(4f)
+                                        }
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(doubleTapZoom = next))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Light-novel typography and speech", wrap = true)
+                                Button(
+                                    "Novel font: ${nativeNovelReaderSettings.fontFamily} · Change",
+                                    onClick = {
+                                        val values = DesktopNovelReaderSettings.FONT_FAMILIES.sorted()
+                                        val next = (values.indexOf(nativeNovelReaderSettings.fontFamily).coerceAtLeast(0) + 1) % values.size
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(fontFamily = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Button(
+                                    "Novel theme: ${nativeNovelReaderSettings.theme} · Change",
+                                    onClick = {
+                                        val values = DesktopNovelReaderSettings.THEMES.sorted()
+                                        val next = (values.indexOf(nativeNovelReaderSettings.theme).coerceAtLeast(0) + 1) % values.size
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(theme = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Label(
+                                    if (speechAvailable) "Text-to-speech engine detected."
+                                    else "Text-to-speech is not available. Install espeak-ng or espeak.",
+                                    wrap = true,
+                                )
+                                Button(
+                                    "Speech speed: ${speechSpeed} WPM · Change",
+                                    onClick = {
+                                        speechSpeed = if (speechSpeed >= DesktopSpeechService.MAX_SPEED) {
+                                            DesktopSpeechService.MIN_SPEED
+                                        } else {
+                                            (speechSpeed + 25).coerceAtMost(DesktopSpeechService.MAX_SPEED)
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(speechAvailable),
+                                )
+                                Button(
+                                    "Reset native reader preferences",
+                                    onClick = {
+                                        saveNativeReaderSettings(DesktopReaderSettings())
+                                        saveNovelReaderSettings(DesktopNovelReaderSettings())
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy && !novelSettingsBusy),
                                 )
                                 Label("Desktop display diagnostics", wrap = true)
                                 displayDiagnostics.forEach { diagnostic -> Label(diagnostic, wrap = true) }
