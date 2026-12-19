@@ -7,6 +7,7 @@ use crate::library::{
     ChapterId, ChapterMetadata, ReadingProgress, SourceId, WorkId, WorkMetadata,
 };
 use crate::secrets::LinuxSecretStore;
+use crate::moderation::ModerationProfile;
 use crate::source::SourceDescriptor;
 use crate::sync::api::SyncVaultItem;
 use crate::sync::snapshot::VaultSnapshotDocument;
@@ -682,6 +683,44 @@ impl LibraryDatabase {
         .await
     }
 
+    pub async fn save_moderation_profile(
+        &self,
+        profile: ModerationProfile,
+        updated_at: i64,
+    ) -> Result<()> {
+        profile.validate().map_err(|error| {
+            KonError::InvalidConfiguration(error.to_string())
+        })?;
+        self.with_connection(move |connection| {
+            connection.execute(
+                "INSERT INTO content_policy (profile_id, profile_json, updated_at)
+                 VALUES ('default', ?1, ?2)
+                 ON CONFLICT(profile_id) DO UPDATE SET
+                    profile_json = excluded.profile_json,
+                    updated_at = excluded.updated_at",
+                params![serde_json::to_string(&profile)?, updated_at],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn load_moderation_profile(&self) -> Result<ModerationProfile> {
+        self.with_connection(move |connection| {
+            connection
+                .query_row(
+                    "SELECT profile_json FROM content_policy WHERE profile_id = 'default'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|value| serde_json::from_str::<ModerationProfile>(&value).map_err(Into::into))
+                .transpose()
+                .map(|profile| profile.unwrap_or_default())
+        })
+        .await
+    }
+
     pub async fn record_tombstone(
         &self,
         record_id: String,
@@ -1146,6 +1185,12 @@ fn migrate(connection: &mut Connection) -> Result<()> {
          CREATE INDEX opaque_sync_updated_idx
              ON opaque_sync_items(user_id, updated_at);
 
+         CREATE TABLE content_policy (
+             profile_id TEXT PRIMARY KEY NOT NULL CHECK (profile_id = 'default'),
+             profile_json TEXT NOT NULL,
+             updated_at INTEGER NOT NULL
+         );
+
          CREATE TABLE provider_links (
              provider TEXT NOT NULL,
              provider_manga_id TEXT NOT NULL,
@@ -1445,6 +1490,24 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        drop(database);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn moderation_preferences_are_persisted_in_the_encrypted_database() {
+        let path = temp_database_path();
+        let database = LibraryDatabase::open_encrypted(&path, Zeroizing::new([0x61; 32]))
+            .await
+            .unwrap();
+        let profile = ModerationProfile {
+            blocked_source_tags: vec!["spoiler".into()],
+            minimum_confidence: 0.91,
+            block_unknown_ratings: true,
+            ..ModerationProfile::default()
+        };
+        database.save_moderation_profile(profile.clone(), 20).await.unwrap();
+        assert_eq!(database.load_moderation_profile().await.unwrap().blocked_source_tags, profile.blocked_source_tags);
         drop(database);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
