@@ -1,6 +1,6 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
-import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
+import io.github.landwarderer.kon.desktop.media.DesktopImageDecoder
 import java.awt.geom.AffineTransform
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream

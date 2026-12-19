@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.security
+package io.github.landwarderer.kon.desktop.security
 
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
@@ -48,8 +48,8 @@ class LinuxSecretService(
         if (!isAvailable()) return false
         return runCatching {
             val process = ProcessBuilder(
-                executable, "store", "--label=Futon desktop credentials",
-                "application", "futon", "key", key,
+                executable, "store", "--label=Kon desktop credentials",
+                "application", "kon", "key", key,
             ).start()
             process.outputStream.use { it.write(value.toByteArray(StandardCharsets.UTF_8)) }
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
@@ -68,7 +68,7 @@ class LinuxSecretService(
         if (!isAvailable()) return null
         return runCatching {
             val process = ProcessBuilder(
-                executable, "lookup", "application", "futon", "key", key,
+                executable, "lookup", "application", "kon", "key", key,
             ).start()
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -85,7 +85,7 @@ class LinuxSecretService(
         if (!isAvailable()) return false
         return runCatching {
             val process = ProcessBuilder(
-                executable, "clear", "application", "futon", "key", key,
+                executable, "clear", "application", "kon", "key", key,
             ).start()
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
                 process.destroyForcibly()

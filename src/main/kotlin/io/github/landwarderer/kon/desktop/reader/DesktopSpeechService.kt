@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -46,7 +46,7 @@ class DesktopSpeechService : AutoCloseable {
             synchronized(this) {
                 if (process === started) process = null
             }
-        }, "futon-speech-monitor").apply {
+        }, "kon-speech-monitor").apply {
             isDaemon = true
             start()
         }

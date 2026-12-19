@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -48,7 +48,7 @@ class DesktopReaderSettingsStore(
         return try {
             json.decodeFromString<DesktopReaderSettings>(Files.readString(file))
         } catch (error: Exception) {
-            throw IOException("The Futon reader preferences are invalid. They were not overwritten.", error)
+            throw IOException("The Kon reader preferences are invalid. They were not overwritten.", error)
         }
     }
 
@@ -98,7 +98,7 @@ class DesktopReaderSettingsStore(
         fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
 
         val DISPLAY_MODES = setOf("PAGED", "DOUBLE_PAGE", "WEBTOON")

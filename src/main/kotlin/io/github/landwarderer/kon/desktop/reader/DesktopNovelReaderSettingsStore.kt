@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -57,7 +57,7 @@ data class DesktopNovelReaderSettings(
     }
 }
 
-/** Persistent JVM equivalent of Futon's Android NovelReaderSettings. */
+/** Persistent JVM equivalent of Kon's Android NovelReaderSettings. */
 class DesktopNovelReaderSettingsStore(
     private val dataDirectory: Path = defaultDataDirectory(),
 ) {
@@ -70,7 +70,7 @@ class DesktopNovelReaderSettingsStore(
         return try {
             json.decodeFromString<DesktopNovelReaderSettings>(Files.readString(file)).validated()
         } catch (error: Exception) {
-            throw IOException("The Futon light-novel reader preferences are invalid. They were not overwritten.", error)
+            throw IOException("The Kon light-novel reader preferences are invalid. They were not overwritten.", error)
         }
     }
 
@@ -118,7 +118,7 @@ class DesktopNovelReaderSettingsStore(
         fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
     }
 }
