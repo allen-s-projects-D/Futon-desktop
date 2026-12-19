@@ -56,6 +56,7 @@ import io.github.landwarderer.kon.desktop.source.DesktopSourceChallengeDetector
 import io.github.landwarderer.kon.desktop.source.NetscapeCookieImporter
 import io.github.landwarderer.kon.desktop.platform.LinuxDesktopDisplayDiagnostics
 import io.github.landwarderer.kon.desktop.reader.DesktopReaderSettings
+import io.github.landwarderer.kon.desktop.reader.DesktopReaderLayout
 import io.github.landwarderer.kon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.kon.desktop.reader.DesktopNovelReaderSettings
 import io.github.landwarderer.kon.desktop.reader.DesktopNovelReaderSettingsStore
