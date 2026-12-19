@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.nio.charset.StandardCharsets
@@ -26,7 +26,7 @@ class ChromiumCookieImporterTest {
 
     @Test
     fun reportsTheSelectedSourceHostWhenNoCookiesMatch() {
-        val db = Files.createTempFile("futon-chromium-empty-cookies", ".sqlite")
+        val db = Files.createTempFile("kon-chromium-empty-cookies", ".sqlite")
         try {
             DriverManager.getConnection("jdbc:sqlite:" + db.toAbsolutePath()).use { connection ->
                 connection.createStatement().use { statement ->
@@ -63,7 +63,7 @@ class ChromiumCookieImporterTest {
                 error,
             )
         }
-        val db = Files.createTempFile("futon-chromium-cookies", ".sqlite")
+        val db = Files.createTempFile("kon-chromium-cookies", ".sqlite")
         val expires = System.currentTimeMillis() * 1_000L + 11_644_473_600_000_000L + 3_600_000_000L
         DriverManager.getConnection("jdbc:sqlite:" + db.toAbsolutePath()).use { connection ->
             connection.createStatement().use { statement ->

@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

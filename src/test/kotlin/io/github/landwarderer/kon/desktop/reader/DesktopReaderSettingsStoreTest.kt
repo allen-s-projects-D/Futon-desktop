@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import java.io.IOException
 import java.nio.file.Files
@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class DesktopReaderSettingsStoreTest {
     @Test
     fun readerPreferencesPersistBetweenStoreInstances() {
-        val directory = Files.createTempDirectory("futon-reader-settings")
+        val directory = Files.createTempDirectory("kon-reader-settings")
         DesktopReaderSettingsStore(directory).save(
             DesktopReaderSettings(
                 displayMode = "DOUBLE_PAGE",
@@ -56,7 +56,7 @@ class DesktopReaderSettingsStoreTest {
 
     @Test
     fun unknownSettingsAreRejectedWithoutReplacingExistingValues() {
-        val directory = Files.createTempDirectory("futon-reader-settings-invalid")
+        val directory = Files.createTempDirectory("kon-reader-settings-invalid")
         val store = DesktopReaderSettingsStore(directory)
         store.save(DesktopReaderSettings())
         assertFailsWith<IllegalArgumentException> {
@@ -82,7 +82,7 @@ class DesktopReaderSettingsStoreTest {
 
     @Test
     fun invalidFileIsReportedWithoutBeingOverwritten() {
-        val directory = Files.createTempDirectory("futon-reader-settings-corrupt")
+        val directory = Files.createTempDirectory("kon-reader-settings-corrupt")
         val file = directory.resolve("reader-settings.json")
         Files.writeString(file, "{broken")
         assertFailsWith<IOException> { DesktopReaderSettingsStore(directory).load() }

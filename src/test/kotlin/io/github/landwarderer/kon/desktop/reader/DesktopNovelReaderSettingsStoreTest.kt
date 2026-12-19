@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import java.io.IOException
 import java.nio.file.Files
@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class DesktopNovelReaderSettingsStoreTest {
     @Test
     fun settingsPersistWithAndroidEquivalentTypographyOptions() {
-        val directory = Files.createTempDirectory("futon-novel-reader")
+        val directory = Files.createTempDirectory("kon-novel-reader")
         val expected = DesktopNovelReaderSettings(
             fontSizeSp = 24f,
             theme = "CUSTOM",
@@ -43,7 +43,7 @@ class DesktopNovelReaderSettingsStoreTest {
 
     @Test
     fun corruptSettingsAreNotOverwritten() {
-        val directory = Files.createTempDirectory("futon-novel-reader-corrupt")
+        val directory = Files.createTempDirectory("kon-novel-reader-corrupt")
         val file = directory.resolve("novel-reader-settings.json")
         Files.writeString(file, "{broken")
         assertFailsWith<IOException> { DesktopNovelReaderSettingsStore(directory).load() }
