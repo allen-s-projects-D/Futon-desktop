@@ -115,6 +115,31 @@ private fun escapePangoMarkup(value: String): String = value
     .replace("\"", "&quot;")
     .replace("'", "&apos;")
 
+private fun applyReaderPalette(source: BufferedImage, palette: String): BufferedImage {
+    if (palette == "LIGHT") return source
+    val result = BufferedImage(source.width, source.height, BufferedImage.TYPE_INT_ARGB)
+    for (y in 0 until source.height) {
+        for (x in 0 until source.width) {
+            val argb = source.getRGB(x, y)
+            val alpha = (argb ushr 24) and 0xff
+            val red = (argb ushr 16) and 0xff
+            val green = (argb ushr 8) and 0xff
+            val blue = argb and 0xff
+            val (nextRed, nextGreen, nextBlue) = when (palette) {
+                "DARK", "AMOLED" -> Triple(255 - red, 255 - green, 255 - blue)
+                "SEPIA" -> Triple(
+                    (0.393 * red + 0.769 * green + 0.189 * blue).roundToInt().coerceIn(0, 255),
+                    (0.349 * red + 0.686 * green + 0.168 * blue).roundToInt().coerceIn(0, 255),
+                    (0.272 * red + 0.534 * green + 0.131 * blue).roundToInt().coerceIn(0, 255),
+                )
+                else -> Triple(red, green, blue)
+            }
+            result.setRGB(x, y, (alpha shl 24) or (nextRed shl 16) or (nextGreen shl 8) or nextBlue)
+        }
+    }
+    return result
+}
+
 private fun renderReaderBytes(
     bytes: ByteArray?,
     settings: DesktopReaderSettings,
@@ -147,10 +172,11 @@ private fun renderReaderBytes(
     } finally {
         graphics.dispose()
     }
+    val colorized = applyReaderPalette(rotated, settings.palette)
     val rendered = if (settings.einkMode) {
-        DesktopEInkRenderer.render(rotated, settings.einkToneLevels)
+        DesktopEInkRenderer.render(colorized, settings.einkToneLevels)
     } else {
-        rotated
+        colorized
     }
     val output = ByteArrayOutputStream()
     check(ImageIO.write(rendered, "png", output)) { "Unable to encode the transformed reader page." }
@@ -3481,15 +3507,6 @@ private fun GtkNativeWorkspace(
                                 )
                                 Label("Manga and document reader settings", wrap = true)
                                 Button(
-                                    "Display mode: ${nativeReaderSettings.displayMode} · Change",
-                                    onClick = {
-                                        val values = listOf("PAGED", "DOUBLE_PAGE", "WEBTOON")
-                                        val next = (values.indexOf(nativeReaderSettings.displayMode).coerceAtLeast(0) + 1) % values.size
-                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = values[next]))
-                                    },
-                                    modifier = Modifier.sensitive(!settingsBusy),
-                                )
-                                Button(
                                     "Palette: ${nativeReaderSettings.palette} · Change",
                                     onClick = {
                                         val values = listOf("LIGHT", "SEPIA", "DARK", "AMOLED")
@@ -3498,21 +3515,6 @@ private fun GtkNativeWorkspace(
                                     },
                                     modifier = Modifier.sensitive(!settingsBusy),
                                 )
-                                Button(
-                                    "Orientation: ${nativeReaderSettings.orientationMode} · Change",
-                                    onClick = {
-                                        val values = listOf("AUTO", "PORTRAIT_PAGE", "LANDSCAPE_SPREAD")
-                                        val next = (values.indexOf(nativeReaderSettings.orientationMode).coerceAtLeast(0) + 1) % values.size
-                                        saveNativeReaderSettings(nativeReaderSettings.copy(orientationMode = values[next]))
-                                    },
-                                    modifier = Modifier.sensitive(!settingsBusy),
-                                )
-                                Switch(
-                                    active = nativeReaderSettings.rightToLeft,
-                                    onToggle = { enabled -> saveNativeReaderSettings(nativeReaderSettings.copy(rightToLeft = enabled)) },
-                                    modifier = Modifier.sensitive(!settingsBusy),
-                                )
-                                Label("Right-to-left page direction", wrap = true)
                                 Button(
                                     "Rotation: ${nativeReaderSettings.rotationDegrees}° · Change",
                                     onClick = {
@@ -3553,15 +3555,6 @@ private fun GtkNativeWorkspace(
                                     modifier = Modifier.sensitive(!settingsBusy),
                                 )
                                 Label("Full flash requested for hardware page refresh", wrap = true)
-                                Button(
-                                    "Flash color: ${nativeReaderSettings.einkFlashColor} · Change",
-                                    onClick = {
-                                        saveNativeReaderSettings(nativeReaderSettings.copy(
-                                            einkFlashColor = if (nativeReaderSettings.einkFlashColor == "WHITE") "BLACK" else "WHITE",
-                                        ))
-                                    },
-                                    modifier = Modifier.sensitive(!settingsBusy),
-                                )
                                 Button(
                                     "Hardware waveform: ${nativeReaderSettings.einkWaveform} · Change",
                                     onClick = {
