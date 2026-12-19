@@ -100,6 +100,7 @@ import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
+import org.koitharu.kotatsu.parsers.model.MangaPage
 import org.koitharu.kotatsu.parsers.model.MangaListFilterCapabilities
 import org.koitharu.kotatsu.parsers.model.MangaListFilterOptions
 import org.koitharu.kotatsu.parsers.model.MangaTag
@@ -152,6 +153,8 @@ private fun createLocalBookDropTarget(onDrop: (List<Path>) -> Boolean): DropTarg
 private enum class NativeSection(val title: String, val description: String) {
     HOME("Home", "Your reading workspace"),
     LIBRARY("Library", "Imported books and reading progress"),
+    HISTORY("History", "Continue recently read books and manga"),
+    BOOKMARKS("Bookmarks", "Manage bookmarks shared through phone sync"),
     DISCOVER("Manga", "Find manga and chapters"),
     NOVELS("Light novels", "Browse and read light novels"),
     NOVEL_READER("Novel reader", "Read a light novel chapter"),
@@ -297,6 +300,7 @@ private fun GtkNativeWorkspace(
     var nativeReaderManga by remember { mutableStateOf<Manga?>(null) }
     var nativeReaderChapter by remember { mutableStateOf<MangaChapter?>(null) }
     var nativeReaderParser by remember { mutableStateOf<MangaParser?>(null) }
+    var nativeReaderMangaPages by remember { mutableStateOf<List<MangaPage>>(emptyList()) }
     var nativeReaderPageUrls by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var syncServerUrl by remember(syncState.serverUrl) { mutableStateOf(syncState.serverUrl) }
@@ -926,6 +930,31 @@ private fun GtkNativeWorkspace(
         }
     }
 
+    fun addCurrentRemoteBookmark() {
+        val manga = nativeReaderManga
+        val chapter = nativeReaderChapter
+        val page = nativeReaderMangaPages.getOrNull(nativeReaderPageIndex)
+        val imageUrl = nativeReaderPageUrls.getOrNull(nativeReaderPageIndex)
+        when {
+            !syncState.enabled -> message = "Enable phone sync before saving bookmarks."
+            !syncState.signedIn -> message = "Connect phone sync before saving bookmarks."
+            syncState.isSyncing -> message = "Wait for the current phone sync to finish before saving a bookmark."
+            manga == null || chapter == null || page == null || imageUrl.isNullOrBlank() ->
+                message = "The current manga page cannot be bookmarked."
+            else -> {
+                syncRepository.addBookmark(
+                    manga = manga,
+                    chapter = chapter,
+                    page = page,
+                    pageIndex = nativeReaderPageIndex,
+                    pageCount = nativeReaderTotalPages,
+                    imageUrl = imageUrl,
+                )
+                message = "Bookmark saved in the encrypted phone-sync vault."
+            }
+        }
+    }
+
     fun finishNativeRemoteChapter() {
         val manga = nativeReaderManga ?: return
         val chapter = nativeReaderChapter ?: return
@@ -1027,7 +1056,11 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    fun openRemoteMangaChapter(manga: Manga, chapter: MangaChapter) {
+    fun openRemoteMangaChapter(
+        manga: Manga,
+        chapter: MangaChapter,
+        startPageIndex: Int = 0,
+    ) {
         if (isDiscoverBusy) return
         scope.launch {
             isDiscoverBusy = true
@@ -1041,23 +1074,28 @@ private fun GtkNativeWorkspace(
                     val pages = parser.getPages(chapter)
                     val urls = pages.map { page -> parser.getPageUrl(page) }
                     require(urls.isNotEmpty()) { "This chapter has no readable pages." }
-                    parser to urls
+                    Triple(parser, pages, urls)
                 }
+                val firstPage = DesktopReaderLayout.normalizePageIndex(
+                    startPageIndex.coerceIn(0, loaded.third.lastIndex),
+                    nativeReaderSettings,
+                )
                 nativeReaderManga = manga
                 nativeReaderChapter = chapter
                 nativeReaderControlsVisible = true
                 nativeReaderParser = loaded.first
-                nativeReaderPageUrls = loaded.second
+                nativeReaderMangaPages = loaded.second
+                nativeReaderPageUrls = loaded.third
                 nativeReaderItem = null
                 nativeReaderImageBytes = null
                 nativeReaderSourcePageImages = emptyList()
                 nativeReaderRenderedPageImages = emptyList()
                 nativeReaderVisiblePageCount = 1
                 nativeReaderText = null
-                nativeReaderTotalPages = loaded.second.size
-                nativeReaderPageIndex = 0
+                nativeReaderTotalPages = loaded.third.size
+                nativeReaderPageIndex = firstPage
                 section = NativeSection.READER
-                loadNativeRemoteReaderPage(0)
+                loadNativeRemoteReaderPage(firstPage)
                 message = "Opened " + manga.title + " · " + chapter.name + "."
             } catch (failure: CancellationException) {
                 throw failure
@@ -1075,6 +1113,7 @@ private fun GtkNativeWorkspace(
         nativeReaderManga = null
         nativeReaderChapter = null
         nativeReaderParser = null
+        nativeReaderMangaPages = emptyList()
         nativeReaderPageUrls = emptyList()
         nativeReaderPageIndex = 0
         nativeReaderTotalPages = item.pageCount
@@ -1124,37 +1163,6 @@ private fun GtkNativeWorkspace(
                 nativeReaderLoading = false
             }
         }
-    }
-
-    fun openLibraryItem(item: DesktopLibraryItem) {
-        if (!item.filePath.isNullOrBlank()) {
-            openNativeReader(item)
-            return
-        }
-        if (item.format == "novel" && !item.url.isNullOrBlank()) {
-            val sourceIndex = novelService.sources.indexOfFirst { it.name == item.sourceName }
-            val source = novelService.sources.getOrNull(sourceIndex)
-            if (source == null) {
-                message = "The saved light-novel source is no longer available."
-                return
-            }
-            selectedNovelSourceIndex = sourceIndex
-            section = NativeSection.NOVELS
-            openLightNovelDetails(
-                DesktopNovel(
-                    id = item.url,
-                    sourceId = source.id,
-                    sourceName = source.name,
-                    title = item.title,
-                    url = item.url,
-                    coverUrl = item.coverUrl,
-                ),
-            )
-            return
-        }
-        openLegacyWorkspace(
-            "kon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
-        )
     }
 
     fun importDroppedBooks(paths: List<Path>): Boolean {
@@ -1282,11 +1290,12 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    fun openMangaDetails(manga: Manga) {
+    fun openMangaDetails(manga: Manga, resumeItem: DesktopLibraryItem? = null) {
         if (isDiscoverBusy) return
         scope.launch {
             isDiscoverBusy = true
-            message = "Loading manga details…"
+            message = if (resumeItem == null) "Loading manga details…" else "Restoring reading history…"
+            var availableChapters: List<MangaChapter>? = null
             try {
                 val details = withContext(Dispatchers.IO) {
                     val source = manga.source as? ParserMangaSource
@@ -1294,6 +1303,7 @@ private fun GtkNativeWorkspace(
                     parserContext.newDesktopParserInstance(source).getDetails(manga)
                 }
                 selectedMangaDetails = details
+                availableChapters = details.chapters.orEmpty()
                 message = "Manga details loaded."
             } catch (failure: CancellationException) {
                 throw failure
@@ -1302,7 +1312,79 @@ private fun GtkNativeWorkspace(
             } finally {
                 isDiscoverBusy = false
             }
+
+            if (resumeItem != null && availableChapters != null) {
+                val savedChapter = availableChapters.orEmpty().firstOrNull { it.id == resumeItem.chapterId }
+                    ?: availableChapters.orEmpty().firstOrNull {
+                        !resumeItem.chapterTitle.isNullOrBlank() &&
+                            it.name.equals(resumeItem.chapterTitle, ignoreCase = true)
+                    }
+                if (savedChapter != null) {
+                    openRemoteMangaChapter(manga, savedChapter, resumeItem.pageIndex)
+                } else {
+                    message = "The saved chapter is no longer listed by this source. Select a chapter to continue."
+                }
+            }
         }
+    }
+
+    fun openLibraryItem(item: DesktopLibraryItem) {
+        if (!item.filePath.isNullOrBlank()) {
+            openNativeReader(item)
+            return
+        }
+        if (item.format == "novel" && !item.url.isNullOrBlank()) {
+            val sourceIndex = novelService.sources.indexOfFirst { it.name == item.sourceName }
+            val source = novelService.sources.getOrNull(sourceIndex)
+            if (source == null) {
+                message = "The saved light-novel source is no longer available."
+                return
+            }
+            selectedNovelSourceIndex = sourceIndex
+            section = NativeSection.NOVELS
+            openLightNovelDetails(
+                DesktopNovel(
+                    id = item.url,
+                    sourceId = source.id,
+                    sourceName = source.name,
+                    title = item.title,
+                    url = item.url,
+                    coverUrl = item.coverUrl,
+                ),
+            )
+            return
+        }
+
+        val source = mangaSources.firstOrNull { it.name == item.sourceName } as? ParserMangaSource
+        val mangaId = item.id.substringAfterLast(':').toLongOrNull()
+        val mangaUrl = item.url
+        if (source != null && mangaId != null && !mangaUrl.isNullOrBlank()) {
+            selectedMangaSourceIndex = mangaSources.indexOfFirst { it.name == source.name }.coerceAtLeast(0)
+            selectedMangaDetails = null
+            section = NativeSection.DISCOVER
+            openMangaDetails(
+                Manga(
+                    id = mangaId,
+                    title = item.title,
+                    altTitles = emptySet(),
+                    url = mangaUrl,
+                    publicUrl = item.publicUrl ?: mangaUrl,
+                    rating = 0f,
+                    contentRating = null,
+                    coverUrl = item.coverUrl,
+                    tags = emptySet(),
+                    state = null,
+                    authors = emptySet(),
+                    source = source,
+                ),
+                resumeItem = item,
+            )
+            return
+        }
+
+        openLegacyWorkspace(
+            "kon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
+        )
     }
 
     fun addCompletedDownloadToLibrary(outputPath: String) {
@@ -2322,6 +2404,71 @@ private fun GtkNativeWorkspace(
                             }
                             Button("Refresh library", onClick = ::reloadLibrary)
                         }
+                        NativeSection.HISTORY -> {
+                            Label("Reading history", wrap = true)
+                            val history = libraryItems
+                                .filter { it.lastReadAt > 0L }
+                                .sortedByDescending { it.lastReadAt }
+                            if (history.isEmpty()) {
+                                Label("Books and manga you read on this desktop will appear here.", wrap = true)
+                            } else {
+                                history.forEach { item ->
+                                    VerticalBox(spacing = 4) {
+                                        Label(item.title, wrap = true)
+                                        Label(
+                                            (item.sourceName ?: item.format?.uppercase().orEmpty()) +
+                                                " · Last read " + java.time.Instant.ofEpochMilli(item.lastReadAt),
+                                            wrap = true,
+                                        )
+                                        if (!item.chapterTitle.isNullOrBlank()) {
+                                            Label(
+                                                item.chapterTitle + " · page " + (item.pageIndex + 1) +
+                                                    (item.pageCount.takeIf { it > 0 }?.let { " / $it" } ?: ""),
+                                                wrap = true,
+                                            )
+                                        }
+                                        Button("Continue reading", onClick = { openLibraryItem(item) })
+                                    }
+                                }
+                            }
+                        }
+                        NativeSection.BOOKMARKS -> {
+                            Label("Bookmarks shared through phone sync", wrap = true)
+                            Label(
+                                "Bookmarks are stored in the encrypted phone-sync vault and become available on connected devices after synchronization.",
+                                wrap = true,
+                            )
+                            if (!syncState.enabled || !syncState.signedIn) {
+                                Label("Enable phone sync and connect an account to view or manage bookmarks.", wrap = true)
+                                Button("Open phone sync", onClick = { section = NativeSection.SYNC })
+                            } else {
+                                val bookmarks = syncRepository.syncedBookmarks().sortedByDescending { it.createdAt }
+                                if (bookmarks.isEmpty()) {
+                                    Label("No synchronized bookmarks. Use Bookmark page while reading a remote manga chapter.", wrap = true)
+                                } else {
+                                    bookmarks.forEach { bookmark ->
+                                        VerticalBox(spacing = 4) {
+                                            Label(bookmark.mangaTitle, wrap = true)
+                                            Label(bookmark.sourceName, wrap = true)
+                                            Label(
+                                                "Chapter " + bookmark.chapterId +
+                                                    " · page " + (bookmark.page + 1) +
+                                                    " · " + (bookmark.percent * 100).toInt() + "%",
+                                                wrap = true,
+                                            )
+                                            Button(
+                                                "Remove bookmark",
+                                                onClick = {
+                                                    syncRepository.removeBookmark(bookmark.mangaId, bookmark.pageId)
+                                                    message = "Bookmark removal queued for the next sync."
+                                                },
+                                                modifier = Modifier.sensitive(!syncState.isSyncing),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         NativeSection.DISCOVER -> {
                             Label("Search manga sources", wrap = true)
                             if (selectedMangaDetails == null) {
@@ -2664,6 +2811,16 @@ private fun GtkNativeWorkspace(
                                     }
                                 }
                                 if (nativeReaderControlsVisible) {
+                                    if (remoteManga != null) {
+                                        Button(
+                                            "Bookmark page",
+                                            onClick = ::addCurrentRemoteBookmark,
+                                            modifier = Modifier.sensitive(
+                                                syncState.enabled && syncState.signedIn && !syncState.isSyncing &&
+                                                    !nativeReaderLoading && nativeReaderMangaPages.getOrNull(nativeReaderPageIndex) != null,
+                                            ),
+                                        )
+                                    }
                                     Button(
                                         "Previous page",
                                         onClick = { changeNativeReaderPage(nativeReaderPageIndex - nativeReaderPageStep()) },
@@ -2695,6 +2852,7 @@ private fun GtkNativeWorkspace(
                                         nativeReaderManga = null
                                         nativeReaderChapter = null
                                         nativeReaderParser = null
+                                        nativeReaderMangaPages = emptyList()
                                         nativeReaderPageUrls = emptyList()
                                         nativeReaderImageBytes = null
                                         nativeReaderSourceImageBytes = null
