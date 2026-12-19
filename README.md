@@ -1,6 +1,6 @@
 # Futon Desktop for Linux
 
-Futon Desktop is an independent PC application built with Kotlin/JVM and Compose Desktop. It owns its application code, dependency graph, storage, build, tests, runtime, and packaging. It does not compile, import, or embed Futon Android code, AndroidX components, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
+Futon Desktop is an independent PC application built with Kotlin/JVM and Compose Desktop. It owns its application code, dependency graph, storage, build, tests, runtime, and packaging. It does not compile, import, or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. Compose Multiplatform APIs under `androidx.compose.*` are used by the desktop UI and are not Android runtime dependencies. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
 > **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 24.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
@@ -41,7 +41,7 @@ GitHub Actions artifacts are temporary (currently 14-day retention), not a stabl
 
 ## Build and test from source
 
-Requirements: Linux x86-64 or ARM64, JDK 17, network access to Gradle repositories, and a graphical X11 or Wayland session with compatible host graphics libraries.
+Requirements: Linux x86-64 or ARM64, JDK 21, network access to Gradle repositories, and a graphical X11 or Wayland session with compatible host graphics libraries.
 
 The Gradle wrapper is included. Android Studio and the Android SDK are not required for the standalone desktop build.
 
@@ -114,7 +114,7 @@ On ARM64, install `futon-linux-aarch64.flatpak` instead. Remove it with:
 flatpak uninstall --user io.github.landwarderer.futon
 ~~~
 
-The Flatpak requests home-directory access for local-file imports and data storage, plus access to the Secret Service D-Bus interface. Review sandbox permissions before installing.
+The Flatpak does not request blanket home-directory access. Local files are selected through the XDG document portal, and their portal grants are used for the selected documents. Futon stores application data in its Flatpak-specific XDG data directory and uses the Secret Service D-Bus interface for optional credential persistence.
 
 ### Run the portable tar archive
 
@@ -186,11 +186,29 @@ Data is stored under XDG_DATA_HOME/futon/, or ~/.local/share/futon/ if XDG_DATA_
 
 The phone-sync cache is encrypted separately under sync/. The master password and access token are not stored there. Source and tracking credentials use Linux Secret Service when available. Keep backups of local data and imported media. Treat recovery codes, recovery JSON, access tokens, and site cookies as secrets.
 
-The Flatpak bundle grants home-directory access for desktop file imports and data storage. It is not a tightly restricted filesystem sandbox; review permissions during installation.
+The Flatpak bundle does not request unrestricted home-directory access. File imports and recovery exports use XDG document portal grants; Secret Service access is optional and handled through the desktop keyring.
 
 ## Automated verification
 
 The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The workflow matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 17. A successful CI run verifies a build pipeline on the corresponding runner, not installation on every Linux distribution.
+
+## Linux desktop integration status
+
+The desktop app now integrates with Linux desktop services while retaining a shared Compose UI:
+
+- **File selection:** Linux open/save dialogs use `xdg-desktop-portal` FileChooser. The portal backend supplies the desktop-native chooser (for example, GTK on GNOME or Qt on KDE Plasma), and file access is limited to selected document grants inside Flatpak. Non-sandboxed minimal sessions retain a fallback chooser.
+- **Notifications:** host sessions use the Freedesktop notification D-Bus service; Flatpak uses the notification portal. `notify-send` is a compatibility fallback.
+- **Credentials:** the Secret Service is probed through `secret-tool`; credentials are persisted in the unlocked desktop keyring when available. When unavailable, credentials are only retained for the running process; Futon does not write plaintext credential files as a fallback.
+- **Background downloads:** optional systemd user timer/service installation supports persistent timers, service status, next-run information, last result, and logout lingering where permitted. Flatpak cannot install a host systemd user service.
+- **Desktop launch:** supported PDF, EPUB, and CBZ MIME types, file-open arguments, an import action, launcher actions, application icon, and AppStream metadata are included in the Linux assets. A Futon custom URL scheme is not registered because the application does not yet define a stable deep-link protocol.
+
+The following are still not complete and must not be mistaken for native integration:
+
+- **Toolkit:** most screens and controls are still Compose Desktop components, not GTK4/libadwaita widgets. A complete native GTK UI requires a separate UI-layer migration.
+- **Wayland and scaling:** the app reports its active session, display topology, and scale hints for diagnostics, but full native Wayland behavior, per-monitor HiDPI transitions, and fractional scaling have not been proven on real compositors.
+- **Accessibility:** the current Compose Desktop Linux stack does not provide the required Linux accessibility bridge. Reliable AT-SPI exposure and screen-reader operation remain blocked on moving to a UI toolkit with a supported accessibility implementation.
+- **Desktop coverage:** XDG portals allow GNOME and Plasma backends to provide their own dialogs and notifications, but the app has not yet been physically validated across GNOME, KDE Plasma, Xfce, Cinnamon, and other desktop environments.
+- **Package lifecycle:** CI verifies the generated packages and selected install/uninstall flows. Cross-distribution in-place upgrade, user-data retention, desktop database refresh, and removal behavior still need broader testing.
 
 ## Platform and integration boundaries
 

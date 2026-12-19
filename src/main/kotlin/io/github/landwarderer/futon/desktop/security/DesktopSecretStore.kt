@@ -16,13 +16,17 @@ class LinuxSecretService(
     private val executable: String = "secret-tool",
 ) : DesktopSecretStore {
     override fun isAvailable(): Boolean = runCatching {
-        val process = ProcessBuilder(executable, "--help")
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+        // --help only proves the executable exists. A lookup exercises the actual session-bus
+        // Secret Service connection and reports a locked/unavailable keyring as unavailable.
+        val process = ProcessBuilder(executable, "search", "application", "futon")
+            .redirectErrorStream(true)
             .start()
-        val completed = process.waitFor(3, TimeUnit.SECONDS)
-        if (!completed) process.destroyForcibly()
-        completed && process.exitValue() == 0
+        if (!process.waitFor(4, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return@runCatching false
+        }
+        process.inputStream.use { it.readNBytes(4_096) }
+        process.exitValue() == 0
     }.getOrDefault(false)
 
     override fun put(key: String, value: String): Boolean {

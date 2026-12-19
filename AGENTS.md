@@ -7,8 +7,8 @@ Futon Desktop is a standalone PC application. The repository root is the applica
 - Application: Kotlin/JVM + Compose Desktop.
 - Current packaging target: Linux x86-64 and ARM64.
 - Build/runtime JDK: 21. Kotlin bytecode is configured for the project's selected JVM toolchain.
-- There is no Android app module, Android SDK, AndroidX dependency, Android manifest, Android lifecycle, or Android Gradle plugin in this repository.
-- Do not copy Android Activities, Fragments, Services, ViewModels, Hilt modules, Room DAOs, WorkManager workers, Android resources, or Android build configuration into this project.
+- There is no Android app module, Android SDK, Android framework dependency, Android manifest, Android lifecycle, or Android Gradle plugin in this repository. `androidx.compose.*` imports are permitted because Compose Multiplatform uses that namespace; Android-only AndroidX libraries are not.
+- Do not copy Android Activities, Fragments, Services, ViewModels, Hilt modules, Room DAOs, WorkManager workers, Android resources, Android-only AndroidX components, or Android build configuration into this project. Compose Multiplatform UI/runtime artifacts under `androidx.compose.*` are allowed.
 - Keep desktop implementations under `src/main/kotlin/io/github/landwarderer/futon/desktop/`.
 - Desktop storage, scheduling, credential handling, media decoding, readers, and extensions must use JVM/Linux desktop facilities.
 - Shared protocol compatibility (for example, encrypted vault sync) is allowed, but it must not require Android source code or runtime libraries.

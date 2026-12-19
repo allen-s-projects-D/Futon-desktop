@@ -5,7 +5,7 @@ Futon Desktop is an independent PC application. Contributions should target the 
 ## Before opening a pull request
 
 - Describe the user-visible behavior and the reason for the change.
-- Keep the desktop app independent of Android SDK, AndroidX, and mobile app modules.
+- Keep the desktop app independent of the Android SDK, Android framework, Android-only AndroidX components, and mobile app modules. Compose Multiplatform APIs under `androidx.compose.*` are permitted.
 - Avoid new dependencies unless they solve a concrete desktop requirement; explain licensing, platform support, native runtime needs, and packaged size.
 - Add JVM tests for changed behavior and shell tests for changed verification scripts.
 - Run `./gradlew test check` and the relevant packaging or shell checks.

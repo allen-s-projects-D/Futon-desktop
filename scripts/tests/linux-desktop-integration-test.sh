@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$(cd -- "$(dirname -- "$${BASH_SOURCE[0]}")/../.." && pwd)"
+MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
+PORTAL="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxXdgDesktopPortal.kt"
+FILES="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopFileDialogs.kt"
+NOTIFICATIONS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxDesktopNotifications.kt"
+FLATPAK="$ROOT/flatpak/io.github.landwarderer.futon.yml"
+DESKTOP="$ROOT/resources/linux/futon.desktop"
+FLATPAK_DESKTOP="$ROOT/flatpak/futon.desktop"
+METAINFO="$ROOT/resources/linux/io.github.landwarderer.futon.metainfo.xml"
+ICON="$ROOT/resources/linux/io.github.landwarderer.futon.svg"
+
+failures=0
+pass() { printf 'PASS  %s\n' "$1"; }
+fail() { printf 'FAIL  %s\n' "$1" >&2; failures=$((failures + 1)); }
+require_file() {
+    if [[ -s "$1" ]]; then pass "Required asset exists: ${1#"$ROOT"/}"; else fail "Missing or empty asset: ${1#"$ROOT"/}"; fi
+}
+require_text() {
+    local file="$1" text="$2" label="$3"
+    if grep -Fq -- "$text" "$file"; then pass "$label"; else fail "$label"; fi
+}
+reject_text() {
+    local file="$1" text="$2" label="$3"
+    if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
+}
+
+for file in "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$FLATPAK" "$DESKTOP" \
+    "$FLATPAK_DESKTOP" "$METAINFO" "$ICON"; do
+    require_file "$file"
+done
+
+require_text "$MAIN" "DesktopFileDialogs.openFile" "Application file selection uses the desktop dialog abstraction."
+require_text "$MAIN" "DesktopFileDialogs.saveFile" "Recovery-kit export uses the desktop save dialog abstraction."
+require_text "$MAIN" "--import-file" "The desktop import action has an application entry point."
+reject_text "$MAIN" "import java.awt.FileDialog" "The application no longer imports Java AWT FileDialog directly."
+require_text "$PORTAL" "org.freedesktop.portal.FileChooser" "The XDG FileChooser portal is implemented."
+require_text "$PORTAL" "OpenFile" "The XDG open-file request is implemented."
+require_text "$PORTAL" "SaveFile" "The XDG save-file request is implemented."
+require_text "$NOTIFICATIONS" "org.freedesktop.Notifications" "Freedesktop D-Bus notifications are implemented."
+require_text "$NOTIFICATIONS" "org.freedesktop.portal.Notification" "The Flatpak notification portal is implemented."
+require_text "$FILES" "LinuxXdgDesktopPortal.openFile" "Linux file imports use the XDG document portal."
+require_text "$FILES" "FLATPAK_ID" "Flatpak does not silently fall back to unrestricted host file dialogs."
+
+reject_text "$FLATPAK" "--filesystem=home" "Flatpak does not request blanket home-directory access."
+require_text "$FLATPAK" "org.freedesktop.secrets" "Flatpak can use the desktop Secret Service."
+require_text "$DESKTOP" "MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;" "Native desktop entry registers supported reader MIME types."
+require_text "$DESKTOP" "Exec=APPLICATION_LAUNCHER %F" "Native package launcher receives files opened from the desktop."
+require_text "$DESKTOP" "Actions=NewWindow;ImportFile;" "Native desktop entry exposes launcher actions."
+require_text "$FLATPAK_DESKTOP" "Exec=futon %F" "Flatpak launcher receives files opened from the desktop."
+require_text "$METAINFO" "<id>io.github.landwarderer.futon</id>" "AppStream metadata uses the application ID."
+require_text "$METAINFO" "<launchable type=\"desktop-id\">io.github.landwarderer.futon.desktop</launchable>" "AppStream metadata declares the desktop launcher."
+
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "$DESKTOP" "$FLATPAK_DESKTOP" || fail "Desktop entry validation failed."
+    pass "desktop-file-validate accepted both installed desktop entries."
+else
+    printf 'WARN  desktop-file-validate is not installed; desktop entry syntax was checked by required-field assertions only.\n'
+fi
+
+if command -v appstreamcli >/dev/null 2>&1; then
+    appstreamcli validate --no-net "$METAINFO" || fail "AppStream metadata validation failed."
+    pass "appstreamcli accepted the AppStream metadata."
+else
+    printf 'WARN  appstreamcli is not installed; AppStream validation is deferred to CI/package tooling.\n'
+fi
+
+if ((failures > 0)); then
+    printf '\nLinux desktop integration checks: %s failure(s).\n' "$failures" >&2
+    exit 1
+fi
+printf '\nLinux desktop integration checks passed.\n'

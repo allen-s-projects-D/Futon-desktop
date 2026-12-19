@@ -70,6 +70,7 @@ compose.desktop {
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             linux {
                 menuGroup = "Office"
+                iconFile.set(project.file("resources/linux/futon.png"))
             }
         }
     }

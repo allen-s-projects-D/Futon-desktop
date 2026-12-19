@@ -1,9 +1,20 @@
 [Desktop Entry]
 Name=APPLICATION_NAME
 Comment=APPLICATION_DESCRIPTION
-Exec=APPLICATION_LAUNCHER
+Exec=APPLICATION_LAUNCHER %F
+TryExec=APPLICATION_LAUNCHER
 Icon=APPLICATION_ICON
 Terminal=false
 Type=Application
-Categories=Office;Viewer;
-DESKTOP_MIMES
+Categories=Office;Viewer;Utility;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;
+StartupNotify=true
+Actions=NewWindow;ImportFile;
+
+[Desktop Action NewWindow]
+Name=Open a new window
+Exec=APPLICATION_LAUNCHER --new-window
+
+[Desktop Action ImportFile]
+Name=Import a local book
+Exec=APPLICATION_LAUNCHER --import-file

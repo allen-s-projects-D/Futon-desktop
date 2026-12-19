@@ -101,6 +101,7 @@ import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadItem
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicy
+import io.github.landwarderer.futon.desktop.download.DesktopBackgroundServiceStatus
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
 import io.github.landwarderer.futon.desktop.download.DesktopBackgroundServiceInstaller
 import io.github.landwarderer.futon.desktop.download.DesktopBackgroundDownloadWorker
@@ -117,6 +118,9 @@ import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadM
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadItem
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
+import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
+import io.github.landwarderer.futon.desktop.platform.LinuxXdgDesktopPortal
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
@@ -154,7 +158,6 @@ import io.github.landwarderer.futon.desktop.source.SafariCookieImporter
 import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
 import java.io.IOException
 import java.awt.Desktop
-import java.awt.FileDialog
 import java.io.ByteArrayInputStream
 import java.net.URL
 import java.net.URI
@@ -247,20 +250,27 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--help") || args.contains("-h")) {
         println("Futon Desktop 10.0.0")
-        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker]")
+        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--import-file] [FILE...]")
         return
     }
     if (args.contains("--background-download-worker")) {
         DesktopBackgroundDownloadWorker.run()
         return
     }
+    val initialFiles = args.asSequence()
+        .filterNot { it.startsWith("--") }
+        .mapNotNull { value -> runCatching { Path.of(value).toAbsolutePath().normalize() }.getOrNull() }
+        .filter { Files.isRegularFile(it) && Files.isReadable(it) }
+        .distinct()
+        .toList()
+    val openFileDialogOnLaunch = args.contains("--import-file")
     application {
         Window(
             onCloseRequest = ::exitApplication,
             title = "Futon",
             state = rememberWindowState(width = 1440.dp, height = 940.dp),
         ) {
-            FutonDesktopApp()
+            FutonDesktopApp(initialFiles, openFileDialogOnLaunch)
         }
     }
 }
@@ -321,6 +331,8 @@ private fun printDesktopDiagnostics() {
         "Display variables: DISPLAY=${System.getenv("DISPLAY").orEmpty().ifBlank { "(unset)" }}; " +
             "WAYLAND_DISPLAY=${System.getenv("WAYLAND_DISPLAY").orEmpty().ifBlank { "(unset)" }}",
     )
+    println("XDG file chooser portal: ${if (LinuxXdgDesktopPortal.isAvailable()) "available" else "unavailable"}")
+    LinuxDesktopDisplayDiagnostics.describe().forEach(::println)
 }
 
 private fun findExecutable(name: String): String? =
@@ -338,7 +350,7 @@ private fun runDiagnosticProcess(command: List<String>): String? = runCatching {
 }.getOrNull()
 
 @Composable
-private fun FutonDesktopApp() {
+private fun FutonDesktopApp(initialFiles: List<Path> = emptyList(), openFileDialogOnLaunch: Boolean = false) {
     val parserContext = remember { DesktopMangaLoaderContext() }
     val novelService = remember { DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions) }
     val libraryStore = remember { DesktopLibraryStore() }
@@ -409,7 +421,8 @@ private fun FutonDesktopApp() {
     var readerRightToLeft by remember { mutableStateOf(savedReaderSettings.rightToLeft) }
     var novelReaderSettings by remember { mutableStateOf(savedNovelReaderSettings) }
     var downloadPolicy by remember { mutableStateOf(savedDownloadPolicy) }
-    var backgroundServiceInstalled by remember { mutableStateOf(DesktopBackgroundServiceInstaller.isInstalled()) }
+    var backgroundServiceInstalled by remember { mutableStateOf(false) }
+    var backgroundServiceStatus by remember { mutableStateOf<DesktopBackgroundServiceStatus?>(null) }
     var backgroundServiceMessage by remember { mutableStateOf<String?>(null) }
     var smartDownloadTriggered by remember { mutableStateOf(emptySet<String>()) }
     var readerPalette by remember {
@@ -463,6 +476,12 @@ private fun FutonDesktopApp() {
         readerEinkHardwareAvailable = withContext(Dispatchers.IO) {
             DesktopEInkHardwareController.isAvailable()
         }
+    }
+
+    LaunchedEffect(Unit) {
+        val status = withContext(Dispatchers.IO) { DesktopBackgroundServiceInstaller.status() }
+        backgroundServiceStatus = status
+        backgroundServiceInstalled = status.installed
     }
 
     fun refreshLibrary() {
@@ -735,6 +754,33 @@ private fun FutonDesktopApp() {
         }
     }
 
+    LaunchedEffect(initialFiles, openFileDialogOnLaunch) {
+        try {
+            val filesToOpen = when {
+                initialFiles.isNotEmpty() -> initialFiles
+                openFileDialogOnLaunch -> listOfNotNull(
+                    withContext(Dispatchers.IO) {
+                        DesktopFileDialogs.openFile("Import CBZ, PDF, or EPUB")
+                    },
+                )
+                else -> emptyList()
+            }
+            if (filesToOpen.isNotEmpty()) {
+                val imported = withContext(Dispatchers.IO) {
+                    filesToOpen.map(DesktopMediaService::inspect)
+                }
+                val existing = libraryStore.load()
+                libraryStore.save(existing.filterNot { old -> imported.any { it.id == old.id } } + imported)
+                refreshLibrary()
+                openLocalItem(imported.first())
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            errorMessage = error.message ?: "Unable to open the selected file."
+        }
+    }
+
     fun openLibraryItem(item: DesktopLibraryItem) {
         if (item.filePath != null) {
             openLocalItem(item)
@@ -760,19 +806,18 @@ private fun FutonDesktopApp() {
     }
 
     fun importLocalMedia() {
-        val dialog = FileDialog(null as java.awt.Frame?, "Import CBZ, PDF, or EPUB", FileDialog.LOAD)
-        dialog.isVisible = true
-        val selectedFile = dialog.file ?: return
-        val directory = dialog.directory ?: return
         scope.launch {
             try {
-                val item = withContext(Dispatchers.IO) {
-                    DesktopMediaService.inspect(Path.of(directory, selectedFile))
-                }
-                libraryStore.save(library.filterNot { it.id == item.id } + item)
+                val selected = withContext(Dispatchers.IO) {
+                    DesktopFileDialogs.openFile("Import CBZ, PDF, or EPUB")
+                } ?: return@launch
+                val item = withContext(Dispatchers.IO) { DesktopMediaService.inspect(selected) }
+                libraryStore.save(libraryStore.load().filterNot { it.id == item.id } + item)
                 refreshLibrary()
                 destination = Destination.Library
                 errorMessage = null
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 errorMessage = error.message ?: "Unable to import the selected file."
             }
@@ -1095,27 +1140,41 @@ private fun FutonDesktopApp() {
                             downloadPolicyLoadError = null
                         },
                         backgroundServiceInstalled = backgroundServiceInstalled,
+                        backgroundServiceStatus = backgroundServiceStatus,
                         backgroundServiceMessage = backgroundServiceMessage,
                         onInstallBackgroundService = {
-                            runCatching { DesktopBackgroundServiceInstaller.install() }
-                                .onSuccess {
-                                    backgroundServiceInstalled = true
-                                    backgroundServiceMessage = it
-                                    DesktopBackgroundServiceInstaller.trigger()
+                            scope.launch {
+                                try {
+                                    backgroundServiceMessage = withContext(Dispatchers.IO) {
+                                        val message = DesktopBackgroundServiceInstaller.install()
+                                        DesktopBackgroundServiceInstaller.trigger()
+                                        message
+                                    }
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (failure: Throwable) {
+                                    backgroundServiceMessage = failure.message ?: "Unable to enable background downloads."
                                 }
-                                .onFailure {
-                                    backgroundServiceMessage = it.message ?: "Unable to enable background downloads."
-                                }
+                                val status = withContext(Dispatchers.IO) { DesktopBackgroundServiceInstaller.status() }
+                                backgroundServiceStatus = status
+                                backgroundServiceInstalled = status.installed
+                            }
                         },
                         onRemoveBackgroundService = {
-                            runCatching { DesktopBackgroundServiceInstaller.uninstall() }
-                                .onSuccess {
-                                    backgroundServiceInstalled = false
-                                    backgroundServiceMessage = it
+                            scope.launch {
+                                try {
+                                    backgroundServiceMessage = withContext(Dispatchers.IO) {
+                                        DesktopBackgroundServiceInstaller.uninstall()
+                                    }
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (failure: Throwable) {
+                                    backgroundServiceMessage = failure.message ?: "Unable to disable background downloads."
                                 }
-                                .onFailure {
-                                    backgroundServiceMessage = it.message ?: "Unable to disable background downloads."
-                                }
+                                val status = withContext(Dispatchers.IO) { DesktopBackgroundServiceInstaller.status() }
+                                backgroundServiceStatus = status
+                                backgroundServiceInstalled = status.installed
+                            }
                         },
                     )
                     Destination.History -> HistoryScreen(
@@ -1948,6 +2007,7 @@ private fun DownloadsScreen(
     policy: DesktopDownloadPolicy,
     onPolicyChange: (DesktopDownloadPolicy) -> Unit,
     backgroundServiceInstalled: Boolean,
+    backgroundServiceStatus: DesktopBackgroundServiceStatus?,
     backgroundServiceMessage: String?,
     onInstallBackgroundService: () -> Unit,
     onRemoveBackgroundService: () -> Unit,
@@ -2041,6 +2101,24 @@ private fun DownloadsScreen(
                         }
                         if (backgroundServiceInstalled) OutlinedButton(onClick = onRemoveBackgroundService) { Text("Disable") }
                         else Button(onClick = onInstallBackgroundService) { Text("Enable") }
+                    }
+                    backgroundServiceStatus?.let { status ->
+                        val state = when {
+                            !status.installed -> "not installed"
+                            status.timerActive == true && status.workerActive == true -> "timer active; worker running"
+                            status.timerActive == true -> "timer active"
+                            status.timerActive == false -> "installed but timer inactive"
+                            else -> "installed; service status unavailable"
+                        }
+                        Text(
+                            "Systemd: " + state +
+                                (status.nextRun?.let { " · next: $it" } ?: "") +
+                                (status.lastResult?.let { " · last result: $it" } ?: "") +
+                                (status.lingeringEnabled?.let { " · after logout: " + if (it) "enabled" else "disabled" } ?: ""),
+                            color = Muted,
+                            fontSize = 11.sp,
+                        )
+                        status.message?.let { Text(it, color = Muted, fontSize = 11.sp) }
                     }
                     backgroundServiceMessage?.let { Text(it, color = Gold, fontSize = 11.sp) }
                     Text("Network, power and time restrictions are checked before tasks start. Queues and files remain local.", color = Muted, fontSize = 11.sp)
@@ -3563,6 +3641,7 @@ private fun SyncScreen(
     var confirmMasterPassword by remember { mutableStateOf("") }
     var recoveryKit by remember { mutableStateOf<Pair<String, String>?>(null) }
     var recoveryError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(Modifier.fillMaxWidth()) {
@@ -3764,16 +3843,22 @@ private fun SyncScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val dialog = FileDialog(null as java.awt.Frame?, "Save Futon recovery kit", FileDialog.SAVE)
-                    dialog.file = "futon-recovery-kit.json"
-                    dialog.isVisible = true
-                    val selected = dialog.file
-                    val directory = dialog.directory
-                    if (selected != null && directory != null) {
-                        runCatching { saveRecoveryKit(Path.of(directory, selected), recoveryJson) }
-                            .onFailure { recoveryError = it.message ?: "Unable to save the recovery kit." }
+                    scope.launch {
+                        try {
+                            val selected = withContext(Dispatchers.IO) {
+                                DesktopFileDialogs.saveFile("Save Futon recovery kit", "futon-recovery-kit.json")
+                            }
+                            if (selected != null) {
+                                withContext(Dispatchers.IO) { saveRecoveryKit(selected, recoveryJson) }
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Throwable) {
+                            recoveryError = error.message ?: "Unable to save the recovery kit."
+                        } finally {
+                            recoveryKit = null
+                        }
                     }
-                    recoveryKit = null
                 }) { Text("Save recovery file") }
             },
             dismissButton = {
@@ -4017,6 +4102,7 @@ private fun SourceAuthenticationScreen(
     testing: Boolean,
     testMessage: String?,
 ) {
+    val scope = rememberCoroutineScope()
     var novelSourceTab by remember { mutableStateOf(false) }
     var selectedSourceName by remember(sources, novelSources) { mutableStateOf(sources.firstOrNull()?.name.orEmpty()) }
     var selectedNovelSourceId by remember(novelSources) { mutableStateOf(novelSources.firstOrNull()?.id.orEmpty()) }
@@ -4313,34 +4399,32 @@ private fun SourceAuthenticationScreen(
                                 }
                                 Button(
                                     onClick = {
-                                        runCatching {
-                                            val sourceUrl = when {
-                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
-                                                selectedSource != null -> {
-                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
-                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                        scope.launch {
+                                            try {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    val sourceUrl = when {
+                                                        selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                        selectedSource != null -> {
+                                                            val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                            HttpUrl.Builder().scheme("https").host(domain).build()
+                                                        }
+                                                        else -> error("Choose a source first.")
+                                                    }
+                                                    val database = selectedFirefoxProfile?.cookiesDatabase
+                                                        ?: DesktopFileDialogs.openFile("Select Firefox cookies.sqlite", "cookies.sqlite")
+                                                        ?: return@withContext null
+                                                    val imported = FirefoxCookieImporter.readCookies(database, sourceUrl)
+                                                    sessionManager.importBrowserCookies(sessionName, imported.cookies)
                                                 }
-                                                else -> error("Choose a source first.")
+                                                if (result != null) {
+                                                    persisted = result.persistedToKeyring
+                                                    message = result.message
+                                                }
+                                            } catch (failure: CancellationException) {
+                                                throw failure
+                                            } catch (failure: Throwable) {
+                                                message = failure.message ?: "Unable to import Firefox cookies."
                                             }
-                                            val database = selectedFirefoxProfile?.cookiesDatabase ?: run {
-                                                val dialog = FileDialog(
-                                                    null as java.awt.Frame?,
-                                                    "Select Firefox cookies.sqlite",
-                                                    FileDialog.LOAD,
-                                                )
-                                                dialog.file = "cookies.sqlite"
-                                                dialog.isVisible = true
-                                                val file = dialog.file ?: error("No Firefox cookie database was selected.")
-                                                val directory = dialog.directory ?: error("The Firefox database path is invalid.")
-                                                Path.of(directory, file)
-                                            }
-                                            FirefoxCookieImporter.readCookies(database, sourceUrl).also { imported ->
-                                                val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
-                                                persisted = result.persistedToKeyring
-                                                message = result.message
-                                            }
-                                        }.onFailure {
-                                            message = it.message ?: "Unable to import Firefox cookies."
                                         }
                                     },
                                     enabled = firefoxProfiles.isNotEmpty() || selectedSource != null || selectedNovelSource != null,
@@ -4391,23 +4475,29 @@ private fun SourceAuthenticationScreen(
                                 }
                                 Button(
                                     onClick = {
-                                        runCatching {
-                                            val sourceUrl = when {
-                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
-                                                selectedSource != null -> {
-                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
-                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                        scope.launch {
+                                            try {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    val sourceUrl = when {
+                                                        selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                        selectedSource != null -> {
+                                                            val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                            HttpUrl.Builder().scheme("https").host(domain).build()
+                                                        }
+                                                        else -> error("Choose a source first.")
+                                                    }
+                                                    val profile = selectedChromiumProfile
+                                                        ?: error("Choose a Chromium-based browser profile first.")
+                                                    val imported = ChromiumCookieImporter.readCookies(profile, sourceUrl)
+                                                    sessionManager.importBrowserCookies(sessionName, imported.cookies)
                                                 }
-                                                else -> error("Choose a source first.")
+                                                persisted = result.persistedToKeyring
+                                                message = result.message
+                                            } catch (failure: CancellationException) {
+                                                throw failure
+                                            } catch (failure: Throwable) {
+                                                message = failure.message ?: "Unable to import Chromium-based browser cookies."
                                             }
-                                            val profile = selectedChromiumProfile
-                                                ?: error("Choose a Chromium-based browser profile first.")
-                                            val imported = ChromiumCookieImporter.readCookies(profile, sourceUrl)
-                                            val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
-                                            persisted = result.persistedToKeyring
-                                            message = result.message
-                                        }.onFailure {
-                                            message = it.message ?: "Unable to import Chromium-based browser cookies."
                                         }
                                     },
                                     enabled = chromiumProfiles.isNotEmpty() &&
@@ -4430,33 +4520,35 @@ private fun SourceAuthenticationScreen(
                                 )
                                 OutlinedButton(
                                     onClick = {
-                                        runCatching {
-                                            val sourceUrl = when {
-                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
-                                                selectedSource != null -> {
-                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
-                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                        scope.launch {
+                                            try {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    val sourceUrl = when {
+                                                        selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                        selectedSource != null -> {
+                                                            val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                            HttpUrl.Builder().scheme("https").host(domain).build()
+                                                        }
+                                                        else -> error("Choose a source first.")
+                                                    }
+                                                    val database = SafariCookieImporter.discoverCookieFile()
+                                                        ?: DesktopFileDialogs.openFile(
+                                                            "Select Safari Cookies.binarycookies",
+                                                            "Cookies.binarycookies",
+                                                        )
+                                                        ?: return@withContext null
+                                                    val imported = SafariCookieImporter.readCookies(database, sourceUrl)
+                                                    sessionManager.importBrowserCookies(sessionName, imported.cookies)
                                                 }
-                                                else -> error("Choose a source first.")
+                                                if (result != null) {
+                                                    persisted = result.persistedToKeyring
+                                                    message = result.message
+                                                }
+                                            } catch (failure: CancellationException) {
+                                                throw failure
+                                            } catch (failure: Throwable) {
+                                                message = failure.message ?: "Unable to import Safari cookies."
                                             }
-                                            val database = SafariCookieImporter.discoverCookieFile() ?: run {
-                                                val dialog = FileDialog(
-                                                    null as java.awt.Frame?,
-                                                    "Select Safari Cookies.binarycookies",
-                                                    FileDialog.LOAD,
-                                                )
-                                                dialog.file = "Cookies.binarycookies"
-                                                dialog.isVisible = true
-                                                val file = dialog.file ?: error("No Safari cookie database was selected.")
-                                                val directory = dialog.directory ?: error("The Safari cookie path is invalid.")
-                                                Path.of(directory, file)
-                                            }
-                                            val imported = SafariCookieImporter.readCookies(database, sourceUrl)
-                                            val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
-                                            persisted = result.persistedToKeyring
-                                            message = result.message
-                                        }.onFailure {
-                                            message = it.message ?: "Unable to import Safari cookies."
                                         }
                                     },
                                     enabled = selectedSource != null || selectedNovelSource != null,
@@ -4475,33 +4567,33 @@ private fun SourceAuthenticationScreen(
                                 )
                                 OutlinedButton(
                                     onClick = {
-                                        runCatching {
-                                            val sourceUrl = when {
-                                                selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
-                                                selectedSource != null -> {
-                                                    val domain = parserContext.newDesktopParserInstance(selectedSource).domain
-                                                    HttpUrl.Builder().scheme("https").host(domain).build()
+                                        scope.launch {
+                                            try {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    val sourceUrl = when {
+                                                        selectedNovelSource != null -> selectedNovelSource.baseUrl.toHttpUrl()
+                                                        selectedSource != null -> {
+                                                            val domain = parserContext.newDesktopParserInstance(selectedSource).domain
+                                                            HttpUrl.Builder().scheme("https").host(domain).build()
+                                                        }
+                                                        else -> error("Choose a source first.")
+                                                    }
+                                                    val selected = DesktopFileDialogs.openFile(
+                                                        "Select exported cookies.txt",
+                                                        "cookies.txt",
+                                                    ) ?: return@withContext null
+                                                    val imported = NetscapeCookieImporter.readCookies(selected, sourceUrl)
+                                                    sessionManager.importBrowserCookies(sessionName, imported.cookies)
                                                 }
-                                                else -> error("Choose a source first.")
+                                                if (result != null) {
+                                                    persisted = result.persistedToKeyring
+                                                    message = result.message
+                                                }
+                                            } catch (failure: CancellationException) {
+                                                throw failure
+                                            } catch (failure: Throwable) {
+                                                message = failure.message ?: "Unable to import the cookies.txt export."
                                             }
-                                            val dialog = FileDialog(
-                                                null as java.awt.Frame?,
-                                                "Select exported cookies.txt",
-                                                FileDialog.LOAD,
-                                            )
-                                            dialog.file = "cookies.txt"
-                                            dialog.isVisible = true
-                                            val selectedFile = dialog.file ?: error("No cookie export was selected.")
-                                            val directory = dialog.directory ?: error("The cookie export path is invalid.")
-                                            val imported = NetscapeCookieImporter.readCookies(
-                                                Path.of(directory, selectedFile),
-                                                sourceUrl,
-                                            )
-                                            val result = sessionManager.importBrowserCookies(sessionName, imported.cookies)
-                                            persisted = result.persistedToKeyring
-                                            message = result.message
-                                        }.onFailure {
-                                            message = it.message ?: "Unable to import the cookies.txt export."
                                         }
                                     },
                                     enabled = selectedSource != null || selectedNovelSource != null,
@@ -4727,14 +4819,19 @@ private fun ExtensionManagementScreen(
     }
 
     fun chooseExtension() {
-        val dialog = FileDialog(null as java.awt.Frame?, "Install signed Futon Desktop extension", FileDialog.LOAD)
-        dialog.isVisible = true
-        val file = dialog.file ?: return
-        val directory = dialog.directory ?: return
-        error = null
-        candidate = runCatching { manager.inspect(Path.of(directory, file)) }.getOrElse {
-            error = it.message ?: "The selected extension is invalid."
-            null
+        scope.launch {
+            error = null
+            try {
+                val selected = withContext(Dispatchers.IO) {
+                    DesktopFileDialogs.openFile("Install signed Futon Desktop extension", "extension.jar")
+                } ?: return@launch
+                candidate = withContext(Dispatchers.IO) { manager.inspect(selected) }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Throwable) {
+                error = failure.message ?: "The selected extension is invalid."
+                candidate = null
+            }
         }
     }
 

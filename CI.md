@@ -11,13 +11,15 @@ bash -n scripts/verify-linux-install.sh
 bash -n scripts/linux-device-smoke.sh
 bash -n scripts/tests/linux-device-smoke-test.sh
 bash -n scripts/tests/verify-suwayomi-runtime-test.sh
+bash -n scripts/tests/linux-desktop-integration-test.sh
 bash scripts/tests/linux-device-smoke-test.sh
 bash scripts/tests/verify-suwayomi-runtime-test.sh
+bash scripts/tests/linux-desktop-integration-test.sh
 ./gradlew --no-daemon test check
 ./gradlew --no-daemon createDistributable packageDeb packageRpm
 ```
 
-The GitHub Actions matrix targets Ubuntu 24.04 x86-64 and ARM64. It additionally builds AppImage, Flatpak, and a portable tar.gz and smoke-tests supported package formats.
+The GitHub Actions matrix targets Ubuntu 24.04 x86-64 and ARM64. It additionally builds AppImage, Flatpak, and a portable tar.gz and smoke-tests supported package formats. Desktop entries and AppStream metadata are validated when the corresponding validators are installed; the integration script always checks required assets, MIME declarations, portal use and Flatpak permissions.
 
 ## What CI cannot prove
 

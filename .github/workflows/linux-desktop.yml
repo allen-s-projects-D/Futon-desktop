@@ -57,7 +57,7 @@ jobs:
       - name: Install Linux package tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb
+          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb desktop-file-utils appstream
 
       - name: Validate physical-host verification scripts
         run: |
@@ -66,8 +66,12 @@ jobs:
           bash -n scripts/check-suwayomi-runtime.sh
           bash -n scripts/tests/linux-device-smoke-test.sh
           bash -n scripts/tests/verify-suwayomi-runtime-test.sh
+          bash -n scripts/tests/linux-desktop-integration-test.sh
           bash scripts/tests/linux-device-smoke-test.sh
           bash scripts/tests/verify-suwayomi-runtime-test.sh
+          bash scripts/tests/linux-desktop-integration-test.sh
+          desktop-file-validate resources/linux/futon.desktop flatpak/futon.desktop
+          appstreamcli validate --no-net resources/linux/io.github.landwarderer.futon.metainfo.xml
 
       - name: Inspect desktop test runtime dependencies
         working-directory: .
@@ -189,20 +193,23 @@ jobs:
           grep -F "Futon Desktop 10.0.0" <<<"$DIRECT_OUTPUT"
           grep -F "Futon Desktop 10.0.0" <<<"$RUN_OUTPUT"
           ln -sf ../lib/futon/bin/futon "$APP_DIR/usr/bin/futon"
-          cat > "$APP_DIR/futon.desktop" <<'EOF'
-          [Desktop Entry]
-          Name=Futon
-          Comment=Futon manga and light novel reader
-          Exec=futon %U
-          Terminal=false
-          Type=Application
-          Categories=Office;Viewer;
-          StartupNotify=true
-          Icon=futon
-          EOF
-          convert -size 256x256 xc:'#171716' -fill '#D7B16D' -font DejaVu-Sans-Bold \
-            -pointsize 180 -gravity center -annotate +0+0 F "$APP_DIR/futon.png"
+          cp resources/linux/io.github.landwarderer.futon.svg "$APP_DIR/futon.svg"
+          cp resources/linux/futon.png "$APP_DIR/futon.png"
           cp "$APP_DIR/futon.png" "$APP_DIR/.DirIcon"
+          cp flatpak/futon.desktop "$APP_DIR/futon.desktop"
+          sed -i 's/Icon=io.github.landwarderer.futon/Icon=futon/' "$APP_DIR/futon.desktop"
+          install -Dm0644 flatpak/futon.desktop \
+            "$APP_DIR/usr/share/applications/io.github.landwarderer.futon.desktop"
+          install -Dm0644 resources/linux/io.github.landwarderer.futon.svg \
+            "$APP_DIR/usr/share/icons/hicolor/scalable/apps/io.github.landwarderer.futon.svg"
+          install -Dm0644 resources/linux/futon.png \
+            "$APP_DIR/usr/share/icons/hicolor/256x256/apps/io.github.landwarderer.futon.png"
+          install -Dm0644 resources/linux/io.github.landwarderer.futon.metainfo.xml \
+            "$APP_DIR/usr/share/metainfo/io.github.landwarderer.futon.metainfo.xml"
+          desktop-file-validate "$APP_DIR/futon.desktop" \
+            "$APP_DIR/usr/share/applications/io.github.landwarderer.futon.desktop"
+          appstreamcli validate --no-net \
+            "$APP_DIR/usr/share/metainfo/io.github.landwarderer.futon.metainfo.xml"
           curl --fail --location --retry 3 \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage \
             --output "$TOOL"
@@ -299,6 +306,14 @@ jobs:
               apt-get install --yes "$DEB_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               dpkg -s futon >/dev/null
+              dpkg-query -L futon | grep -E '/(applications|icons)/'
+              apt-get install --reinstall --yes "$DEB_PATH"
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              apt-get remove --yes futon
+              if dpkg-query -W futon >/dev/null 2>&1; then
+                echo "Debian package remained installed after removal." >&2
+                exit 1
+              fi
             '
 
       - name: Install and run RPM package on Fedora
@@ -315,6 +330,13 @@ jobs:
               dnf install --assumeyes "$RPM_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
+              rpm -Uvh --replacepkgs "$RPM_PATH"
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              dnf remove --assumeyes futon
+              if rpm -q futon >/dev/null 2>&1; then
+                echo "Fedora package remained installed after removal." >&2
+                exit 1
+              fi
             '
 
       - name: Install and run RPM package on openSUSE Leap
@@ -333,6 +355,13 @@ jobs:
               zypper --non-interactive install "$RPM_PATH"
               /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
               rpm -q futon
+              zypper --non-interactive install --force "$RPM_PATH"
+              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              zypper --non-interactive remove futon
+              if rpm -q futon >/dev/null 2>&1; then
+                echo "openSUSE package remained installed after removal." >&2
+                exit 1
+              fi
             '
 
       - name: Run portable archive on Arch Linux

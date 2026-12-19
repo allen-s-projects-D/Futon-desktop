@@ -19,7 +19,7 @@ This repository contains only the independent Futon PC client.
 
 ## Hard separation rules
 
-- Do not import Android, AndroidX, Hilt, Room, WorkManager, or Futon Android packages.
+- Do not import Android framework (`android.*`), Android-only AndroidX components (for example Activity, Lifecycle, Room, or WorkManager), Hilt, or Futon Android packages. Compose Multiplatform APIs under `androidx.compose.*` are permitted.
 - Do not add the Android repository's `app/`, manifest, res/ resource tree, Gradle plugins, version catalog, or mobile release workflows.
 - Implement desktop storage, scheduling, UI, media, downloads, and credentials with JVM and host OS APIs.
 - Shared wire formats are acceptable only as independent protocol implementations; they must not create a source-code/runtime dependency on Futon Android.

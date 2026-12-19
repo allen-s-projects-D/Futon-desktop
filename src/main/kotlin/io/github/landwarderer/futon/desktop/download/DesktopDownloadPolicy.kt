@@ -1,6 +1,7 @@
 package io.github.landwarderer.futon.desktop.download
 
 import kotlinx.serialization.Serializable
+import io.github.landwarderer.futon.desktop.platform.LinuxDesktopNotifications
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -118,6 +119,24 @@ data class DesktopDownloadConstraintResult(
     val allowed: Boolean,
     val reason: String? = null,
 )
+
+data class DesktopBackgroundServiceStatus(
+    val installed: Boolean,
+    val timerActive: Boolean?,
+    val workerActive: Boolean?,
+    val nextRun: String? = null,
+    val lastResult: String? = null,
+    val lingeringEnabled: Boolean? = null,
+    val message: String? = null,
+)
+
+internal fun parseSystemdShowProperties(output: String): Map<String, String> =
+    output.lineSequence()
+        .mapNotNull { line ->
+            val separator = line.indexOf('=')
+            if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 1)
+        }
+        .toMap()
 
 internal fun parseMeteredNetworkStatus(output: String): Boolean? {
     val statuses = output.lineSequence()
@@ -245,27 +264,11 @@ class DesktopDownloadProcessLock private constructor(
 
 object DesktopDownloadNotifications {
     fun completed(title: String, detail: String, enabled: Boolean) {
-        notify(title, detail, enabled, false)
+        if (enabled) LinuxDesktopNotifications.send(title, detail)
     }
 
     fun failed(title: String, detail: String, enabled: Boolean) {
-        notify(title, detail, enabled, true)
-    }
-
-    private fun notify(title: String, detail: String, enabled: Boolean, urgent: Boolean) {
-        if (!enabled) return
-        runCatching {
-            val command = mutableListOf(
-                "notify-send",
-                "--app-name=Futon",
-                "--icon=io.github.landwarderer.futon",
-            )
-            if (urgent) command += "--urgency=normal"
-            command += title
-            command += detail
-            val process = ProcessBuilder(command).redirectErrorStream(true).start()
-            if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
-        }
+        if (enabled) LinuxDesktopNotifications.send(title, detail, urgent = true)
     }
 }
 
@@ -300,6 +303,68 @@ object DesktopBackgroundServiceInstaller {
     fun isInstalled(): Boolean =
         Files.isRegularFile(userUnitDirectory.resolve(UNIT_NAME + ".service")) &&
             Files.isRegularFile(userUnitDirectory.resolve(UNIT_NAME + ".timer"))
+
+    fun status(): DesktopBackgroundServiceStatus {
+        if (!isInstalled()) {
+            return DesktopBackgroundServiceStatus(
+                installed = false,
+                timerActive = false,
+                workerActive = false,
+                message = "Background download scheduling is not installed.",
+            )
+        }
+        val timer = runCatching {
+            parseSystemdShowProperties(
+                runSystemctlOutput(
+                    "show",
+                    "--no-pager",
+                    "--property=ActiveState",
+                    "--property=NextElapseUSecRealtime",
+                    UNIT_NAME + ".timer",
+                ),
+            )
+        }.getOrNull()
+        val worker = runCatching {
+            parseSystemdShowProperties(
+                runSystemctlOutput(
+                    "show",
+                    "--no-pager",
+                    "--property=ActiveState",
+                    "--property=Result",
+                    UNIT_NAME + ".service",
+                ),
+            )
+        }.getOrNull()
+        val linger = runCatching {
+            runExternalCommand(
+                listOf("loginctl", "show-user", System.getProperty("user.name"), "--property=Linger", "--value"),
+            ) == "yes"
+        }.getOrNull()
+        if (timer == null || worker == null) {
+            return DesktopBackgroundServiceStatus(
+                installed = true,
+                timerActive = null,
+                workerActive = null,
+                lingeringEnabled = linger,
+                message = "The unit files exist, but the systemd user manager could not be queried.",
+            )
+        }
+        val timerState = timer["ActiveState"]
+        val workerState = worker["ActiveState"]
+        return DesktopBackgroundServiceStatus(
+            installed = true,
+            timerActive = timerState == "active",
+            workerActive = workerState == "active" || workerState == "activating",
+            nextRun = timer["NextElapseUSecRealtime"]?.takeUnless { it == "n/a" || it == "0" },
+            lastResult = worker["Result"]?.takeUnless { it == "success" || it == "n/a" },
+            lingeringEnabled = linger,
+            message = when {
+                timerState != "active" -> "The scheduler is installed but its timer is not active."
+                linger == false -> "The timer runs in the login session; logout persistence is disabled."
+                else -> "The scheduler is active."
+            },
+        )
+    }
 
     fun install(): String {
         requireHostSystemdIntegrationAllowed(System.getenv("FLATPAK_ID"))
@@ -404,15 +469,22 @@ object DesktopBackgroundServiceInstaller {
     }
 
     private fun runSystemctl(vararg args: String) {
-        val process = ProcessBuilder(listOf("systemctl", "--user") + args).redirectErrorStream(true).start()
+        runSystemctlOutput(*args)
+    }
+
+    private fun runSystemctlOutput(vararg args: String): String {
+        val process = ProcessBuilder(listOf("systemctl", "--user") + args)
+            .redirectErrorStream(true)
+            .start()
         if (!process.waitFor(10, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             throw IOException("systemctl did not respond.")
         }
+        val output = process.inputStream.bufferedReader().use { it.readText() }.take(4_096)
         if (process.exitValue() != 0) {
-            val output = process.inputStream.bufferedReader().use { it.readText() }.take(500)
             throw IOException(output.ifBlank { "systemctl " + args.joinToString(" ") + " failed." })
         }
+        return output
     }
 
     private fun enableLingeringForUser(userName: String): Boolean {
