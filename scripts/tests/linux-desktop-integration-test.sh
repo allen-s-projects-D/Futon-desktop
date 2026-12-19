@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROOT="$(cd -- "$(dirname -- "$${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+BUILD="$ROOT/build.gradle.kts"
 MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
 PORTAL="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxXdgDesktopPortal.kt"
 FILES="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopFileDialogs.kt"
@@ -27,11 +28,15 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
 
+require_text "$BUILD" "fileAssociation(" "Native DEB/RPM packages define JPackage file associations."
+require_text "$BUILD" 'mimeType = "application/pdf"' "Native packages register PDF files."
+require_text "$BUILD" 'mimeType = "application/epub+zip"' "Native packages register EPUB files."
+require_text "$BUILD" 'mimeType = "application/vnd.comicbook+zip"' "Native packages register CBZ files."
 require_text "$MAIN" "DesktopFileDialogs.openFile" "Application file selection uses the desktop dialog abstraction."
 require_text "$MAIN" "DesktopFileDialogs.saveFile" "Recovery-kit export uses the desktop save dialog abstraction."
 require_text "$MAIN" "--import-file" "The desktop import action has an application entry point."

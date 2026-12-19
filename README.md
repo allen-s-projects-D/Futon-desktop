@@ -190,7 +190,7 @@ The Flatpak bundle does not request unrestricted home-directory access. File imp
 
 ## Automated verification
 
-The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The workflow matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 17. A successful CI run verifies a build pipeline on the corresponding runner, not installation on every Linux distribution.
+The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The workflow matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 21. A successful CI run verifies a build pipeline on the corresponding runner, not installation on every Linux distribution.
 
 ## Linux desktop integration status
 
