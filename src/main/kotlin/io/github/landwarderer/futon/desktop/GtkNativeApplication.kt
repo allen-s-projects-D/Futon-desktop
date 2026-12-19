@@ -41,6 +41,10 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import org.koitharu.kotatsu.parsers.model.Manga
+import org.koitharu.kotatsu.parsers.model.MangaListFilter
+import org.koitharu.kotatsu.parsers.model.ParserMangaSource
+import org.koitharu.kotatsu.parsers.model.SortOrder
 
 private enum class NativeSection(val title: String, val description: String) {
     HOME("Home", "Your reading workspace"),
@@ -95,6 +99,14 @@ private fun GtkNativeWorkspace(
     var isBusy by remember { mutableStateOf(false) }
     var inspectedExtension by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
     var signerFingerprintConfirmation by remember { mutableStateOf("") }
+    val mangaSources = remember(parserContext) {
+        parserContext.parsers.sources.filterNot { it.isBroken }.sortedBy { it.title.lowercase() }
+    }
+    var selectedMangaSourceIndex by remember { mutableStateOf(0) }
+    var mangaSearchQuery by remember { mutableStateOf("") }
+    var mangaSearchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
+    var selectedMangaDetails by remember { mutableStateOf<Manga?>(null) }
+    var isDiscoverBusy by remember { mutableStateOf(false) }
 
     fun reloadLibrary() {
         scope.launch {
@@ -165,6 +177,67 @@ private fun GtkNativeWorkspace(
         onDispose {
             downloadManager.close()
             extensionManager.close()
+        }
+    }
+
+    fun searchMangaSources() {
+        val source = mangaSources.getOrNull(selectedMangaSourceIndex)
+        if (source == null) {
+            message = "No working manga sources are available."
+            return
+        }
+        if (isDiscoverBusy) return
+        scope.launch {
+            isDiscoverBusy = true
+            message = "Searching " + source.title + "…"
+            try {
+                mangaSearchResults = withContext(Dispatchers.IO) {
+                    val parser = parserContext.newDesktopParserInstance(source)
+                    val order = when {
+                        SortOrder.RELEVANCE in parser.availableSortOrders -> SortOrder.RELEVANCE
+                        SortOrder.UPDATED in parser.availableSortOrders -> SortOrder.UPDATED
+                        else -> parser.availableSortOrders.firstOrNull()
+                            ?: throw IllegalStateException("This source does not provide a supported list order.")
+                    }
+                    parser.getList(
+                        0,
+                        order,
+                        MangaListFilter(query = mangaSearchQuery.trim().takeIf { it.isNotEmpty() }),
+                    )
+                }
+                message = if (mangaSearchResults.isEmpty()) "No manga matched this search." else {
+                    "Found " + mangaSearchResults.size + " results."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Manga search failed."
+            } finally {
+                isDiscoverBusy = false
+            }
+        }
+    }
+
+    fun openMangaDetails(manga: Manga) {
+        if (isDiscoverBusy) return
+        scope.launch {
+            isDiscoverBusy = true
+            message = "Loading manga details…"
+            try {
+                val details = withContext(Dispatchers.IO) {
+                    val source = manga.source as? ParserMangaSource
+                        ?: throw IllegalArgumentException("The selected manga source is unavailable.")
+                    parserContext.newDesktopParserInstance(source).getDetails(manga)
+                }
+                selectedMangaDetails = details
+                message = "Manga details loaded."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to load manga details."
+            } finally {
+                isDiscoverBusy = false
+            }
         }
     }
 
@@ -350,6 +423,87 @@ private fun GtkNativeWorkspace(
                                 }
                             }
                             Button("Refresh library", onClick = ::reloadLibrary)
+                        }
+                        NativeSection.DISCOVER -> {
+                            Label("Search manga sources", wrap = true)
+                            if (selectedMangaDetails == null) {
+                                val currentSource = mangaSources.getOrNull(selectedMangaSourceIndex)
+                                Button(
+                                    "Source: " + (currentSource?.title ?: "No source") + " · Change source",
+                                    onClick = {
+                                        if (mangaSources.isNotEmpty()) {
+                                            selectedMangaSourceIndex = (selectedMangaSourceIndex + 1) % mangaSources.size
+                                            mangaSearchResults = emptyList()
+                                        }
+                                    },
+                                )
+                                Entry(
+                                    text = mangaSearchQuery,
+                                    onTextChange = { mangaSearchQuery = it },
+                                    placeholderText = "Search manga by title",
+                                    onActivate = ::searchMangaSources,
+                                )
+                                Button("Search", onClick = ::searchMangaSources)
+                                if (mangaSearchResults.isEmpty()) {
+                                    Label(
+                                        "Enter a title or search the selected source catalog. " +
+                                            "Open advanced filters and light-novel discovery in the compatibility workspace.",
+                                        wrap = true,
+                                    )
+                                } else {
+                                    ScrolledWindow(modifier = Modifier.expand()) {
+                                        VerticalBox(spacing = 8) {
+                                            mangaSearchResults.forEach { manga ->
+                                                VerticalBox(spacing = 4) {
+                                                    Label(manga.title, wrap = true)
+                                                    Button(
+                                                        "View details",
+                                                        onClick = { openMangaDetails(manga) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                val details = checkNotNull(selectedMangaDetails)
+                                Button(
+                                    "Back to search results",
+                                    onClick = { selectedMangaDetails = null },
+                                )
+                                Label(details.title, wrap = true)
+                                Label(
+                                    details.source.name + " · " + details.chapters.orEmpty().size + " chapters",
+                                    wrap = true,
+                                )
+                                val availableChapters = details.chapters.orEmpty().filterNot { it.isLocked }
+                                Label(
+                                    availableChapters.size.toString() + " available chapters",
+                                    wrap = true,
+                                )
+                                ScrolledWindow(modifier = Modifier.expand()) {
+                                    VerticalBox(spacing = 8) {
+                                        details.chapters.orEmpty().forEach { chapter ->
+                                            VerticalBox(spacing = 4) {
+                                                Label(chapter.name, wrap = true)
+                                                if (chapter.isLocked) {
+                                                    Label("Locked by source", wrap = true)
+                                                } else {
+                                                    Button(
+                                                        "Add to downloads",
+                                                        onClick = {
+                                                            downloadManager.enqueue(details, chapter)
+                                                            section = NativeSection.DOWNLOADS
+                                                            message = "Chapter added to the download queue."
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button("Open advanced discovery and light novels", onClick = { openLegacyWorkspace() })
                         }
                         NativeSection.DOWNLOADS -> {
                             Label("Persistent chapter download queue", wrap = true)
