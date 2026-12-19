@@ -159,6 +159,10 @@ private fun GtkNativeWorkspace(
     var isBusy by remember { mutableStateOf(false) }
     var inspectedExtension by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
     var signerFingerprintConfirmation by remember { mutableStateOf("") }
+    val mangaSources = remember(parserContext) {
+        parserContext.parsers.sources.filterNot { it.isBroken }.sortedBy { it.title.lowercase() }
+    }
+
     var sourceAuthNovelTab by remember { mutableStateOf(false) }
     var selectedAuthMangaSourceIndex by remember { mutableStateOf(0) }
     var selectedAuthNovelSourceIndex by remember { mutableStateOf(0) }
@@ -167,7 +171,7 @@ private fun GtkNativeWorkspace(
     val sourceAuthSessionName = if (sourceAuthNovelTab) {
         selectedAuthNovelSource?.name.orEmpty()
     } else {
-        selectedAuthMangaSource?.name.orEmpty()
+        selectedAuthMangaSource?.title.orEmpty()
     }
     var sourceAuthHeaderValues by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var sourceAuthHeaderName by remember { mutableStateOf("") }
@@ -180,9 +184,6 @@ private fun GtkNativeWorkspace(
     var sourceAuthBusy by remember { mutableStateOf(false) }
     var sourceAuthMessage by remember { mutableStateOf<String?>(null) }
     var sourceAuthError by remember { mutableStateOf<String?>(null) }
-    val mangaSources = remember(parserContext) {
-        parserContext.parsers.sources.filterNot { it.isBroken }.sortedBy { it.title.lowercase() }
-    }
     var selectedMangaSourceIndex by remember { mutableStateOf(0) }
     var mangaSearchQuery by remember { mutableStateOf("") }
     var mangaSearchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
@@ -2840,7 +2841,7 @@ private fun GtkNativeWorkspace(
                                         val value = sourceAuthHeaderValue.trim()
                                         if (name.isBlank() || value.isBlank() ||
                                             name.any { it.isWhitespace() || it == ':' || it.isISOControl() } ||
-                                            value.any { it == '\\r' || it == '\\n' }
+                                            value.any { it == '\r' || it == '\n' }
                                         ) {
                                             sourceAuthError = "Enter a valid one-line HTTP header name and value."
                                         } else if (name.equals("Cookie", ignoreCase = true) ||
