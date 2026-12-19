@@ -1693,6 +1693,7 @@ private fun GtkNativeWorkspace(
                     libraryItems = imported.second
                     imported.first.firstOrNull()?.let(::openNativeReader)
                     if (launchRequest.openFileDialog) importLocalBook()
+                    println("GTK_LAUNCH_REQUEST_HANDLED")
                 }
                 launchRequest.libraryItemId != null -> {
                     val item = withContext(Dispatchers.IO) {
@@ -1700,6 +1701,7 @@ private fun GtkNativeWorkspace(
                     } ?: throw IllegalArgumentException("The linked Futon library item no longer exists.")
                     if (!item.filePath.isNullOrBlank()) {
                         openNativeReader(item)
+                        println("GTK_LAUNCH_REQUEST_HANDLED")
                     } else {
                         val link = "futon://library?item=" +
                             URLEncoder.encode(item.id, StandardCharsets.UTF_8)
@@ -1712,6 +1714,7 @@ private fun GtkNativeWorkspace(
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
+            println("GTK_LAUNCH_REQUEST_FAILED: " + (failure.message ?: failure.javaClass.simpleName))
             message = failure.message ?: "Unable to open the requested Futon content."
         }
     }

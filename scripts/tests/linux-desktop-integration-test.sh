@@ -7,6 +7,8 @@ PACKAGE="$ROOT/scripts/package-linux-native.sh"
 GTK_APP="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/GtkNativeApplication.kt"
 NOVEL_MANAGER="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/novel/download/DesktopNovelDownloadManager.kt"
 GTK_SMOKE="$ROOT/scripts/tests/linux-native-ui-smoke-test.sh"
+AT_SPI_SMOKE="$ROOT/scripts/tests/linux-atspi-smoke-test.py"
+URL_SMOKE="$ROOT/scripts/tests/linux-url-handler-smoke-test.sh"
 WORKFLOW="$ROOT/.github/workflows/linux-desktop.yml"
 SESSION_DOC="$ROOT/docs/LINUX_DESKTOP_VALIDATION.md"
 MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
@@ -39,7 +41,7 @@ reject_text() {
 }
 
 for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$NOVEL_MANAGER" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
-    "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
+    "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON" "$AT_SPI_SMOKE" "$URL_SMOKE"; do
     require_file "$file"
 done
 
@@ -69,6 +71,11 @@ require_text "$GTK_APP" "fun runGtkNativeApplication" "Linux launches into the n
 require_text "$GTK_SMOKE" "GDK_BACKEND=wayland" "The GTK smoke test exercises the native Wayland backend."
 require_text "$GTK_SMOKE" "GTK_A11Y=atspi" "GTK AT-SPI accessibility backend is exercised in automated sessions."
 require_text "$GTK_SMOKE" "--scale=2" "Wayland smoke tests include a compositor-provided 2x output scale."
+require_text "$WORKFLOW" "python3-pyatspi" "CI installs the AT-SPI client bindings."
+require_text "$WORKFLOW" "scripts/tests/linux-atspi-smoke-test.py" "CI traverses the live GTK accessibility tree."
+require_text "$WORKFLOW" "linux-url-handler-smoke-test.sh" "CI dispatches Futon custom URLs through GIO."
+require_text "$GTK_APP" "GTK_LAUNCH_REQUEST_HANDLED" "GTK logs successful desktop launch-target dispatch."
+require_text "$GTK_APP" "GTK_LAUNCH_REQUEST_FAILED" "GTK logs desktop launch-target failures."
 require_text "$SESSION_DOC" "GNOME 50 (Wayland)" "The manual desktop matrix includes GNOME."
 require_text "$SESSION_DOC" "KDE Plasma 6 (Wayland)" "The manual desktop matrix includes KDE Plasma."
 require_text "$SESSION_DOC" "wlroots compositors" "The manual desktop matrix includes wlroots compositors."

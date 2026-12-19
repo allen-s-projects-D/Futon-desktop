@@ -65,7 +65,7 @@ jobs:
       - name: Install Linux package tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb desktop-file-utils appstream libgtk-4-dev libadwaita-1-dev gir1.2-gtk-4.0 gir1.2-adw-1 libgirepository-2.0-0 weston dbus-x11 at-spi2-core orca ruby ruby-dev build-essential
+          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb desktop-file-utils appstream libgtk-4-dev libadwaita-1-dev gir1.2-gtk-4.0 gir1.2-adw-1 libgirepository-2.0-0 weston dbus-x11 at-spi2-core python3-pyatspi orca ruby ruby-dev build-essential
           sudo gem install --no-document fpm --version 1.18.0
 
       - name: Validate physical-host verification scripts
@@ -77,6 +77,8 @@ jobs:
           bash -n scripts/tests/verify-suwayomi-runtime-test.sh
           bash -n scripts/tests/linux-desktop-integration-test.sh
           bash -n scripts/tests/linux-native-ui-smoke-test.sh
+          bash -n scripts/tests/linux-url-handler-smoke-test.sh
+          python3 -m py_compile scripts/tests/linux-atspi-smoke-test.py
           bash -n scripts/verify-linux-desktop-session.sh
           bash -n scripts/package-linux-native.sh
           bash scripts/tests/linux-device-smoke-test.sh
@@ -96,6 +98,13 @@ jobs:
       - name: Smoke-test native GTK on X11 and Wayland
         working-directory: .
         run: bash scripts/tests/linux-native-ui-smoke-test.sh
+
+      - name: Inspect the live GTK accessibility tree through AT-SPI
+        working-directory: .
+        run: |
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=atspi NO_AT_BRIDGE=0 \
+            /usr/bin/python3 scripts/tests/linux-atspi-smoke-test.py
 
       - name: Upload desktop test reports
         if: always()
@@ -276,6 +285,7 @@ jobs:
           test -x "$FUTON_BIN"
           "$FUTON_BIN" --version | grep -F "Futon Desktop 10.0.0"
           FUTON_BIN="$FUTON_BIN" bash scripts/verify-linux-install.sh
+          FUTON_BIN="$FUTON_BIN" bash scripts/tests/linux-url-handler-smoke-test.sh
           dbus-run-session -- xvfb-run -a env \
             GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
             "$FUTON_BIN" --gtk-smoke-test
