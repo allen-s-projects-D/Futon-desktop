@@ -924,6 +924,44 @@ private fun GtkNativeWorkspace(
         libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
     }
 
+    suspend fun updateNativeRemoteTrackingProgress(manga: Manga, chapter: MangaChapter) {
+        val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
+            ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
+                .find(chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: 0
+        if (chapterNumber <= 0) return
+        val manager = scrobblingManager ?: withContext(Dispatchers.IO) {
+            DesktopScrobblingManager()
+        }.also { initialized ->
+            scrobblingManager = initialized
+            trackingKeyringAvailable = withContext(Dispatchers.IO) { initialized.usesKeyring() }
+        }
+        withContext(Dispatchers.IO) {
+            manager.updateProgress(DesktopLibraryStore.remoteId(manga), chapterNumber)
+        }
+    }
+
+    fun finishNativeRemoteChapter() {
+        val manga = nativeReaderManga ?: return
+        val chapter = nativeReaderChapter ?: return
+        val pageCount = nativeReaderPageUrls.size
+        if (nativeReaderLoading || pageCount <= 0) return
+        scope.launch {
+            nativeReaderLoading = true
+            try {
+                persistNativeRemoteProgress(manga, chapter, pageCount - 1, pageCount)
+                updateNativeRemoteTrackingProgress(manga, chapter)
+                message = "Chapter marked as finished."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to mark the chapter as finished."
+            } finally {
+                nativeReaderLoading = false
+            }
+        }
+    }
+
     suspend fun loadNativeRemoteReaderPage(pageIndex: Int) {
         val parser = nativeReaderParser ?: throw IllegalStateException("The manga source parser is no longer available.")
         val manga = nativeReaderManga ?: throw IllegalStateException("No remote manga is open.")
@@ -994,23 +1032,15 @@ private fun GtkNativeWorkspace(
         }
         nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
         nativeReaderText = null
-        persistNativeRemoteProgress(manga, chapter, pageIndices.last(), pageUrls.size)
-        if (pageIndices.last() >= pageUrls.lastIndex) {
-            val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
-                ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
-                    .find(chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: 0
-            if (chapterNumber > 0) {
-                val manager = scrobblingManager ?: withContext(Dispatchers.IO) {
-                    DesktopScrobblingManager()
-                }.also { initialized ->
-                    scrobblingManager = initialized
-                    trackingKeyringAvailable = withContext(Dispatchers.IO) { initialized.usesKeyring() }
-                }
-                withContext(Dispatchers.IO) {
-                    manager.updateProgress(DesktopLibraryStore.remoteId(manga), chapterNumber)
-                }
-            }
+        val displayMode = nativeReaderDisplayMode(settingsForPage)
+        val progressPageIndex = if (displayMode == "WEBTOON") {
+            (pageIndex - 1).coerceAtLeast(0)
+        } else {
+            pageIndices.last()
+        }
+        persistNativeRemoteProgress(manga, chapter, progressPageIndex, pageUrls.size)
+        if (displayMode != "WEBTOON" && pageIndices.last() >= pageUrls.lastIndex) {
+            updateNativeRemoteTrackingProgress(manga, chapter)
         }
     }
 
@@ -2660,6 +2690,16 @@ private fun GtkNativeWorkspace(
                                         onClick = { changeNativeReaderPage(nativeReaderPageIndex + nativeReaderPageStep()) },
                                         modifier = Modifier.sensitive(nativeReaderPageIndex + nativeReaderPageStep() < nativeReaderTotalPages && !nativeReaderLoading),
                                     )
+                                    if (remoteManga != null &&
+                                        nativeReaderDisplayMode(nativeReaderSettings) == "WEBTOON" &&
+                                        nativeReaderPageIndex + nativeReaderVisiblePageCount >= nativeReaderTotalPages
+                                    ) {
+                                        Button(
+                                            "Finish chapter",
+                                            onClick = ::finishNativeRemoteChapter,
+                                            modifier = Modifier.sensitive(!nativeReaderLoading),
+                                        )
+                                    }
                                 }
                                 if (nativeReaderSettings.einkMode) {
                                     Label("Software E-Ink mode · ${nativeReaderSettings.einkToneLevels} tones", wrap = true)
