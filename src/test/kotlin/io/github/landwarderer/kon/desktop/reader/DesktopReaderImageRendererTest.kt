@@ -83,6 +83,42 @@ class DesktopReaderImageRendererTest {
         assertEquals(4, used.size)
     }
 
+    @Test
+    fun composesTwoPageSpreadsInReadingOrder() {
+        val first = BufferedImage(2, 4, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until height) for (x in 0 until width) setRGB(x, y, 0xffff0000.toInt())
+        }
+        val second = BufferedImage(3, 4, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until height) for (x in 0 until width) setRGB(x, y, 0xff0000ff.toInt())
+        }
+        val settings = DesktopReaderSettings(palette = "LIGHT")
+
+        val leftToRight = decode(
+            DesktopReaderImageRenderer.renderSpread(encode(first), encode(second), settings, rightToLeft = false),
+        )
+        assertEquals(5, leftToRight.width)
+        assertEquals(4, leftToRight.height)
+        assertEquals(0xffff0000.toInt(), leftToRight.getRGB(0, 1))
+        assertEquals(0xff0000ff.toInt(), leftToRight.getRGB(4, 1))
+
+        val rightToLeft = decode(
+            DesktopReaderImageRenderer.renderSpread(encode(first), encode(second), settings, rightToLeft = true),
+        )
+        assertEquals(0xff0000ff.toInt(), rightToLeft.getRGB(0, 1))
+        assertEquals(0xffff0000.toInt(), rightToLeft.getRGB(4, 1))
+    }
+
+    @Test
+    fun spreadWithoutASecondPageFallsBackToSinglePage() {
+        val source = BufferedImage(3, 5, BufferedImage.TYPE_INT_ARGB)
+        val bytes = encode(source)
+        val rendered = decode(
+            DesktopReaderImageRenderer.renderSpread(bytes, null, DesktopReaderSettings(palette = "LIGHT")),
+        )
+        assertEquals(3, rendered.width)
+        assertEquals(5, rendered.height)
+    }
+
     private fun encode(image: BufferedImage): ByteArray =
         ByteArrayOutputStream().also { check(ImageIO.write(image, "png", it)) }.toByteArray()
 

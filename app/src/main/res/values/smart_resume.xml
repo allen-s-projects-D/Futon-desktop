@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_resume">Smart resume</string>
+    <string name="smart_resume_summary">When new chapters arrive, continue with the next chapter if you nearly finished what was previously the latest chapter.</string>
+    <string name="smart_resume_rule">Consider a chapter finished based on</string>
+    <string name="smart_resume_percentage">Percentage</string>
+    <string name="smart_resume_pages_remaining">Pages remaining</string>
+    <string name="smart_resume_threshold">Completion threshold</string>
+    <string name="smart_resume_percentage_summary">At least %1$d%% of pages reached, including the current page.</string>
+    <plurals name="smart_resume_pages_summary">
+        <item quantity="one">%d page or fewer remaining.</item>
+        <item quantity="other">%d pages or fewer remaining.</item>
+    </plurals>
+    <string name="smart_resume_percentage_error">Enter a whole number from 1 to 100.</string>
+    <string name="smart_resume_pages_error">Enter a whole number from 0 to 2147483647.</string>
+    <string name="smart_resume_timeout">Chapter update timeout</string>
+    <plurals name="smart_resume_timeout_summary">
+        <item quantity="one">Wait up to %d second for new chapters.</item>
+        <item quantity="other">Wait up to %d seconds for new chapters.</item>
+    </plurals>
+    <string name="smart_resume_timeout_help">When you finished the latest chapter, Futon checks for new chapters before choosing where to continue. Enter how many seconds to wait. If the check takes longer or fails, Futon uses the chapter list it already has, and resumes at your saved position if there is no next chapter.</string>
+    <string name="smart_resume_timeout_error">Enter a whole number from 1 to 120.</string>
+    <string name="smart_resume_update_timeout">Couldn’t check for new chapters in time</string>
+    <string name="smart_resume_percentage_help">Count pages reached, including the page you’re on. At 90%, page 14 of 15 qualifies; page 13 does not. This does not measure how far you’ve scrolled within a long image.</string>
+    <string name="smart_resume_pages_help">Choose how many pages may remain after the page you’re on. Set this to 0 to require reaching the final page. This does not measure how far you’ve scrolled within a long image.</string>
+    <string-array name="smart_resume_modes">
+        <item>@string/smart_resume_percentage</item>
+        <item>@string/smart_resume_pages_remaining</item>
+    </string-array>
+    <string-array name="smart_resume_mode_values">
+        <item>PERCENTAGE</item>
+        <item>PAGES_REMAINING</item>
+    </string-array>
+</resources>

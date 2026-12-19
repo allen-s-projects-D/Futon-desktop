@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+	xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:app="http://schemas.android.com/apk/res-auto"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent"
+	android:orientation="vertical">
+
+	<TextView
+		android:id="@+id/textView_title"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_marginHorizontal="@dimen/screen_padding"
+		android:layout_marginTop="24dp"
+		android:drawablePadding="@dimen/screen_padding"
+		android:gravity="center_horizontal"
+		android:text="@string/sync_title"
+		android:textAppearance="?textAppearanceHeadline5"
+		app:drawableTint="?colorPrimary"
+		app:drawableTopCompat="@drawable/ic_sync" />
+
+	<com.google.android.material.progressindicator.LinearProgressIndicator
+		android:id="@+id/progressBar"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_marginHorizontal="@dimen/screen_padding"
+		android:layout_marginTop="@dimen/screen_padding"
+		android:indeterminate="true"
+		android:visibility="invisible" />
+
+	<ScrollView
+		android:id="@+id/scrollView"
+		android:layout_width="match_parent"
+		android:layout_height="0dp"
+		android:layout_weight="1"
+		android:fillViewport="true">
+
+		<androidx.constraintlayout.widget.ConstraintLayout
+			android:id="@+id/layout_scroll_container"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content">
+
+			<LinearLayout
+				android:id="@+id/layout_content"
+				android:layout_width="0dp"
+				android:layout_height="wrap_content"
+				android:orientation="vertical"
+				android:paddingHorizontal="@dimen/screen_padding"
+				android:paddingBottom="@dimen/screen_padding"
+				app:layout_constraintEnd_toEndOf="parent"
+				app:layout_constraintStart_toStartOf="parent"
+				app:layout_constraintTop_toTopOf="parent"
+				app:layout_constraintWidth_max="480dp">
+
+				<com.google.android.material.button.MaterialButtonToggleGroup
+					android:id="@+id/toggle_mode"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="8dp"
+					app:checkedButton="@id/button_mode_signin"
+					app:selectionRequired="true"
+					app:singleSelection="true">
+
+					<com.google.android.material.button.MaterialButton
+						android:id="@+id/button_mode_signin"
+						style="?attr/materialButtonOutlinedStyle"
+						android:layout_width="0dp"
+						android:layout_height="wrap_content"
+						android:layout_weight="1"
+						android:text="@string/sync_sign_in" />
+
+					<com.google.android.material.button.MaterialButton
+						android:id="@+id/button_mode_register"
+						style="?attr/materialButtonOutlinedStyle"
+						android:layout_width="0dp"
+						android:layout_height="wrap_content"
+						android:layout_weight="1"
+						android:text="@string/sync_create_account" />
+
+				</com.google.android.material.button.MaterialButtonToggleGroup>
+
+				<TextView
+					android:id="@+id/textView_subtitle"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="12dp"
+					android:text="@string/sync_auth_hint"
+					android:textAppearance="?textAppearanceBodySmall" />
+
+				<com.google.android.material.textfield.TextInputLayout
+					android:id="@+id/layout_email"
+					style="?textInputOutlinedStyle"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="20dp"
+					app:errorIconDrawable="@null">
+
+					<com.google.android.material.textfield.TextInputEditText
+						android:id="@+id/edit_email"
+						android:layout_width="match_parent"
+						android:layout_height="wrap_content"
+						android:autofillHints="emailAddress,username"
+						android:hint="@string/email"
+						android:imeOptions="actionNext"
+						android:inputType="textEmailAddress"
+						android:singleLine="true"
+						android:textSize="16sp" />
+
+				</com.google.android.material.textfield.TextInputLayout>
+
+				<com.google.android.material.textfield.TextInputLayout
+					android:id="@+id/layout_password"
+					style="?textInputOutlinedStyle"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="20dp"
+					app:endIconMode="password_toggle"
+					app:errorIconDrawable="@null">
+
+					<com.google.android.material.textfield.TextInputEditText
+						android:id="@+id/edit_password"
+						android:layout_width="match_parent"
+						android:layout_height="wrap_content"
+						android:autofillHints="password"
+						android:hint="@string/sync_master_password"
+						android:imeOptions="actionDone"
+						android:inputType="textPassword"
+						android:singleLine="true"
+						android:textSize="16sp" />
+
+				</com.google.android.material.textfield.TextInputLayout>
+
+				<com.google.android.material.textfield.TextInputLayout
+					android:id="@+id/layout_confirm_password"
+					style="?textInputOutlinedStyle"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="12dp"
+					android:visibility="gone"
+					app:endIconMode="password_toggle"
+					app:errorIconDrawable="@null">
+
+					<com.google.android.material.textfield.TextInputEditText
+						android:id="@+id/edit_confirm_password"
+						android:layout_width="match_parent"
+						android:layout_height="wrap_content"
+						android:autofillHints="password"
+						android:hint="@string/sync_confirm_password"
+						android:imeOptions="actionDone"
+						android:inputType="textPassword"
+						android:singleLine="true"
+						android:textSize="16sp" />
+
+				</com.google.android.material.textfield.TextInputLayout>
+
+				<TextView
+					android:id="@+id/textView_zk_notice"
+					android:layout_width="match_parent"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="12dp"
+					android:text="@string/sync_zk_notice"
+					android:textAppearance="?textAppearanceBodySmall"
+					android:textColor="?android:textColorSecondary" />
+
+				<Button
+					android:id="@+id/button_settings"
+					style="?borderlessButtonStyle"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:layout_marginTop="8dp"
+					android:text="@string/server_address" />
+
+				<Button
+					android:id="@+id/button_recovery_restore"
+					style="?borderlessButtonStyle"
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:text="@string/sync_import_recovery_key" />
+
+			</LinearLayout>
+
+		</androidx.constraintlayout.widget.ConstraintLayout>
+
+	</ScrollView>
+
+	<com.google.android.material.dockedtoolbar.DockedToolbarLayout
+		android:id="@+id/docked_toolbar"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:fitsSystemWindows="false">
+
+		<FrameLayout
+			android:id="@+id/docked_toolbar_child"
+			android:layout_width="match_parent"
+			android:layout_height="@dimen/m3_comp_toolbar_docked_container_height">
+
+			<Button
+				android:id="@+id/button_cancel"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="center_vertical|start"
+				android:text="@android:string/cancel" />
+
+			<Button
+				android:id="@+id/button_back"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="center_vertical|start"
+				android:text="@string/back"
+				android:visibility="gone" />
+
+			<Button
+				android:id="@+id/button_next"
+				style="?materialButtonTonalStyle"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="center_vertical|end"
+				android:enabled="false"
+				android:text="@string/next" />
+
+			<Button
+				android:id="@+id/button_done"
+				style="?materialButtonTonalStyle"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_gravity="center_vertical|end"
+				android:enabled="false"
+				android:text="@string/done"
+				android:visibility="gone" />
+
+		</FrameLayout>
+	</com.google.android.material.dockedtoolbar.DockedToolbarLayout>
+
+</LinearLayout>

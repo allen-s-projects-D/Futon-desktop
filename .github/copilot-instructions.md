@@ -1,44 +1,62 @@
-# Copilot instructions — Kon
+# AI Coding Agent Instructions (Futon / Kotatsu fork)
 
-This repository contains the independent Linux-native Kon PC fork/port of AppFuton/Futon. See NOTICE.md for upstream attribution; do not remove upstream copyright or GPL-3.0-only notices.
+These notes help AI agents work effectively in this Android/Kotlin codebase by capturing architecture, workflows, and project-specific patterns.
 
-## Build identity
+## Overview
+- App: Android manga reader; Kotlin, Gradle, Java 17, minSdk 23, target/compileSdk 36.
+- DI: Hilt (`@HiltAndroidApp` in `BaseApp`), bindings/providers in `AppModule`.
+- Data: Room `MangaDatabase` with `InvalidationTracker` observers; WorkManager used for background tasks.
+- Networking & images: OkHttp client with custom interceptors; Coil v3 configured with SVG/GIF/AVIF decoders, CBZ fetcher, cache sizes.
+- External sources: Manga parsers via `com.github.AppFuton:futon-parsers:$parsersVersion` (JitPack).
 
-- Language/UI: Kotlin/JVM; GTK4/Libadwaita is the native Linux UI shell and Compose Desktop is the compatibility workspace.
-- Runtime: JDK 25. Native `createDistributable` packaging uses JEP 493 runtime-image linking; keep `includeAllModules` disabled so `jdk.jlink` is not linked into the application runtime.
-- Root project is the app. Use `./gradlew` from the repository root.
-- Current Linux packages: Debian, RPM, AppImage, Flatpak, and portable tar.gz for x86-64 and ARM64.
-- Do not add an Android application module or Android Gradle plugin. Android SDK/AndroidX are not build prerequisites.
+## Build & Variants
+- Variants: `debug`, `release`, `nightly` (inherits `release`). Nightly auto-sets version to `NyyyyMMdd` and date-based `versionCode`.
+- Commands:
+  - `./gradlew assembleDebug` → debug APK.
+  - `./gradlew assembleRelease` → signed release APK (requires keystore env vars).
+  - `./gradlew assembleNightly` → signed nightly APK.
+- Tests:
+  - Unit: `./gradlew test` (Android resources enabled).
+  - Instrumented: `./gradlew connectedAndroidTest` (runner `io.github.landwarderer.futon.HiltTestRunner`).
+- Lint: strict; certain rules disabled (e.g., `MissingTranslation`, `PrivateResource`).
 
-## Structure
+## CI/CD & Signing
+- GitHub Actions:
+  - Tag `v*` → release build to GitHub Releases.
+  - Weekly `nightly` with smart skip when no new commits.
+  - PRs build `debug` and attach APK artifacts.
+- Required secrets: `KEYSTORE_FILE` (base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+- Local dev: If env vars missing, Gradle prompts interactively; `local.properties` may supply values like `tg_backup_bot_token`.
+- Signature check: `AppValidator` verifies keystore SHA-256; release builds must match the configured fingerprint.
 
-- `src/main/kotlin/io/github/landwarderer/kon/desktop/`: Kon desktop application entry point and desktop-owned services.
-- `io.github.landwarderer.futon.desktop.extensions`: legacy Futon extension SPI retained for binary compatibility; new extension-manager implementation lives under the Kon namespace.
-- `src/test/kotlin/io/github/landwarderer/kon/desktop/`: JVM tests.
-- `scripts/`: package/host verification and smoke tests.
-- `flatpak/`, `resources/`, `examples/`: Linux packaging assets and extension repository example.
+## Key Modules & Responsibilities
+- `BaseApp`: app init, theme, TLS provider (Conscrypt on < Android 10), lifecycle callbacks registration, database observers, WorkManager config.
+- `AppModule`: DI bindings for loader context, HTML image getter, OkHttp/Coil/Image components, caches (`PageCache`, `FaviconCache`), `NetworkState`, `WorkManager`, database observers and lifecycle callbacks.
+- Package layout under `io/github/landwarderer/futon/`:
+  - `core/`: shared infra (`db/`, `network/`, `parser/`, `prefs/`, `ui/`, `util/`, `os/`).
+  - Feature packages: `reader/`, `details/`, `main/`, `search/`, `download/`, `local/`, `favourites/`, `history/`, `bookmarks/`, `scrobbling/`, `sync/`, `widget/`, etc.
 
-## Hard separation rules
+## Parsers Dependency (Project-Specific)
+- Uses JitPack `futon-parsers` with version from `libs.versions.toml`.
+- Override for testing:
+  - `./gradlew assembleDebug -DparsersVersionOverride=<short-sha>`
+  - Example: `curl -s https://api.github.com/repos/appfuton/futon-parsers/commits/master -H "Accept: application/vnd.github.sha" | cut -c -10`.
+- Interceptors add parser headers; captcha handling wired to Coil event listener.
 
-- Do not import Android framework (`android.*`), Android-only AndroidX components (for example Activity, Lifecycle, Room, or WorkManager), Hilt, or Kon Android packages. Compose Multiplatform APIs under `androidx.compose.*` are permitted.
-- Do not add the Android repository's `app/`, manifest, res/ resource tree, Gradle plugins, version catalog, or mobile release workflows.
-- Implement desktop storage, scheduling, UI, media, downloads, and credentials with JVM and host OS APIs.
-- Shared wire formats are acceptable only as independent protocol implementations; they must not create a source-code/runtime dependency on Kon Android.
-- Mihon/Tachiyomi APK and DEX files are supported only through an independently installed Suwayomi-Server. That server needs its own Java 21+ runtime. Kon is an API client and never executes those APK/DEX files.
-- Desktop JAR extensions run with the user's process privileges. Keep signature verification, checksum checks, and explicit signer trust.
-- CAPTCHA bypass is intentionally unsupported. Keep manual challenge handling.
-- Provider metadata must remain absent when neither the connected provider nor an exact-title supplemental source returns it.
+## Conventions
+- Performance over cosmetic refactors; avoid adding dependencies unless necessary (APK size matters).
+- Translations managed via Weblate; do not edit string resources manually outside that flow.
+- Material You design; viewBinding enabled; prefer adapter-delegates patterns in lists.
+- Debug-only tooling: LeakCanary and WorkInspector active in `debug`/`nightly`.
 
-## Commands
+## Integration & Deep Links
+- Manifest defines many deep links (`DetailsActivity`, `ReaderActivity`, etc.) and app-specific schemes (`futon://…`); validate flows when changing intents.
+- Network security config and locale config present; keep them consistent when adding features requiring webviews or language-specific behavior.
 
-```bash
-./gradlew --no-daemon test check
-./gradlew --no-daemon run
-./gradlew --no-daemon createDistributable
-bash scripts/package-linux-native.sh 10.0.0
-bash -n scripts/*.sh
-bash scripts/tests/linux-device-smoke-test.sh
-bash scripts/tests/verify-suwayomi-runtime-test.sh
-```
+## Examples & Tips
+- Adding a DB table: create `@Entity`, `@Dao`, wire via `MangaDatabase`; register invalidation observers if UI/Widgets depend on it.
+- New feature module: follow package-per-feature structure; inject services via Hilt; use `viewBinding` and adapter-delegates for lists.
+- Image pipelines: prefer Coil components configured in `AppModule`; avoid custom caches unless justified.
 
-Preserve the repository's JDK/toolchain and packaging matrix. Add tests for behavior changes and do not claim physical E-Ink verification without target-device testing.
+—
+If any of the above seems off or incomplete (e.g., missing build lanes or undocumented modules), please leave notes and we’ll refine these instructions.

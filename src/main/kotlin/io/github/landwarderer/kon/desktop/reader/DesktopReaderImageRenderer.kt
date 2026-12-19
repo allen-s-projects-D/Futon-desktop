@@ -62,6 +62,59 @@ object DesktopReaderImageRenderer {
         return output.toByteArray()
     }
 
+    /**
+     * Renders a two-page spread for the native GTK reader.
+     *
+     * Each page is transformed independently before composition so crop, rotation, palette,
+     * zoom, and E-Ink conversion behave exactly like single-page reading. The caller supplies
+     * pages in reading order; right-to-left books place the first page on the right.
+     */
+    fun renderSpread(
+        firstEncoded: ByteArray?,
+        secondEncoded: ByteArray?,
+        settings: DesktopReaderSettings,
+        rightToLeft: Boolean = settings.rightToLeft,
+        zoomed: Boolean = false,
+    ): ByteArray? {
+        val firstBytes = render(firstEncoded, settings, zoomed) ?: return null
+        val secondBytes = secondEncoded?.let { render(it, settings, zoomed) }
+        val first = DesktopImageDecoder.decode(firstBytes) ?: return firstBytes
+        val second = secondBytes?.let(DesktopImageDecoder::decode) ?: return firstBytes
+
+        val width = first.width.toLong() + second.width.toLong()
+        val height = maxOf(first.height, second.height)
+        require(width <= Int.MAX_VALUE && width * height.toLong() <= 100_000_000L) {
+            "The two-page spread exceeds the desktop reader image limit."
+        }
+
+        val spread = BufferedImage(width.toInt(), height, BufferedImage.TYPE_INT_ARGB)
+        val graphics = spread.createGraphics()
+        try {
+            graphics.color = when (settings.palette) {
+                "DARK" -> java.awt.Color(0x24, 0x23, 0x20)
+                "AMOLED" -> java.awt.Color.BLACK
+                "SEPIA" -> java.awt.Color(0xE8, 0xD8, 0xB5)
+                else -> java.awt.Color(0xF5, 0xF0, 0xE6)
+            }
+            graphics.fillRect(0, 0, spread.width, spread.height)
+
+            val leftPage = if (rightToLeft) second else first
+            val rightPage = if (rightToLeft) first else second
+            val leftY = (height - leftPage.height) / 2
+            val rightY = (height - rightPage.height) / 2
+            graphics.drawImage(leftPage, 0, leftY, null)
+            graphics.drawImage(rightPage, first.width, rightY, null)
+        } finally {
+            graphics.dispose()
+        }
+
+        val output = ByteArrayOutputStream()
+        check(ImageIO.write(spread, "png", output)) {
+            "Unable to encode the two-page reader spread."
+        }
+        return output.toByteArray()
+    }
+
     private fun applyPalette(source: BufferedImage, palette: String): BufferedImage {
         if (palette == "LIGHT") return source
         val result = BufferedImage(source.width, source.height, BufferedImage.TYPE_INT_ARGB)
