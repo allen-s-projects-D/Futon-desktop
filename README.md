@@ -37,7 +37,9 @@ The manga and novel queues use desktop-owned scheduling and persisted local stat
 
 ### Extension security
 
-Desktop extensions are JVM code and execute with the same user permissions as Kon. The loader is **not a Java sandbox**. Install only code from publishers you trust and independently verify the SHA-256 signing fingerprint. Mihon/Tachiyomi APK or DEX extensions run only in a separately installed Suwayomi-Server with its own Java 21+ runtime. Kon connects to that server over its API; APK/DEX code is never loaded or executed inside Kon. Native desktop extensions use Kon's signed JVM JAR API.
+Desktop extensions are JVM code and execute with the same user permissions as Kon. The loader is **not a Java sandbox**. Install only code from publishers you trust and independently verify the SHA-256 signing fingerprint. Mihon/Tachiyomi APK or DEX extensions run only in a separately installed Suwayomi-Server with its own Java 21+ runtime. Kon connects to that server over its API; APK/DEX code is never loaded or executed inside Kon.
+
+New extension source code can use the Kon-named Kotlin API aliases in `io.github.landwarderer.kon.desktop.extensions`, such as `KonDesktopExtension`, `KonDesktopSource`, and `KonMihonExtension`. New JAR manifests should use `Kon-Extension-Id`, `Kon-Extension-Name`, `Kon-Extension-Version`, and `Kon-Extension-API`. For binary compatibility, the aliases still compile to the Futon v1 JVM interface, so the ServiceLoader file must remain `META-INF/services/io.github.landwarderer.futon.desktop.extensions.FutonDesktopExtension`. Kon also accepts the older `Futon-Extension-*` manifest attributes when inspecting existing signed JARs.
 
 ## Linux compatibility and packages
 

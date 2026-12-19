@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "name": "Example Futon Desktop Extensions",
+  "name": "Example Kon Desktop Extensions",
   "extensions": [
     {
       "id": "example.sample-source",

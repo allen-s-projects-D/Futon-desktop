@@ -1,6 +1,13 @@
 package io.github.landwarderer.futon.desktop.extensions
 
 import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionManager
+import io.github.landwarderer.kon.desktop.extensions.KonDesktopFilter
+import io.github.landwarderer.kon.desktop.extensions.KonDesktopManga
+import io.github.landwarderer.kon.desktop.extensions.KonMihonCatalogueSource
+import io.github.landwarderer.kon.desktop.extensions.KonMihonChapter
+import io.github.landwarderer.kon.desktop.extensions.KonMihonExtension
+import io.github.landwarderer.kon.desktop.extensions.KonMihonManga
+import io.github.landwarderer.kon.desktop.extensions.KonMihonPage
 
 import java.nio.file.Files
 import java.util.jar.Attributes
@@ -22,14 +29,14 @@ class DesktopExtensionManagerTest {
 
     @Test
     fun unsignedExtensionIsRejectedBeforeItCanBeInstalled() {
-        val directory = Files.createTempDirectory("futon-extension-test")
+        val directory = Files.createTempDirectory("kon-extension-test")
         val jar = directory.resolve("unsigned.jar")
         val manifest = Manifest().apply {
             mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
-            mainAttributes.putValue(DesktopExtensionManager.ATTR_ID, "example.extension")
-            mainAttributes.putValue(DesktopExtensionManager.ATTR_NAME, "Example extension")
-            mainAttributes.putValue(DesktopExtensionManager.ATTR_VERSION, "1.0.0")
-            mainAttributes.putValue(DesktopExtensionManager.ATTR_API, "1")
+            mainAttributes.putValue(DesktopExtensionManager.ATTR_KON_ID, "example.extension")
+            mainAttributes.putValue(DesktopExtensionManager.ATTR_KON_NAME, "Example extension")
+            mainAttributes.putValue(DesktopExtensionManager.ATTR_KON_VERSION, "1.0.0")
+            mainAttributes.putValue(DesktopExtensionManager.ATTR_KON_API, "1")
         }
         JarOutputStream(Files.newOutputStream(jar), manifest).use { output ->
             output.putNextEntry(JarEntry("example/Extension.class"))
@@ -43,36 +50,36 @@ class DesktopExtensionManagerTest {
 
     @Test
     fun mihonCatalogueAdapterMapsPopularSearchChaptersAndPages() = kotlinx.coroutines.runBlocking {
-        val extension = object : FutonMihonExtension {
+        val extension = object : KonMihonExtension {
             override val id = "test.mihon"
             override val name = "Mihon Test"
             override val version = "1.0"
-            override fun createMihonSources(): List<FutonMihonCatalogueSource> = listOf(
-                object : FutonMihonCatalogueSource {
+            override fun createMihonSources(): List<KonMihonCatalogueSource> = listOf(
+                object : KonMihonCatalogueSource {
                     override val id = "test.source"
                     override val name = "Test Source"
                     override val lang = "en"
                     override val baseUrl = "https://example.org"
                     override val supportsLatest = true
-                    override suspend fun getMangaDetails(manga: FutonMihonManga) =
+                    override suspend fun getMangaDetails(manga: KonMihonManga) =
                         manga.copy(description = "Full details from source", author = "A. Author")
 
                     override suspend fun getPopularManga(page: Int) = listOf(
-                        FutonMihonManga("1", "Popular", "https://example.org/1"),
+                        KonMihonManga("1", "Popular", "https://example.org/1"),
                     )
                     override suspend fun getLatestUpdates(page: Int) = listOf(
-                        FutonMihonManga("2", "Latest", "https://example.org/2"),
+                        KonMihonManga("2", "Latest", "https://example.org/2"),
                     )
                     override suspend fun getSearchManga(
                         query: String,
                         page: Int,
-                        filters: List<FutonDesktopFilter>,
-                    ) = listOf(FutonMihonManga("3", query, "https://example.org/3"))
-                    override suspend fun getChapterList(manga: FutonMihonManga) = listOf(
-                        FutonMihonChapter("c1", "Chapter 1", "https://example.org/1/ch1", 1f),
+                        filters: List<KonDesktopFilter>,
+                    ) = listOf(KonMihonManga("3", query, "https://example.org/3"))
+                    override suspend fun getChapterList(manga: KonMihonManga) = listOf(
+                        KonMihonChapter("c1", "Chapter 1", "https://example.org/1/ch1", 1f),
                     )
-                    override suspend fun getPageList(chapter: FutonMihonChapter) = listOf(
-                        FutonMihonPage(0, imageUrl = "https://example.org/page.jpg"),
+                    override suspend fun getPageList(chapter: KonMihonChapter) = listOf(
+                        KonMihonPage(0, imageUrl = "https://example.org/page.jpg"),
                     )
                 },
             )
@@ -80,7 +87,7 @@ class DesktopExtensionManagerTest {
         val source = extension.createSources().single()
         assertEquals("en", source.language)
         assertEquals("https://example.org", source.baseUrl)
-        val detailed = source.details(FutonDesktopManga("3", "Glass", "https://example.org/3"))
+        val detailed = source.details(KonDesktopManga("3", "Glass", "https://example.org/3"))
         assertEquals("Full details from source", detailed.description)
         assertEquals("A. Author", detailed.author)
         assertEquals("Popular", source.popular(1).single().title)
