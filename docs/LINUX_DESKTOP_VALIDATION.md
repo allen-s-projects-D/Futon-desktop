@@ -1,6 +1,6 @@
 # Linux desktop session validation
 
-The automated workflow checks native GTK startup under X11/Xvfb and under a headless Weston Wayland compositor. These tests do not simulate a complete desktop environment, a physical mixed-DPI monitor setup, or an interactive screen-reader session.
+The automated workflow checks native GTK startup under X11/Xvfb, headless Weston Wayland at compositor-provided 1x and 2x scale, and traversal of the live AT-SPI tree. It also dispatches a futon://open URI through GIO against the installed Debian package. These tests do not simulate a complete desktop environment, real fractional/mixed-DPI monitor transitions, or an interactive Orca speech session.
 
 ## GNOME 50 (Wayland)
 
@@ -8,7 +8,7 @@ The automated workflow checks native GTK startup under X11/Xvfb and under a head
 - Import CBZ, PDF, and EPUB files through the document portal and open each in the native GTK reader. Verify image pages, EPUB text, previous/next navigation, and return to Library.
 - In Manga, search a title, open a chapter, navigate pages, and verify parser cookies/headers, challenge messages, reading progress, and chapter-end tracking updates.
 - In Light novels, browse source catalogues, search a title, open details, verify locked chapters cannot be read or queued, read chapters, download all unlocked chapters, use pause/resume/retry/remove, and reopen a downloaded EPUB from Library. Verify saved progress and source-session cookies.
-- Open futon://open links and futon://library links from another application.
+- Open futon://open links and futon://library links from another application. CI tests futon://open dispatch through GIO on the installed Debian package; repeat on the actual desktop to verify the user-level handler and app chooser.
 - Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving.
 - Test keyboard-only navigation through the sidebar, Home, Library, local reader, Manga, Light novels, Novel reader, Downloads, Extensions, Tracking, Phone Sync, Settings, import, and compatibility hand-off.
 - Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements.
