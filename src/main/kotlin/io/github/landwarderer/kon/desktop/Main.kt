@@ -4700,9 +4700,9 @@ private fun ExtensionManagementScreen(
     var checkingDownload by remember { mutableStateOf(false) }
     var selectedSourceId by remember(nativeSources) { mutableStateOf(nativeSources.firstOrNull()?.id.orEmpty()) }
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.FutonDesktopManga>>(emptyList()) }
-    var chapters by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.FutonDesktopChapter>>(emptyList()) }
-    var selectedManga by remember { mutableStateOf<io.github.landwarderer.kon.desktop.extensions.FutonDesktopManga?>(null) }
+    var results by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.KonDesktopManga>>(emptyList()) }
+    var chapters by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.KonDesktopChapter>>(emptyList()) }
+    var selectedManga by remember { mutableStateOf<io.github.landwarderer.kon.desktop.extensions.KonDesktopManga?>(null) }
     var readingTitle by remember { mutableStateOf<String?>(null) }
     var readingContent by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -4710,7 +4710,7 @@ private fun ExtensionManagementScreen(
     var catalogMode by remember(selectedSourceId) { mutableStateOf("POPULAR") }
     var catalogPage by remember(selectedSourceId) { mutableStateOf(1) }
     var searchFilters by remember(selectedSourceId) {
-        mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.FutonDesktopFilter>>(emptyList())
+        mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.KonDesktopFilter>>(emptyList())
     }
     var filterMenus by remember { mutableStateOf(emptySet<String>()) }
     val selectedSource = sources.firstOrNull { it.id == selectedSourceId }
