@@ -13,7 +13,16 @@ dependencyResolutionManagement {
         google()
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
-        maven("https://jitpack.io")
+        // The parser bundle is published by JitPack, not Maven Central. Restrict its
+        // group to JitPack so transient Central throttling cannot break dependency lookup.
+        exclusiveContent {
+            forRepository {
+                maven("https://jitpack.io")
+            }
+            filter {
+                includeGroup("com.github.clquwu")
+            }
+        }
     }
 }
 
