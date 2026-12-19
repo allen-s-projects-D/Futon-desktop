@@ -81,7 +81,7 @@ class DesktopExtensionManager(
             val name = (attrs.getValue(ATTR_KON_NAME) ?: attrs.getValue(ATTR_NAME))?.trim().orEmpty()
             val version = (attrs.getValue(ATTR_KON_VERSION) ?: attrs.getValue(ATTR_VERSION))?.trim().orEmpty()
             val apiVersion = (attrs.getValue(ATTR_KON_API) ?: attrs.getValue(ATTR_API))?.toIntOrNull()
-                ?: throw IllegalArgumentException("Extension manifest is missing Futon-Extension-API.")
+                ?: throw IllegalArgumentException("Extension manifest is missing Kon-Extension-API (or the legacy Futon-Extension-API key).")
             require(isSafeId(id)) { "Extension ID must use lowercase letters, digits, dots, underscores, or hyphens." }
             require(name.isNotBlank() && name.length <= 120) { "Extension manifest has an invalid display name." }
             require(version.isNotBlank() && version.length <= 64) { "Extension manifest has an invalid version." }
@@ -245,7 +245,7 @@ class DesktopExtensionManager(
                             .toList()
                             .singleOrNull { it.id == candidate.id }
                             ?: throw IllegalStateException(
-                                "JAR must provide exactly one FutonDesktopExtension with ID '" + candidate.id + "'.",
+                                "JAR must provide exactly one KonDesktopExtension (legacy FutonDesktopExtension ABI) with ID '" + candidate.id + "'.",
                             )
                     }.getOrElse { error ->
                         classLoader.close()

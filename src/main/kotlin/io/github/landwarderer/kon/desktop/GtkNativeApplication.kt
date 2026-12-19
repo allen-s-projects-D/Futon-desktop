@@ -3483,6 +3483,40 @@ private fun GtkNativeWorkspace(
                                 "Phone sync runs only after it is enabled and signed in. Local library metadata uses owner-only file permissions where the filesystem supports POSIX permissions.",
                                 wrap = true,
                             )
+                            Label("Project origin and acknowledgements", wrap = true)
+                            Label(
+                                "Kon is an independent Linux-native fork/desktop port of AppFuton/Futon, itself derived from Kotatsu. " +
+                                    "This PC application is not an official AppFuton or Kotatsu release.",
+                                wrap = true,
+                            )
+                            Button(
+                                "AppFuton/Futon source and contributors",
+                                onClick = {
+                                    runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/AppFuton/Futon")) }
+                                        .onFailure { message = "Unable to open the Futon upstream project page: " + (it.message ?: "unknown error") }
+                                },
+                            )
+                            Button(
+                                "Kotatsu source and contributors",
+                                onClick = {
+                                    runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/KotatsuApp/Kotatsu")) }
+                                        .onFailure { message = "Unable to open the Kotatsu upstream project page: " + (it.message ?: "unknown error") }
+                                },
+                            )
+                            Button(
+                                "Kotatsu-Redo parser project",
+                                onClick = {
+                                    runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/Kotatsu-Redo/kotatsu-parsers-redo")) }
+                                        .onFailure { message = "Unable to open the parser project page: " + (it.message ?: "unknown error") }
+                                },
+                            )
+                            Button(
+                                "GNU GPL version 3.0 license",
+                                onClick = {
+                                    runCatching { AwtDesktop.getDesktop().browse(URI("https://www.gnu.org/licenses/gpl-3.0.html")) }
+                                        .onFailure { message = "Unable to open the GPL license page: " + (it.message ?: "unknown error") }
+                                },
+                            )
                             if (!settingsLoaded) {
                                 Label("Loading saved preferences and desktop diagnostics…", wrap = true)
                             } else {

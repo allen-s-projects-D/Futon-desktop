@@ -1,7 +1,11 @@
 package io.github.landwarderer.futon.desktop.extensions
 
 /**
- * Public SPI implemented by trusted, signed JVM extensions for Futon Desktop.
+ * Legacy v1 JVM binary SPI retained for already-published Futon Desktop extension JARs.
+ *
+ * New Kon extension sources should import KonDesktopExtension and the matching KonDesktop*
+ * typealiases from io.github.landwarderer.kon.desktop.extensions. These aliases compile to
+ * this same JVM ABI, so existing ServiceLoader registration and signed JARs remain compatible.
  * Android APK/DEX packages must be ported to this JVM SPI before they can be loaded.
  */
 interface FutonDesktopExtension {
