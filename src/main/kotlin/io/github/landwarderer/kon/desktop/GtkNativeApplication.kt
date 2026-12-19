@@ -1098,6 +1098,7 @@ private fun GtkNativeWorkspace(
         nativeReaderImageBytes = null
         nativeReaderSourceImageBytes = null
         nativeReaderSourcePageImages = emptyList()
+        nativeReaderRenderedPageImages = emptyList()
         nativeReaderVisiblePageCount = 1
         nativeReaderText = null
         nativeReaderControlsVisible = true
