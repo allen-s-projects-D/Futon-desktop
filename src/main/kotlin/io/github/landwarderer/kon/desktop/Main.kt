@@ -1498,7 +1498,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
         Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Kon", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Gold)
+        Text("Kon", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Mint)
         Text("READ WITHOUT LIMITS", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(18.dp))
         listOf(
@@ -1526,7 +1526,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
                 Text(
                     item.label,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    color = if (active) Gold else Color(0xFFE5E0D7),
+                    color = if (active) Mint else Color(0xFFE5E0D7),
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
@@ -1557,7 +1557,7 @@ private fun HomeScreen(
                         OutlinedButton(onClick = onImport) { Text("Import a file") }
                     }
                 }
-                Text("F", color = Gold, fontSize = 84.sp, fontWeight = FontWeight.Bold)
+                Text("K", color = Mint, fontSize = 84.sp, fontWeight = FontWeight.Bold)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1578,7 +1578,7 @@ private fun HomeScreen(
 private fun RowScope.SummaryCard(label: String, value: String) {
     Card(Modifier.widthIn(min = 140.dp).weight(1f)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(value, color = Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = Mint, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(label, color = Muted, fontSize = 12.sp)
         }
     }
@@ -1676,7 +1676,7 @@ private fun MangaResultRow(manga: Manga, onClick: () -> Unit) {
                 Text(manga.source.name, color = Muted, fontSize = 12.sp)
                 Text(manga.authors.joinToString().ifBlank { "Author not listed" }, color = Muted, fontSize = 12.sp)
             }
-            Text("Open", color = Gold)
+            Text("Open", color = Mint)
         }
     }
 }
@@ -1728,7 +1728,7 @@ private fun DetailsScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { onDownload(chapter) }) { Text("Download") }
-                            Text("Read", color = Gold)
+                            Text("Read", color = Mint)
                         }
                     }
                 }
@@ -1866,7 +1866,7 @@ private fun LibraryScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(item.title, fontWeight = FontWeight.Medium)
                                 Text(item.sourceName, color = Muted, fontSize = 11.sp)
-                                Text(if (item.isHistory) "Phone history" else "Phone favorite", color = Gold, fontSize = 11.sp)
+                                Text(if (item.isHistory) "Phone history" else "Phone favorite", color = Mint, fontSize = 11.sp)
                                 if (item.categorySyncIds.isNotEmpty()) {
                                     Text(
                                         categories.filter { it.syncId in item.categorySyncIds }.joinToString { it.title },
@@ -1875,10 +1875,10 @@ private fun LibraryScreen(
                                         maxLines = 1,
                                     )
                                 }
-                                if (item.isPinned) Text("Pinned on phone", color = Gold, fontSize = 10.sp)
+                                if (item.isPinned) Text("Pinned on phone", color = Mint, fontSize = 10.sp)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("Open", color = Gold, fontSize = 11.sp)
+                                Text("Open", color = Mint, fontSize = 11.sp)
                                 if (!item.isHistory) {
                                     TextButton(onClick = { onImportSynced(item) }) { Text("Add locally") }
                                 }
@@ -1957,14 +1957,14 @@ private fun LibraryCategoryRow(
                 Box(
                     Modifier.size(width = 52.dp, height = 68.dp).background(PanelRaised, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
-                ) { Text(item.format?.uppercase() ?: "F", color = Gold, fontSize = 11.sp) }
+                ) { Text(item.format?.uppercase() ?: "F", color = Mint, fontSize = 11.sp) }
             }
             Column(Modifier.weight(1f).clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(item.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(item.sourceName ?: item.format?.uppercase().orEmpty(), color = Muted, fontSize = 11.sp)
                 val assignedNames = categories.filter { it.syncId in item.categorySyncIds }.joinToString { it.title }
                 if (assignedNames.isNotBlank()) {
-                    Text(assignedNames, color = Gold, fontSize = 10.sp, maxLines = 1)
+                    Text(assignedNames, color = Mint, fontSize = 10.sp, maxLines = 1)
                 }
                 if (item.lastReadAt > 0L) {
                     Text(
@@ -2142,7 +2142,7 @@ private fun DownloadsScreen(
                         )
                         status.message?.let { Text(it, color = Muted, fontSize = 11.sp) }
                     }
-                    backgroundServiceMessage?.let { Text(it, color = Gold, fontSize = 11.sp) }
+                    backgroundServiceMessage?.let { Text(it, color = Mint, fontSize = 11.sp) }
                     Text("Network, power and time restrictions are checked before tasks start. Queues and files remain local.", color = Muted, fontSize = 11.sp)
                 }
             }
@@ -2230,7 +2230,7 @@ private fun LibraryRow(item: DesktopLibraryItem, onClick: () -> Unit) {
                 Modifier.size(width = 52.dp, height = 68.dp).background(PanelRaised, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(item.format?.uppercase() ?: "F", color = Gold, fontSize = 11.sp)
+                Text(item.format?.uppercase() ?: "F", color = Mint, fontSize = 11.sp)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2245,7 +2245,7 @@ private fun LibraryRow(item: DesktopLibraryItem, onClick: () -> Unit) {
                     )
                 }
             }
-            Text("Open", color = Gold, fontSize = 12.sp)
+            Text("Open", color = Mint, fontSize = 12.sp)
         }
     }
 }
@@ -3211,7 +3211,7 @@ private fun NovelBrowseScreen(
                                 }
                                 novel.description?.let { Text(it, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 11.sp) }
                             }
-                            Text("Open", color = Gold, fontSize = 12.sp)
+                            Text("Open", color = Mint, fontSize = 12.sp)
                         }
                     }
                 }
@@ -3858,7 +3858,7 @@ private fun SyncScreen(
                     Text("Save the JSON recovery file, then store this recovery code separately (for example, offline). Anyone with both can unlock your encrypted Kon vault.", color = Muted, fontSize = 12.sp)
                     Text("Recovery code", fontWeight = FontWeight.SemiBold)
                     SelectionContainer {
-                        Text(recoveryCode, color = Gold, fontWeight = FontWeight.Bold)
+                        Text(recoveryCode, color = Mint, fontWeight = FontWeight.Bold)
                     }
                     Text("The recovery file does not contain your master password or login token.", color = Muted, fontSize = 11.sp)
                 }
@@ -3889,7 +3889,7 @@ private fun SyncScreen(
         )
     }
 
-    if (state.message != null) Text(state.message, color = Gold, fontSize = 12.sp)
+    if (state.message != null) Text(state.message, color = Mint, fontSize = 12.sp)
         if (state.error != null) Text(state.error, color = Color(0xFFFFB4A9), fontSize = 12.sp)
         Text(
             "Run Sync on both devices after reading or editing your library. Full snapshots preserve Android-only " +
@@ -3975,7 +3975,7 @@ private fun RemoteCover(url: String?, modifier: Modifier = Modifier) {
         )
     } else {
         Box(modifier.background(PanelRaised, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            Text("F", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("K", color = Mint, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -4658,7 +4658,7 @@ private fun SourceAuthenticationScreen(
                             message = "Saved credentials cleared."
                         }) { Text("Clear credentials") }
                     }
-                    message?.let { Text(it, color = Gold, fontSize = 12.sp) }
+                    message?.let { Text(it, color = Mint, fontSize = 12.sp) }
                     testMessage?.let { Text(it, color = Muted, fontSize = 12.sp) }
                 }
             }
@@ -5440,7 +5440,7 @@ private fun ExtensionManagementScreen(
                     Text("Version " + inspected.version + " • API " + inspected.apiVersion)
                     Text("Publisher signing fingerprint (SHA-256):")
                     SelectionContainer {
-                        Text(inspected.signerSha256, color = Gold)
+                        Text(inspected.signerSha256, color = Mint)
                     }
                     Text(
                         "This publisher's code will run with Kon's user-level permissions. Continue only when " +
@@ -5634,7 +5634,7 @@ private fun TrackingScreen(
                     }
                     Text(manager.connectionMessage(selectedService), color = Muted, fontSize = 11.sp)
                 }
-                message?.let { Text(it, color = Gold, fontSize = 12.sp) }
+                message?.let { Text(it, color = Mint, fontSize = 12.sp) }
                 failure?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 12.sp) }
             }
         }
@@ -5716,7 +5716,7 @@ private fun TrackingScreen(
                         val linked = manager.linkedTitle(selectedService, item.id)
                         if (linked != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Currently linked to: " + linked, modifier = Modifier.weight(1f), color = Gold, fontSize = 12.sp)
+                                Text("Currently linked to: " + linked, modifier = Modifier.weight(1f), color = Mint, fontSize = 12.sp)
                                 TextButton(
                                     onClick = {
                                         manager.unlink(selectedService, item.id)
