@@ -62,6 +62,7 @@ import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsSto
 import io.github.landwarderer.futon.desktop.reader.DesktopSpeechService
 import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
 import io.github.landwarderer.futon.desktop.reader.DesktopEInkHardwareController
+import io.github.landwarderer.futon.desktop.reader.DesktopReaderImageRenderer
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager
@@ -75,10 +76,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Desktop as AwtDesktop
-import java.awt.image.BufferedImage
-import java.awt.geom.AffineTransform
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
@@ -114,74 +111,6 @@ private fun escapePangoMarkup(value: String): String = value
     .replace(">", "&gt;")
     .replace("\"", "&quot;")
     .replace("'", "&apos;")
-
-private fun applyReaderPalette(source: BufferedImage, palette: String): BufferedImage {
-    if (palette == "LIGHT") return source
-    val result = BufferedImage(source.width, source.height, BufferedImage.TYPE_INT_ARGB)
-    for (y in 0 until source.height) {
-        for (x in 0 until source.width) {
-            val argb = source.getRGB(x, y)
-            val alpha = (argb ushr 24) and 0xff
-            val red = (argb ushr 16) and 0xff
-            val green = (argb ushr 8) and 0xff
-            val blue = argb and 0xff
-            val (nextRed, nextGreen, nextBlue) = when (palette) {
-                "DARK", "AMOLED" -> Triple(255 - red, 255 - green, 255 - blue)
-                "SEPIA" -> Triple(
-                    (0.393 * red + 0.769 * green + 0.189 * blue).roundToInt().coerceIn(0, 255),
-                    (0.349 * red + 0.686 * green + 0.168 * blue).roundToInt().coerceIn(0, 255),
-                    (0.272 * red + 0.534 * green + 0.131 * blue).roundToInt().coerceIn(0, 255),
-                )
-                else -> Triple(red, green, blue)
-            }
-            result.setRGB(x, y, (alpha shl 24) or (nextRed shl 16) or (nextGreen shl 8) or nextBlue)
-        }
-    }
-    return result
-}
-
-private fun renderReaderBytes(
-    bytes: ByteArray?,
-    settings: DesktopReaderSettings,
-    zoomed: Boolean = false,
-): ByteArray? {
-    if (bytes == null) return null
-    val decoded = DesktopImageDecoder.decode(bytes) ?: return bytes
-    val zoomFactor = if (zoomed) settings.doubleTapZoom else 1f
-    val remainingWidth = (1f - settings.cropPercent / 100f * 2f) / zoomFactor
-    val cropWidth = (decoded.width * remainingWidth).roundToInt().coerceIn(1, decoded.width)
-    val cropHeight = (decoded.height * remainingWidth).roundToInt().coerceIn(1, decoded.height)
-    val cropped = decoded.getSubimage(
-        ((decoded.width - cropWidth) / 2).coerceAtLeast(0),
-        ((decoded.height - cropHeight) / 2).coerceAtLeast(0),
-        cropWidth,
-        cropHeight,
-    )
-    val radians = Math.toRadians(settings.rotationDegrees.toDouble())
-    val cosine = abs(kotlin.math.cos(radians))
-    val sine = abs(kotlin.math.sin(radians))
-    val outputWidth = (cropWidth * cosine + cropHeight * sine).roundToInt().coerceAtLeast(1)
-    val outputHeight = (cropHeight * cosine + cropWidth * sine).roundToInt().coerceAtLeast(1)
-    val rotated = BufferedImage(outputWidth, outputHeight, BufferedImage.TYPE_INT_ARGB)
-    val graphics = rotated.createGraphics()
-    try {
-        val transform = AffineTransform.getTranslateInstance(outputWidth / 2.0, outputHeight / 2.0)
-        transform.rotate(radians)
-        transform.translate(-cropWidth / 2.0, -cropHeight / 2.0)
-        graphics.drawImage(cropped, transform, null)
-    } finally {
-        graphics.dispose()
-    }
-    val colorized = applyReaderPalette(rotated, settings.palette)
-    val rendered = if (settings.einkMode) {
-        DesktopEInkRenderer.render(colorized, settings.einkToneLevels)
-    } else {
-        colorized
-    }
-    val output = ByteArrayOutputStream()
-    check(ImageIO.write(rendered, "png", output)) { "Unable to encode the transformed reader page." }
-    return output.toByteArray()
-}
 
 private enum class NativeSection(val title: String, val description: String) {
     HOME("Home", "Your reading workspace"),
@@ -810,7 +739,7 @@ private fun GtkNativeWorkspace(
         nativeReaderTotalPages = totalPages
         nativeReaderPageIndex = requestedPage
         nativeReaderSourceImageBytes = result.first
-        nativeReaderImageBytes = withContext(Dispatchers.IO) { renderReaderBytes(result.first, settingsForPage) }
+        nativeReaderImageBytes = withContext(Dispatchers.IO) { DesktopReaderImageRenderer.render(result.first, settingsForPage) }
         nativeReaderText = result.second
     }
 
@@ -876,7 +805,7 @@ private fun GtkNativeWorkspace(
         nativeReaderTotalPages = nativeReaderPageUrls.size
         nativeReaderPageIndex = pageIndex
         nativeReaderSourceImageBytes = encodedPng
-        nativeReaderImageBytes = withContext(Dispatchers.IO) { renderReaderBytes(encodedPng, settingsForPage) }
+        nativeReaderImageBytes = withContext(Dispatchers.IO) { DesktopReaderImageRenderer.render(encodedPng, settingsForPage) }
         nativeReaderText = null
         persistNativeRemoteProgress(manga, chapter, pageIndex, nativeReaderPageUrls.size)
         if (pageIndex >= nativeReaderPageUrls.lastIndex) {
@@ -1746,7 +1675,7 @@ private fun GtkNativeWorkspace(
                 nativeReaderSettings = updated
                 val currentPage = nativeReaderSourceImageBytes
                 if (currentPage != null) {
-                    nativeReaderImageBytes = withContext(Dispatchers.IO) { renderReaderBytes(currentPage, updated) }
+                    nativeReaderImageBytes = withContext(Dispatchers.IO) { DesktopReaderImageRenderer.render(currentPage, updated) }
                 }
                 settingsError = null
                 message = "Reader preferences saved."
@@ -2390,7 +2319,7 @@ private fun GtkNativeWorkspace(
                                                                 if (original != null) {
                                                                     scope.launch {
                                                                         nativeReaderImageBytes = withContext(Dispatchers.IO) {
-                                                                            renderReaderBytes(original, nativeReaderSettings, nativeReaderZoomed)
+                                                                            DesktopReaderImageRenderer.render(original, nativeReaderSettings, nativeReaderZoomed)
                                                                         }
                                                                     }
                                                                 }
