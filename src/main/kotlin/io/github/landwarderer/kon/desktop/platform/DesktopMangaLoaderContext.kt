@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.platform
+package io.github.landwarderer.kon.desktop.platform
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,13 +21,13 @@ import org.koitharu.kotatsu.parsers.config.MangaSourceConfig
 import org.koitharu.kotatsu.parsers.core.ParsersBundleImpl
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
-import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
-import io.github.landwarderer.futon.desktop.source.DesktopSourceConfigStore
+import io.github.landwarderer.kon.desktop.source.DesktopSourceSessionManager
+import io.github.landwarderer.kon.desktop.source.DesktopSourceConfigStore
 import org.koitharu.kotatsu.parsers.network.UserAgents
 import org.koitharu.kotatsu.parsers.util.requireBody
 import java.awt.Desktop
 import java.awt.image.BufferedImage
-import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
+import io.github.landwarderer.kon.desktop.media.DesktopImageDecoder
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -56,7 +56,7 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
 
     private fun sourceOwnsRequestHost(sourceName: String, requestHost: String): Boolean {
         val domain = sourceDomains[sourceName] ?: return false
-        return io.github.landwarderer.futon.desktop.source.isSourceHostOrSubdomain(domain, requestHost)
+        return io.github.landwarderer.kon.desktop.source.isSourceHostOrSubdomain(domain, requestHost)
     }
     override val cookieJar: CookieJar = DesktopCookieJar()
 
@@ -104,7 +104,7 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
             engine.eval(script)?.toString()?.takeUnless { it.isBlank() || it == "null" }
         }
         return withContext(Dispatchers.IO) {
-            val worker = Thread(task, "futon-source-script").apply {
+            val worker = Thread(task, "kon-source-script").apply {
                 isDaemon = true
                 start()
             }
@@ -123,7 +123,7 @@ class DesktopMangaLoaderContext : MangaLoaderContext() {
     override fun getDefaultUserAgent(): String = UserAgents.FIREFOX_DESKTOP
 
     override fun requestBrowserAction(parser: org.koitharu.kotatsu.parsers.MangaParser, url: String): Nothing {
-        val browserUri = io.github.landwarderer.futon.desktop.source.sourceBrowserActionUri(parser.domain, url)
+        val browserUri = io.github.landwarderer.kon.desktop.source.sourceBrowserActionUri(parser.domain, url)
         runCatching {
             check(Desktop.isDesktopSupported()) { "A desktop browser is not available" }
             Desktop.getDesktop().browse(browserUri)

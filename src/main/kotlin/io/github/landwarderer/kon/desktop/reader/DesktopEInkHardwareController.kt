@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import java.awt.image.BufferedImage
 import java.io.IOException
@@ -12,7 +12,7 @@ import javax.imageio.ImageIO
 /**
  * Optional bridge to a device-specific FBInk build.
  *
- * Generic Linux FBInk builds do not expose E-Ink waveform controls. Futon probes the
+ * Generic Linux FBInk builds do not expose E-Ink waveform controls. Kon probes the
  * installed binary and only enables hardware refresh when image drawing and waveform
  * selection are both advertised by that device-specific build.
  */
@@ -52,11 +52,11 @@ object DesktopEInkHardwareController {
                 "Install a device-specific FBInk build and set FUTON_FBINK to its executable path."
         }
 
-        val imageFile = Files.createTempFile("futon-eink-page-", ".png")
+        val imageFile = Files.createTempFile("kon-eink-page-", ".png")
         try {
             restrictPermissions(imageFile)
             check(ImageIO.write(image, "png", imageFile.toFile())) {
-                "Futon could not encode the page for the E-Ink framebuffer."
+                "Kon could not encode the page for the E-Ink framebuffer."
             }
 
             val command = buildList {
@@ -78,7 +78,7 @@ object DesktopEInkHardwareController {
         System.getenv("FUTON_FBINK")?.takeIf { it.isNotBlank() } ?: "fbink"
 
     private fun execute(command: List<String>, timeoutSeconds: Long): String {
-        val outputFile = Files.createTempFile("futon-fbink-", ".log")
+        val outputFile = Files.createTempFile("kon-fbink-", ".log")
         try {
             val process = try {
                 ProcessBuilder(command)

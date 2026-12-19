@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.platform
+package io.github.landwarderer.kon.desktop.platform
 
 import java.awt.EventQueue
 import java.awt.FileDialog

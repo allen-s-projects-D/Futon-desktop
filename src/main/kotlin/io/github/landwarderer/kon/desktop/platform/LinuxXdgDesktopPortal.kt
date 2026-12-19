@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.platform
+package io.github.landwarderer.kon.desktop.platform
 
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.annotations.DBusInterfaceName

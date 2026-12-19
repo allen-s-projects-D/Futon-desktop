@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.platform
+package io.github.landwarderer.kon.desktop.platform
 
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 object LinuxDesktopNotifications {
     private const val PORTAL_SERVICE = "org.freedesktop.portal.Desktop"
     private const val PORTAL_PATH = "/org/freedesktop/portal/desktop"
-    private const val NOTIFICATION_ID = "futon-download"
+    private const val NOTIFICATION_ID = "kon-download"
 
     fun send(title: String, body: String, urgent: Boolean = false) {
         if (title.isBlank()) return
@@ -54,15 +54,15 @@ object LinuxDesktopNotifications {
             val hints = if (urgent) {
                 mapOf(
                     "urgency" to Variant(2.toByte()),
-                    "desktop-entry" to Variant("io.github.landwarderer.futon"),
+                    "desktop-entry" to Variant("io.github.landwarderer.kon"),
                 )
             } else {
-                mapOf("desktop-entry" to Variant("io.github.landwarderer.futon"))
+                mapOf("desktop-entry" to Variant("io.github.landwarderer.kon"))
             }
             daemon.Notify(
-                "Futon",
+                "Kon",
                 UInt32(0),
-                "io.github.landwarderer.futon",
+                "io.github.landwarderer.kon",
                 title,
                 body,
                 emptyList(),
@@ -76,8 +76,8 @@ object LinuxDesktopNotifications {
         runCatching {
             val command = mutableListOf(
                 "notify-send",
-                "--app-name=Futon",
-                "--icon=io.github.landwarderer.futon",
+                "--app-name=Kon",
+                "--icon=io.github.landwarderer.kon",
             )
             if (urgent) command += "--urgency=critical"
             command += title
