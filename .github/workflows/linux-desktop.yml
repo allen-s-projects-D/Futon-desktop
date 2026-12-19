@@ -398,9 +398,9 @@ jobs:
             opensuse/tumbleweed:latest bash -lc '
               set -euo pipefail
               zypper --non-interactive refresh
-              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.opensuse.x86_64.rpm" -print -quit)"
-              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.opensuse.x86_64.rpm" -print -quit)"
-              test -n "$OLD_RPM" && test -n "$NEW_RPM"
+              OLD_RPM="/artifacts/futon-9.9.9-1.opensuse.x86_64.rpm"
+              NEW_RPM="/artifacts/futon-10.0.0-1.opensuse.x86_64.rpm"
+              test -f "$OLD_RPM" && test -f "$NEW_RPM"
               zypper --non-interactive install "$OLD_RPM"
               mkdir -p "$HOME/.local/share/futon"
               printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/futon/upgrade-sentinel"
