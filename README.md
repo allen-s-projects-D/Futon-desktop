@@ -151,7 +151,7 @@ The app image includes Java, but host graphics/window-system libraries are still
 
 ## Rebrand compatibility
 
-The Debian/RPM packages install Kon as the primary launcher, Flatpak ID, application ID, and data directory. They also provide a futon command/path alias and a hidden legacy desktop handler for existing integrations. Kon accepts both kon:// and legacy futon:// links. On first start, existing ~/.local/share/futon data is moved into Kon's data directory when no Kon data exists; when both directories already exist, only missing files are copied and the legacy directory is retained as a recovery copy. Existing Futon Secret Service entries are read as a fallback and are removed when the matching Kon credential is deleted.
+The Debian/RPM packages install Kon as the primary launcher, Flatpak ID, application ID, and data directory. They also provide a futon command/path alias and a hidden legacy desktop handler for existing integrations. Kon accepts both kon:// and legacy futon:// links. On first start, a link-free ~/.local/share/futon tree is moved into Kon's data directory. If the legacy tree contains symbolic links, Kon copies regular files/directories without following links and retains the original directory as a recovery copy. When Kon data already exists, only missing files are copied and the legacy directory is retained. Existing Futon Secret Service entries are read as a fallback and are removed when the matching Kon credential is deleted.
 
 ## First launch and use
 

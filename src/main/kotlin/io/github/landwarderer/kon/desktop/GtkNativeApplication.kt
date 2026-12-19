@@ -392,27 +392,6 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    fun openLightNovelDetails(novel: DesktopNovel) {
-        if (isNovelBusy) return
-        scope.launch {
-            isNovelBusy = true
-            novelError = null
-            try {
-                val details = withContext(Dispatchers.IO) { novelService.details(novel) }
-                selectedNovelDetails = details
-                withContext(Dispatchers.IO) { libraryStore.trackNovel(details.novel) }
-                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
-                message = "Loaded " + novel.title + "."
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                novelError = failure.message ?: "Unable to load this light novel."
-            } finally {
-                isNovelBusy = false
-            }
-        }
-    }
-
     fun readLightNovelChapter(index: Int) {
         val details = selectedNovelDetails ?: return
         val chapter = details.chapters.getOrNull(index) ?: return
@@ -449,6 +428,54 @@ private fun GtkNativeWorkspace(
                 novelError = failure.message ?: "Unable to read this light-novel chapter."
             } finally {
                 isNovelBusy = false
+            }
+        }
+    }
+
+    fun openLightNovelDetails(novel: DesktopNovel, resumeItem: DesktopLibraryItem? = null) {
+        if (isNovelBusy) return
+        scope.launch {
+            isNovelBusy = true
+            novelError = null
+            var resumeChapterIndex: Int? = null
+            var detailsLoaded = false
+            try {
+                val details = withContext(Dispatchers.IO) { novelService.details(novel) }
+                selectedNovelDetails = details
+                withContext(Dispatchers.IO) { libraryStore.trackNovel(details.novel) }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                if (resumeItem != null) {
+                    val savedTitleIndex = resumeItem.chapterTitle
+                        ?.takeIf(String::isNotBlank)
+                        ?.let { savedTitle ->
+                            details.chapters.indexOfFirst {
+                                it.title.equals(savedTitle, ignoreCase = true)
+                            }.takeIf { it >= 0 }
+                        }
+                    val savedIndex = if (resumeItem.pageCount > 0) {
+                        resumeItem.chapterId.toInt().takeIf { it in details.chapters.indices }
+                    } else {
+                        null
+                    }
+                    resumeChapterIndex = savedTitleIndex ?: savedIndex
+                }
+                detailsLoaded = true
+                message = "Loaded " + novel.title + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                novelError = failure.message ?: "Unable to load this light novel."
+            } finally {
+                isNovelBusy = false
+            }
+
+            if (resumeItem != null && detailsLoaded) {
+                val savedIndex = resumeChapterIndex
+                if (savedIndex != null) {
+                    readLightNovelChapter(savedIndex)
+                } else {
+                    novelError = "The saved light-novel chapter is no longer listed by this source."
+                }
             }
         }
     }
@@ -858,7 +885,10 @@ private fun GtkNativeWorkspace(
             DesktopMediaService.pageCount(item)
         }
         require(totalPages > 0) { "This document does not contain readable pages." }
-        val firstPage = requestedPage.coerceIn(0, totalPages - 1)
+        val firstPage = DesktopReaderLayout.normalizePageIndex(
+            requestedPage.coerceIn(0, totalPages - 1),
+            settingsForPage,
+        )
         val pagesToLoad = DesktopReaderLayout.batchSize(settingsForPage)
         val pageIndices = (firstPage until minOf(firstPage + pagesToLoad, totalPages)).toList()
         nativeReaderImageBytes = null
@@ -910,7 +940,7 @@ private fun GtkNativeWorkspace(
             libraryStore.trackRemote(manga)
             libraryStore.updateProgress(
                 id = DesktopLibraryStore.remoteId(manga),
-                chapterTitle = chapter.name,
+                chapterTitle = chapter.title,
                 pageIndex = pageIndex,
                 pageCount = pageCount,
                 chapterId = chapter.id,
@@ -925,7 +955,7 @@ private fun GtkNativeWorkspace(
     suspend fun updateNativeRemoteTrackingProgress(manga: Manga, chapter: MangaChapter) {
         val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
             ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
-                .find(chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                .find(chapter.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: 0
         if (chapterNumber <= 0) return
         val manager = scrobblingManager ?: withContext(Dispatchers.IO) {
@@ -992,8 +1022,9 @@ private fun GtkNativeWorkspace(
         val settingsForPage = nativeReaderSettings
         val pageUrls = nativeReaderPageUrls
         require(pageIndex in pageUrls.indices) { "Remote manga page $pageIndex does not exist." }
+        val firstPage = DesktopReaderLayout.normalizePageIndex(pageIndex, settingsForPage)
         val pagesToLoad = DesktopReaderLayout.batchSize(settingsForPage)
-        val pageIndices = (pageIndex until minOf(pageIndex + pagesToLoad, pageUrls.size)).toList()
+        val pageIndices = (firstPage until minOf(firstPage + pagesToLoad, pageUrls.size)).toList()
         val encodedPages = withContext(Dispatchers.IO) {
             var batchEncodedBytes = 0L
             var batchPixels = 0L
@@ -1042,7 +1073,7 @@ private fun GtkNativeWorkspace(
             }
         }
         nativeReaderTotalPages = pageUrls.size
-        nativeReaderPageIndex = pageIndex
+        nativeReaderPageIndex = firstPage
         nativeReaderVisiblePageCount = pageIndices.size
         nativeReaderSourcePageImages = encodedPages
         nativeReaderSourceImageBytes = encodedPages.firstOrNull()
@@ -1051,9 +1082,8 @@ private fun GtkNativeWorkspace(
         }
         nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
         nativeReaderText = null
-        val displayMode = nativeReaderDisplayMode(settingsForPage)
         val progressPageIndex = DesktopReaderLayout.progressPageIndex(
-            firstPageIndex = pageIndex,
+            firstPageIndex = firstPage,
             lastPageIndex = pageIndices.last(),
             settings = settingsForPage,
         )
@@ -1105,7 +1135,7 @@ private fun GtkNativeWorkspace(
                 nativeReaderPageIndex = firstPage
                 section = NativeSection.READER
                 loadNativeRemoteReaderPage(firstPage)
-                message = "Opened " + manga.title + " · " + chapter.name + "."
+                message = "Opened " + manga.title + " · " + chapter.title + "."
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -1326,7 +1356,7 @@ private fun GtkNativeWorkspace(
                 val savedChapter = availableChapters.orEmpty().firstOrNull { it.id == resumeItem.chapterId }
                     ?: availableChapters.orEmpty().firstOrNull {
                         !resumeItem.chapterTitle.isNullOrBlank() &&
-                            it.name.equals(resumeItem.chapterTitle, ignoreCase = true)
+                            it.title.equals(resumeItem.chapterTitle, ignoreCase = true)
                     }
                 if (savedChapter != null) {
                     openRemoteMangaChapter(manga, savedChapter, resumeItem.pageIndex)
@@ -1360,11 +1390,12 @@ private fun GtkNativeWorkspace(
                     url = item.url,
                     coverUrl = item.coverUrl,
                 ),
+                resumeItem = item,
             )
             return
         }
 
-        val source = mangaSources.firstOrNull { it.name == item.sourceName } as? ParserMangaSource
+        val source = mangaSources.firstOrNull { it.name == item.sourceName }
         val mangaId = item.id.substringAfterLast(':').toLongOrNull()
         val mangaUrl = item.url
         if (source != null && mangaId != null && !mangaUrl.isNullOrBlank()) {
@@ -2664,7 +2695,7 @@ private fun GtkNativeWorkspace(
                                     VerticalBox(spacing = 8) {
                                         details.chapters.orEmpty().forEach { chapter ->
                                             VerticalBox(spacing = 4) {
-                                                Label(chapter.name, wrap = true)
+                                                Label(chapter.title, wrap = true)
                                                 Button(
                                                     "Read chapter",
                                                     onClick = { openRemoteMangaChapter(details, chapter) },
@@ -2693,7 +2724,7 @@ private fun GtkNativeWorkspace(
                                 Button("Return to library", onClick = { section = NativeSection.LIBRARY })
                             } else {
                                 Label(
-                                    item?.title ?: (remoteManga?.title.orEmpty() + " · " + remoteChapter?.name.orEmpty()),
+                                    item?.title ?: (remoteManga?.title.orEmpty() + " · " + remoteChapter?.title.orEmpty()),
                                     wrap = true,
                                 )
                                 Button(

@@ -1,6 +1,7 @@
 package io.github.landwarderer.futon.desktop.extensions
 
 import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionManager
+import io.github.landwarderer.kon.desktop.extensions.KonDesktopExtension
 import io.github.landwarderer.kon.desktop.extensions.KonDesktopFilter
 import io.github.landwarderer.kon.desktop.extensions.KonDesktopManga
 import io.github.landwarderer.kon.desktop.extensions.KonMihonCatalogueSource
@@ -18,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class DesktopExtensionManagerTest {
     @Test
@@ -45,6 +47,34 @@ class DesktopExtensionManagerTest {
         }
         val manager = DesktopExtensionManager(directory.resolve("data"))
         assertFailsWith<IllegalArgumentException> { manager.inspect(jar) }
+        manager.close()
+    }
+
+    @Test
+    fun konExtensionAliasRetainsTheFutonV1JvmInterface() {
+        assertEquals(FutonDesktopExtension::class.java, KonDesktopExtension::class.java)
+    }
+
+    @Test
+    fun existingFutonV1ManifestAttributesAreAccepted() {
+        val directory = Files.createTempDirectory("kon-legacy-extension-test")
+        val jar = directory.resolve("legacy-futon-extension.jar")
+        val manifest = Manifest().apply {
+            mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+            mainAttributes.putValue("Futon-Extension-Id", "legacy.reader")
+            mainAttributes.putValue("Futon-Extension-Name", "Legacy reader")
+            mainAttributes.putValue("Futon-Extension-Version", "1.0.0")
+            mainAttributes.putValue("Futon-Extension-API", "1")
+        }
+        JarOutputStream(Files.newOutputStream(jar), manifest).use { output ->
+            output.putNextEntry(JarEntry("legacy/Extension.class"))
+            output.write(byteArrayOf(1, 2, 3))
+            output.closeEntry()
+        }
+
+        val manager = DesktopExtensionManager(directory.resolve("data"))
+        val failure = assertFailsWith<IllegalArgumentException> { manager.inspect(jar) }
+        assertTrue(failure.message.orEmpty().contains("Extension JAR must be signed."))
         manager.close()
     }
 
