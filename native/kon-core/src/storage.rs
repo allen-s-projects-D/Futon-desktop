@@ -840,6 +840,20 @@ mod tests {
         database.save_progress(progress("source-a", "42", "chapter-1", 4)).await.unwrap();
         database.save_progress(progress("source-b", "42", "chapter-1", 9)).await.unwrap();
 
+        // Titles and reading data must not appear as plaintext in the database or WAL.
+        let marker = b"Title from source-a";
+        for entry in fs::read_dir(path.parent().unwrap()).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                let bytes = fs::read(entry.path()).unwrap();
+                assert!(
+                    !bytes.windows(marker.len()).any(|window| window == marker),
+                    "unencrypted user metadata found in {}",
+                    entry.path().display()
+                );
+            }
+        }
+
         let first = database.get_progress(WorkId {
             source_id: SourceId("source-a".into()),
             remote_id: "42".into(),
