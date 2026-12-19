@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import java.awt.image.BufferedImage
 import java.nio.file.Files
@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class DesktopEInkHardwareControllerTest {
     @Test
     fun reportsUnavailableWhenGenericBuildDoesNotExposeWaveformControl() {
-        val directory = Files.createTempDirectory("futon-fbink-generic")
+        val directory = Files.createTempDirectory("kon-fbink-generic")
         val executable = directory.resolve("fbink")
         val dollar = '$'
         writeExecutable(
@@ -32,7 +32,7 @@ class DesktopEInkHardwareControllerTest {
 
     @Test
     fun sendsRenderedPngAndSelectedWaveformToDeviceBinary() {
-        val directory = Files.createTempDirectory("futon-fbink-device")
+        val directory = Files.createTempDirectory("kon-fbink-device")
         val executable = directory.resolve("fbink")
         val argumentsFile = directory.resolve("arguments.txt")
         val dollar = '$'

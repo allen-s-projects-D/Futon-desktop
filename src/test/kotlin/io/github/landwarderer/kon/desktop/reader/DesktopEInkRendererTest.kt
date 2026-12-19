@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.reader
+package io.github.landwarderer.kon.desktop.reader
 
 import java.awt.image.BufferedImage
 import kotlin.test.Test

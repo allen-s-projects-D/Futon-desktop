@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.novel
+package io.github.landwarderer.kon.desktop.novel
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,8 +13,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import io.github.landwarderer.futon.desktop.security.InMemoryDesktopSecretStore
-import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
+import io.github.landwarderer.kon.desktop.security.InMemoryDesktopSecretStore
+import io.github.landwarderer.kon.desktop.source.DesktopSourceSessionManager
 import okhttp3.Cookie
 import java.io.IOException
 

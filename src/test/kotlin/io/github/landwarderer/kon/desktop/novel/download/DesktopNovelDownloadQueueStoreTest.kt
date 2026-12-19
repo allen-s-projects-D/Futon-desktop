@@ -1,10 +1,10 @@
-package io.github.landwarderer.futon.desktop.novel.download
+package io.github.landwarderer.kon.desktop.novel.download
 
 import java.nio.file.Files
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
-import io.github.landwarderer.futon.desktop.media.DesktopMediaService
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
-import io.github.landwarderer.futon.desktop.novel.requireNovelChapterDownloadable
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.media.DesktopMediaService
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.kon.desktop.novel.requireNovelChapterDownloadable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -25,7 +25,7 @@ class DesktopNovelDownloadQueueStoreTest {
 
     @Test
     fun interruptedQueueItemsAreResetForRestart() {
-        val directory = Files.createTempDirectory("futon-novel-downloads")
+        val directory = Files.createTempDirectory("kon-novel-downloads")
         val store = DesktopNovelDownloadQueueStore(directory.resolve("queue.json"))
         val item = DesktopNovelDownloadItem(
             id = "source:chapter",
@@ -51,7 +51,7 @@ class DesktopNovelDownloadQueueStoreTest {
 
     @Test
     fun corruptQueueIsNeverSilentlyReplaced() {
-        val directory = Files.createTempDirectory("futon-novel-corrupt")
+        val directory = Files.createTempDirectory("kon-novel-corrupt")
         Files.createDirectories(directory)
         val path = directory.resolve("queue.json")
         Files.writeString(path, "{broken")
@@ -61,7 +61,7 @@ class DesktopNovelDownloadQueueStoreTest {
     }
     @Test
     fun downloadedNovelEpubOpensThroughTheSharedDesktopReader() {
-        val directory = Files.createTempDirectory("futon-novel-epub")
+        val directory = Files.createTempDirectory("kon-novel-epub")
         val epub = directory.resolve("chapter.epub")
         DesktopNovelDownloadManager.createEpub(epub, "A Novel & Chapter 1", "First paragraph.\n\nSecond paragraph with <literal> text.")
 
