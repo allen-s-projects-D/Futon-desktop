@@ -33,6 +33,16 @@ class DesktopSourceConfigStoreTest {
     }
 
     @Test
+    fun previouslySavedCloudflareInterceptionIsNeverEnabled() {
+        val store = DesktopSourceConfigStore(Files.createTempDirectory("futon-source-config-challenge"))
+        store.put("Reader", "intercept_cloudflare", "true")
+
+        val parserConfig = store.createConfig("Reader")
+        assertEquals(false, parserConfig[org.koitharu.kotatsu.parsers.config.ConfigKey.InterceptCloudflare(true)])
+        assertEquals("true", store.get("Reader", "intercept_cloudflare"))
+    }
+
+    @Test
     fun corruptConfigIsNotOverwritten() {
         val directory = Files.createTempDirectory("futon-source-config-corrupt")
         val file = directory.resolve("source-config.json")

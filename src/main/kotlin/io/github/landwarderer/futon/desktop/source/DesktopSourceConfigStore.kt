@@ -118,6 +118,8 @@ private class PersistentMangaSourceConfig(
 ) : MangaSourceConfig {
     @Suppress("UNCHECKED_CAST")
     override fun <T> get(key: ConfigKey<T>): T {
+        // This option is intentionally ignored: automatic Cloudflare/CAPTCHA bypass is unsupported.
+        if (key is ConfigKey.InterceptCloudflare) return false as T
         val raw = store.get(sourceName, key.key) ?: return key.defaultValue
         val parsed: Any? = when (key.defaultValue) {
             is Boolean -> raw.toBooleanStrictOrNull() ?: key.defaultValue
