@@ -1,50 +1,59 @@
 # Kon — agent guide
 
-Kon is an independent Linux-native PC fork/port of AppFuton/Futon, itself derived from Kotatsu. The repository root is the application root. Preserve attribution and GPL-3.0-only notices in NOTICE.md and LICENSE.
+Kon is an independent Linux-first desktop fork derived from AppFuton/Futon and Kotatsu.
+Preserve upstream attribution and GPL-3.0-only notices in NOTICE.md and LICENSE.
 
-## Product and architecture boundaries
+## Target architecture
 
-- Application: Kotlin/JVM with a GTK4/Libadwaita-native Linux shell and a Compose Desktop compatibility workspace.
-- Current packaging target: Linux x86-64 and ARM64.
-- Build/runtime JDK: 25. Kotlin bytecode is configured for the project's selected JVM toolchain. Compose Desktop native image packaging uses JEP 493 runtime-image linking. Keep `includeAllModules` disabled so the linked application image does not request `jdk.jlink`.
-- There is no Android app module, Android SDK, Android framework dependency, Android manifest, Android lifecycle, or Android Gradle plugin in this repository. `androidx.compose.*` imports are permitted because Compose Multiplatform uses that namespace; Android-only AndroidX libraries are not.
-- Do not copy Android Activities, Fragments, Services, ViewModels, Hilt modules, Room DAOs, WorkManager workers, Android resources, Android-only AndroidX components, or Android build configuration into this project. Compose Multiplatform UI/runtime artifacts under `androidx.compose.*` are allowed.
-- Keep Kon desktop implementations under `src/main/kotlin/io/github/landwarderer/kon/desktop/`. The legacy `io.github.landwarderer.futon.desktop.extensions` package is retained solely as the binary-compatible v1 extension SPI for existing Futon desktop extension JARs; new internal services live under the Kon namespace.
-- Desktop storage, scheduling, credential handling, media decoding, readers, and extensions must use JVM/Linux desktop facilities.
-- Shared protocol compatibility (for example, encrypted vault sync) is allowed, but it must not require Android source code or runtime libraries.
-- Mihon/Tachiyomi APK and DEX compatibility is external: a separately installed Suwayomi-Server runs those extensions with its own Java 21+ runtime. Kon only connects through the server API.
-- Extension JARs execute in-process with the current user's permissions. Preserve checksum/signature verification and explicit signer trust; do not describe this as a sandbox.
+- Target implementation: Rust application/runtime with GTK4 and Libadwaita via gtk-rs.
+- New business logic, networking, persistence, source adapters, sync, downloads, media
+  processing, and security policy must be implemented in Rust under native/.
+- native/kon-core is platform-independent domain and infrastructure code.
+  native/kon-app is the GTK4/Libadwaita shell and Linux integration adapter.
+- The existing Kotlin/JVM tree is migration reference and temporary fallback only. Do not
+  add product features to Kotlin unless required to keep the current fallback working.
+  Do not remove old features until their Rust replacements pass feature-specific tests
+  and the parity checklist.
+- No Android application module, SDK, framework, manifest, or runtime dependency belongs
+  in Kon.
+- Preserve the Futon Android sync wire contract as an independent Rust implementation.
+  Never copy Android Activities, Fragments, Services, ViewModels, Hilt, Room DAOs,
+  WorkManager, Android resources, or Android-only AndroidX components into Kon.
+- Mihon/Tachiyomi APK and DEX compatibility, if retained, must remain an isolated external
+  Suwayomi-Server integration. Never execute Android bytecode in-process.
 
-## Build and test
+## Linux integration
 
-Use JDK 25 and the Gradle wrapper:
+- Prefer GTK4/Libadwaita, GDK, GIO, XDG portals, Secret Service, system notifications,
+  and standard Linux MIME/URI conventions.
+- Keep kon-core independent of GTK so core tests run headlessly.
+- Use XDG data/config/cache/state directories and honor Flatpak document grants.
+- New source/download traffic uses the shared Rust networking policy and supports direct,
+  system proxy, HTTP proxy, SOCKS5H, and opt-in Tor routes.
+- Tor must never silently fall back to direct networking. Sync endpoints require HTTPS.
 
-```bash
-./gradlew --no-daemon test check
-./gradlew --no-daemon run
-./gradlew --no-daemon createDistributable
-bash scripts/package-linux-native.sh 10.0.0 fedora
-bash scripts/package-linux-native.sh 10.0.0 opensuse
-```
+## Security and content policy
 
-The Linux CI workflow additionally assembles AppImage, Flatpak, and portable tar.gz artifacts and runs CLI/package smoke checks.
+- Never log passwords, tokens, cookies, authorization headers, proxy credentials, decrypted
+  vault material, or private reading history.
+- No plaintext secret fallback. Use a Linux secure secret backend with explicit errors
+  when unavailable.
+- Bound untrusted responses, archive extraction, image dimensions, decompression, process
+  output, and concurrent work.
+- Preserve TLS certificate verification; do not add insecure-TLS toggles as a workaround.
+- Content filtering is user-configurable. Local classification must not transmit content
+  or history to third parties. Do not claim model accuracy without labeled evaluation.
+- CAPTCHA bypass and source access-control evasion are unsupported. Manual auth and
+  user-provided cookies/headers are acceptable.
 
-## Code conventions
+## Rust conventions and verification
 
-- Kotlin official style, four-space indentation, trailing commas in multiline declarations.
-- Keep I/O off the Compose UI thread; use coroutines with explicit dispatchers.
-- Preserve coroutine cancellation; rethrow `CancellationException`.
-- Validate untrusted URLs, archive contents, extension manifests, signatures, and decoded image dimensions.
-- Restrict permissions on credential, token, cookie, and cache files where POSIX permissions are available.
-- Bound image sizes, process timeouts, network payloads, and external command output.
-- Keep optional external integrations optional and report their unavailability accurately.
-- Do not invent provider metadata when the provider and exact-title supplemental source do not return it.
-- CAPTCHA bypass is intentionally unsupported. Support manual authentication and cookie/header entry instead.
+Use stable Rust, edition 2024, rustfmt, and Clippy. Prefer small domain modules, typed IDs,
+structured errors, cancellation-safe async work, and tests for security edges.
 
-## Verification
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace --all-targets
+    cargo run -p kon-app
 
-- Add or update JVM unit tests for changed behavior.
-- Run `./gradlew test check`.
-- For packaging, run `./gradlew createDistributable`, then `bash scripts/package-linux-native.sh 10.0.0 fedora` and `bash scripts/package-linux-native.sh 10.0.0 opensuse`.
-- Shell scripts must pass `bash -n` and their corresponding script tests.
-- Hardware-dependent E-Ink refresh quality must be called unverified unless tested on the actual reader.
+Preserve upstream credits, licenses, and attribution for all migrated code.
