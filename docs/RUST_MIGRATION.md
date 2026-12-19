@@ -1,0 +1,90 @@
+# Rust-native migration
+
+## Target architecture
+
+Kon is moving from a Kotlin/JVM desktop application to a Rust application with GTK4 and
+Libadwaita bindings. The previous Kotlin implementation remains available during migration
+as a feature reference and temporary compatibility fallback. Do not remove it until the
+corresponding Rust feature has replacement coverage and passes the parity checklist.
+
+The target is a Linux-first application, not a wrapper around the Android app:
+
+- Rust owns application lifecycle, domain models, networking, storage, sync, content policy,
+  downloads, source adapters, indexing, and reader orchestration.
+- GTK4/Libadwaita owns the desktop interface and accessibility surface.
+- Linux integration uses XDG portals, Secret Service, notifications, and systemd user
+  services where available.
+- Android remains an independent client. Shared sync is implemented from a documented
+  wire contract, not by embedding Android code or runtime libraries.
+
+## Feature migration order
+
+1. Foundations: stable source-scoped IDs, structured errors, bounded async networking,
+   secure secret interfaces, SQLite storage, sync protocol, and regression fixtures.
+2. Source system: parser catalogue, source capabilities, authentication, cookies/headers,
+   source filters, novels, tracking metadata, and source update process.
+3. Library and sync: manga/novel library, local imports, categories, favorites, tags,
+   history, reading positions, bookmarks, tombstones, conflicts, and recovery.
+4. Media: image decoding, download queue, archive validation, CBZ/PDF/EPUB, page caching,
+   manga/novel readers, Webtoon/spread layouts, E-Ink, and TTS.
+5. Desktop parity: extension security, notifications, accessibility, settings, data
+   migration, package lifecycle, Wayland/HiDPI, and power/network constraints.
+
+## Futon phone interoperability
+
+The Android client's sync protocol is a compatibility requirement:
+
+- api/auth/params, api/auth/register, api/auth/login, api/auth/me,
+  api/auth/rotate-password
+- api/vault/sync and api/vault/sync/meta
+- api/items with cursor/since pagination, per-record ciphertext, and tombstones
+- Argon2id v=19, HKDF-SHA256 using auth and enc info strings, AES-256-GCM,
+  Zstandard level 3, FSK1 snapshot header, and the existing AAD strings
+
+The Rust implementation must add shared binary and JSON fixtures captured from upstream
+Android/client tests. Unit round trips alone are not proof. Unknown snapshot sections must
+survive read/merge/write. Every remote record key must preserve source identity where
+needed. Android-only settings and records may be retained even if Kon does not render them.
+
+The initial Rust sync crate implements the core cryptographic and HTTP wire formats.
+Cross-client fixtures, password rotation/recovery UX, keyring storage, full conflict
+orchestration, and complete record mapping remain required before it replaces old sync.
+
+## Networking, proxies, and Tor
+
+Use reusable asynchronous clients with connection pooling, bounded timeouts and response
+sizes, HTTP/2 where available, and rustls TLS. Network routes are explicit: direct, system
+proxy, HTTP proxy, SOCKS5H, or Tor SOCKS5H. SOCKS5H performs destination DNS resolution
+through the proxy. Tor is opt-in and must never silently fall back to direct networking.
+Sync endpoints require HTTPS. Credentials must not be embedded in proxy URLs or logs.
+
+Source-specific proxy routing must not bypass certificate validation, origin
+authentication, or rate limits. Tor does not prevent application-level tracking, account
+identifiers, or user behavior from identifying a user.
+
+## Content safety and privacy
+
+The policy engine is user controlled. Users choose whether to block suggestive material,
+nudity, sexual content, explicit material, violence, gore, source ratings, or unknown
+ratings. Decisions include reasons and must be enforceable before display and download.
+
+Detection should prefer source-provided ratings and metadata, then use a local model
+pipeline for images. Page images and reading history must not be uploaded to a moderation
+service. Models require documented licenses, provenance, versioning, resource limits,
+and a clear way to disable inference. A classifier interface exists in this first milestone;
+no trained model or ONNX runtime is bundled yet. Do not claim model accuracy until it has
+been evaluated on a representative labeled set with false-positive and false-negative rates.
+
+## Security and performance
+
+- No plaintext fallback for passwords, tokens, cookies, or vault keys.
+- Use Linux Secret Service or an explicitly selected secure backend; never invent a
+  keyring or silently fall back to plaintext files.
+- Zeroize temporary key material and exclude secrets from logs.
+- Validate URLs, redirects, archives, image dimensions, MIME types, extension signatures,
+  and decompression limits.
+- Bound concurrent downloads, response bodies, decoded pixels, queues, and model resources.
+- Support cancellation and backpressure throughout parser and download pipelines.
+- Benchmark startup, search latency, page fetch throughput, image decode, memory, cache
+  hit rate, and sustained concurrency on x86-64 and ARM64. Rust alone does not guarantee
+  that an application has no performance problems.
