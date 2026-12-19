@@ -345,6 +345,17 @@ jobs:
           name: futon-linux-x86_64
           path: artifacts
 
+      - name: Flatten package artifacts for container lifecycle tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t PACKAGE_FILES < <(find artifacts -type f \\( -name "*.deb" -o -name "*.rpm" \\) -print)
+          test "${PACKAGE_FILES[@]:+present}" = "present"
+          for package in "${PACKAGE_FILES[@]}"; do
+            cp -- "$package" "artifacts/$(basename "$package")"
+          done
+          printf "Flattened %s DEB/RPM package artifacts into artifacts/.\\n" "${#PACKAGE_FILES[@]}"
+
       - name: Upgrade Debian package and retain user data
         shell: bash
         run: |
