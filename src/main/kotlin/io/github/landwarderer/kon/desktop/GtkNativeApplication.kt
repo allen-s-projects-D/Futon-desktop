@@ -236,6 +236,7 @@ private fun GtkNativeWorkspace(
     var newLibraryCategoryName by remember { mutableStateOf("") }
     var editingLibraryCategoryId by remember { mutableStateOf<String?>(null) }
     var editingLibraryCategoryName by remember { mutableStateOf("") }
+    var deletingLibraryCategoryId by remember { mutableStateOf<String?>(null) }
     var libraryBusy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Native GTK4 and Libadwaita interface") }
     var isBusy by remember { mutableStateOf(false) }
@@ -915,6 +916,7 @@ private fun GtkNativeWorkspace(
         mutateNativeLibrary(
             successMessage = "Deleted library category. Other category assignments were preserved.",
             mutation = { libraryStore.deleteCategory(syncId) },
+            onSuccess = { deletingLibraryCategoryId = null },
         )
     }
 
@@ -2668,11 +2670,28 @@ private fun GtkNativeWorkspace(
                                             },
                                             modifier = Modifier.sensitive(!libraryBusy),
                                         )
-                                        Button(
-                                            "Delete",
-                                            onClick = { deleteNativeLibraryCategory(category.syncId) },
-                                            modifier = Modifier.sensitive(!libraryBusy),
-                                        )
+                                        if (deletingLibraryCategoryId == category.syncId) {
+                                            Button(
+                                                "Confirm delete",
+                                                onClick = { deleteNativeLibraryCategory(category.syncId) },
+                                                modifier = Modifier.sensitive(!libraryBusy),
+                                            )
+                                            Label(
+                                                "Favorites assigned only to this category will be removed from the library. Other assignments and reading history are retained.",
+                                                wrap = true,
+                                            )
+                                            Button(
+                                                "Cancel delete",
+                                                onClick = { deletingLibraryCategoryId = null },
+                                                modifier = Modifier.sensitive(!libraryBusy),
+                                            )
+                                        } else {
+                                            Button(
+                                                "Delete",
+                                                onClick = { deletingLibraryCategoryId = category.syncId },
+                                                modifier = Modifier.sensitive(!libraryBusy),
+                                            )
+                                        }
                                     }
                                     if (editingLibraryCategoryId == category.syncId) {
                                         Entry(
