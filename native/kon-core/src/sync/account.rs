@@ -3,7 +3,9 @@
 use crate::secrets::LinuxSecretStore;
 use crate::sync::api::{
     SyncApiClient, SyncLoginRequest, SyncRegisterRequest, SyncRotatePasswordRequest,
+    SyncVaultDownload, SyncVaultMeta, SyncVaultUploadResponse,
 };
+use crate::sync::snapshot::VaultSnapshotDocument;
 use crate::sync::crypto::{
     DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY_KIB, DEFAULT_KDF_PARALLELISM,
     DerivedKeys, SyncCrypto,
@@ -37,6 +39,15 @@ impl SyncSession {
     pub fn vault_key(&self) -> &[u8; 32] {
         &self.vault_key
     }
+}
+
+pub enum SyncSnapshotDownload {
+    NotModified,
+    NotFound,
+    Snapshot {
+        version: i64,
+        document: VaultSnapshotDocument,
+    },
 }
 
 #[derive(Clone)]
@@ -188,6 +199,67 @@ impl SyncAccountService {
         };
         self.persist_session(&session).await?;
         Ok(session)
+    }
+
+    pub async fn vault_meta(&self, session: &SyncSession) -> Result<SyncVaultMeta> {
+        self.api
+            .vault_meta(&session.server_url, session.access_token())
+            .await
+    }
+
+    pub async fn download_vault_snapshot(
+        &self,
+        session: &SyncSession,
+        known_version: Option<i64>,
+    ) -> Result<SyncSnapshotDownload> {
+        match self
+            .api
+            .download_vault(
+                &session.server_url,
+                session.access_token(),
+                known_version,
+            )
+            .await?
+        {
+            SyncVaultDownload::NotModified => Ok(SyncSnapshotDownload::NotModified),
+            SyncVaultDownload::NotFound => Ok(SyncSnapshotDownload::NotFound),
+            SyncVaultDownload::Snapshot {
+                version,
+                encrypted_blob,
+            } => {
+                let plaintext = Zeroizing::new(SyncCrypto::decrypt_snapshot_blob(
+                    session.vault_key(),
+                    &encrypted_blob,
+                    &session.user_id,
+                )?);
+                let document = VaultSnapshotDocument::parse(&plaintext)?;
+                Ok(SyncSnapshotDownload::Snapshot { version, document })
+            }
+        }
+    }
+
+    /// Uploads a complete phone-compatible vault. Pass the last known version to
+    /// enable optimistic concurrency; HTTP 412 is returned as a sync conflict error.
+    pub async fn upload_vault_snapshot(
+        &self,
+        session: &SyncSession,
+        document: &VaultSnapshotDocument,
+        expected_version: Option<i64>,
+    ) -> Result<SyncVaultUploadResponse> {
+        let plaintext = Zeroizing::new(document.to_json()?);
+        let encrypted = SyncCrypto::encrypt_snapshot_blob(
+            session.vault_key(),
+            &plaintext,
+            &session.user_id,
+        )?;
+        self.api
+            .upload_vault(
+                &session.server_url,
+                session.access_token(),
+                encrypted,
+                expected_version,
+            )
+            .await
     }
 
     /// Rotates the account password without re-encrypting the remote vault snapshot
