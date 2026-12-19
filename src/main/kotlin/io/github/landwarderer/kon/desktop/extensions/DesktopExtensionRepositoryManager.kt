@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.extensions
+package io.github.landwarderer.kon.desktop.extensions
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex

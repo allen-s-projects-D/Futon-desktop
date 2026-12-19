@@ -1,4 +1,5 @@
-package io.github.landwarderer.futon.desktop.extensions
+package io.github.landwarderer.kon.desktop.extensions
+import io.github.landwarderer.futon.desktop.extensions.*
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

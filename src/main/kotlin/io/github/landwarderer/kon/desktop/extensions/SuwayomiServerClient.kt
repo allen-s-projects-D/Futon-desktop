@@ -1,4 +1,5 @@
-package io.github.landwarderer.futon.desktop.extensions
+package io.github.landwarderer.kon.desktop.extensions
+import io.github.landwarderer.futon.desktop.extensions.*
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
