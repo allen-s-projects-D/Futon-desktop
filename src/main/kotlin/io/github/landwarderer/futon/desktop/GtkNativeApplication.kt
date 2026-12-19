@@ -2524,19 +2524,56 @@ private fun GtkNativeWorkspace(
                             } else {
                                 Label(details.novel.title, wrap = true)
                                 Label(chapter.title, wrap = true)
+                                val novelParagraphs = remember(nativeNovelChapterText) {
+                                    nativeNovelChapterText.orEmpty()
+                                        .split(Regex("\\n\\s*\\n"))
+                                        .filter(String::isNotBlank)
+                                        .map(String::trim)
+                                }
+                                var novelPageIndex by remember(details.novel.id, chapter.id) { mutableStateOf(0) }
                                 if (isNovelBusy) {
                                     Label("Loading chapter…", wrap = true)
                                 } else {
                                     ScrolledWindow(modifier = Modifier.expand()) {
-                                        VerticalBox(spacing = 8) {
-                                            nativeNovelChapterText.orEmpty()
-                                                .split(Regex("\\n\\s*\\n"))
-                                                .filter(String::isNotBlank)
-                                                .forEach { paragraph ->
-                                                    Label(paragraph.trim(), wrap = true)
+                                        VerticalBox(
+                                            modifier = Modifier.margin(nativeNovelReaderSettings.pageMarginDp),
+                                            spacing = (nativeNovelReaderSettings.paragraphMarginEm * 8f).toInt().coerceIn(0, 24),
+                                        ) {
+                                            val visibleParagraphs = if (nativeNovelReaderSettings.readingMode == "PAGED") {
+                                                listOfNotNull(novelParagraphs.getOrNull(novelPageIndex))
+                                            } else {
+                                                novelParagraphs
+                                            }
+                                            visibleParagraphs.forEach { paragraph ->
+                                                val foreground = when (nativeNovelReaderSettings.theme) {
+                                                    "LIGHT" -> "#222222"
+                                                    "SEPIA" -> "#493B2B"
+                                                    "CUSTOM" -> nativeNovelReaderSettings.customTextColor
+                                                    else -> "#E0E0E0"
                                                 }
+                                                val family = when (nativeNovelReaderSettings.fontFamily) {
+                                                    "sans-serif" -> "Sans"
+                                                    "monospace" -> "Monospace"
+                                                    else -> "Serif"
+                                                }
+                                                val markup = "<span font_desc=\"${family} ${nativeNovelReaderSettings.fontSizeSp}\" foreground=\"${foreground}\">${escapePangoMarkup(paragraph)}</span>"
+                                                Label(markup, wrap = true, useMarkup = true)
+                                            }
                                         }
                                     }
+                                }
+                                if (nativeNovelReaderSettings.readingMode == "PAGED" && novelParagraphs.isNotEmpty()) {
+                                    Label("Paragraph ${novelPageIndex + 1} of ${novelParagraphs.size}", wrap = true)
+                                    Button(
+                                        "Previous paragraph",
+                                        onClick = { novelPageIndex = (novelPageIndex - 1).coerceAtLeast(0) },
+                                        modifier = Modifier.sensitive(novelPageIndex > 0),
+                                    )
+                                    Button(
+                                        "Next paragraph",
+                                        onClick = { novelPageIndex = (novelPageIndex + 1).coerceAtMost(novelParagraphs.lastIndex) },
+                                        modifier = Modifier.sensitive(novelPageIndex < novelParagraphs.lastIndex),
+                                    )
                                 }
                                 Button(
                                     "Previous chapter",
@@ -2551,13 +2588,111 @@ private fun GtkNativeWorkspace(
                                 Button(
                                     "Back to chapter list",
                                     onClick = {
+                                        speechService.stop()
                                         nativeNovelChapterIndex = null
                                         nativeNovelChapterText = null
                                         novelError = null
                                         section = NativeSection.NOVELS
                                     },
                                 )
-                                Button("Open advanced text reader settings", onClick = { openLegacyWorkspace() })
+                                Button(
+                                    if (speechAvailable) "Read chapter aloud · ${speechSpeed} WPM"
+                                    else "Install espeak-ng or espeak to enable speech",
+                                    onClick = ::speakNativeNovelChapter,
+                                    modifier = Modifier.sensitive(speechAvailable && !isNovelBusy),
+                                )
+                                Button(
+                                    "Stop speech",
+                                    onClick = { speechService.stop() },
+                                    modifier = Modifier.sensitive(speechAvailable),
+                                )
+                                Button(
+                                    "Speech speed: ${speechSpeed} words/min · Change",
+                                    onClick = {
+                                        speechSpeed = if (speechSpeed >= DesktopSpeechService.MAX_SPEED) {
+                                            DesktopSpeechService.MIN_SPEED
+                                        } else {
+                                            (speechSpeed + 25).coerceAtMost(DesktopSpeechService.MAX_SPEED)
+                                        }
+                                    },
+                                    modifier = Modifier.sensitive(speechAvailable),
+                                )
+                                Button(
+                                    "Text size: ${nativeNovelReaderSettings.fontSizeSp.toInt()} sp · A−",
+                                    onClick = {
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(
+                                            fontSizeSp = (nativeNovelReaderSettings.fontSizeSp - 1f).coerceAtLeast(12f),
+                                        ))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy && nativeNovelReaderSettings.fontSizeSp > 12f),
+                                )
+                                Button(
+                                    "Text size: ${nativeNovelReaderSettings.fontSizeSp.toInt()} sp · A+",
+                                    onClick = {
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(
+                                            fontSizeSp = (nativeNovelReaderSettings.fontSizeSp + 1f).coerceAtMost(36f),
+                                        ))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy && nativeNovelReaderSettings.fontSizeSp < 36f),
+                                )
+                                Button(
+                                    "Theme: ${nativeNovelReaderSettings.theme} · Change",
+                                    onClick = {
+                                        val values = DesktopNovelReaderSettings.THEMES.sorted()
+                                        val next = (values.indexOf(nativeNovelReaderSettings.theme).coerceAtLeast(0) + 1) % values.size
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(theme = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Button(
+                                    "Font family: ${nativeNovelReaderSettings.fontFamily} · Change",
+                                    onClick = {
+                                        val values = DesktopNovelReaderSettings.FONT_FAMILIES.sorted()
+                                        val next = (values.indexOf(nativeNovelReaderSettings.fontFamily).coerceAtLeast(0) + 1) % values.size
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(fontFamily = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Button(
+                                    "Text alignment: ${nativeNovelReaderSettings.textAlignment} · Change",
+                                    onClick = {
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(
+                                            textAlignment = if (nativeNovelReaderSettings.textAlignment == "LEFT") "JUSTIFY" else "LEFT",
+                                        ))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Button(
+                                    "Line spacing: ${nativeNovelReaderSettings.lineSpacingMultiplier} · Change",
+                                    onClick = {
+                                        val values = listOf(1f, 1.2f, 1.4f, 1.6f, 1.8f, 2f, 2.2f, 2.4f)
+                                        val next = (values.indexOf(nativeNovelReaderSettings.lineSpacingMultiplier).coerceAtLeast(0) + 1) % values.size
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(lineSpacingMultiplier = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Button(
+                                    "Paragraph spacing: ${nativeNovelReaderSettings.paragraphMarginEm} em · Change",
+                                    onClick = {
+                                        val values = listOf(0f, 0.5f, 1f, 1.5f, 2f, 2.5f, 3f)
+                                        val next = (values.indexOf(nativeNovelReaderSettings.paragraphMarginEm).coerceAtLeast(0) + 1) % values.size
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(paragraphMarginEm = values[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
+                                Button(
+                                    "Reading mode: ${nativeNovelReaderSettings.readingMode} · Change",
+                                    onClick = {
+                                        saveNovelReaderSettings(nativeNovelReaderSettings.copy(
+                                            readingMode = if (nativeNovelReaderSettings.readingMode == "PAGED") {
+                                                "CONTINUOUS_SCROLL"
+                                            } else {
+                                                "PAGED"
+                                            },
+                                        ))
+                                    },
+                                    modifier = Modifier.sensitive(!novelSettingsBusy),
+                                )
                             }
                         }
                         NativeSection.DOWNLOADS -> {
