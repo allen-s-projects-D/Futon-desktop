@@ -135,7 +135,7 @@ private fun createLocalBookDropTarget(onDrop: (List<Path>) -> Boolean): DropTarg
             } else {
                 val files = GdkFileList(boxed).getFiles()
                 val paths = files.mapNotNull { file ->
-                    file.getPath()?.toString()?.takeIf(String::isNotBlank)?.let(Path::of)
+                    file?.getPath()?.toString()?.takeIf(String::isNotBlank)?.let(Path::of)
                 }
                 onDrop(paths)
             }
@@ -2216,7 +2216,7 @@ private fun GtkNativeWorkspace(
                                     text = mangaSearchQuery,
                                     onTextChange = { mangaSearchQuery = it },
                                     placeholderText = "Search manga by title",
-                                    inputPurpose = InputPurpose.SEARCH,
+                                    inputPurpose = InputPurpose.FREE_FORM,
                                     onActivate = ::searchMangaSources,
                                 )
                                 Button(
@@ -2540,7 +2540,7 @@ private fun GtkNativeWorkspace(
                                 text = novelSearchQuery,
                                 onTextChange = { novelSearchQuery = it },
                                 placeholderText = "Search novels or browse the source catalogue",
-                                inputPurpose = InputPurpose.SEARCH,
+                                inputPurpose = InputPurpose.FREE_FORM,
                                 onActivate = ::searchLightNovels,
                             )
                             Button(
