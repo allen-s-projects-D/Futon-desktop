@@ -64,7 +64,7 @@ impl SyncCoordinator {
 
         let mut document = local_document;
         let meta = self.accounts.vault_meta(session).await?;
-        let mut remote_version = checkpoint.vault_version;
+        let mut remote_version = if meta.exists { checkpoint.vault_version } else { None };
         if meta.exists {
             match self
                 .accounts

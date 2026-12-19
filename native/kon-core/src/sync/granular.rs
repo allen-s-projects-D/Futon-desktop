@@ -754,6 +754,7 @@ pub fn build_upserts(
         )?;
     }
 
+    drop(add);
     Ok((result.into_values().collect(), current_bookmarks))
 }
 
