@@ -111,6 +111,12 @@ impl SyncAccountService {
         let password = Zeroizing::new(password_utf8);
 
         let auth = self.api.auth_params(&server_url, &email).await?;
+        validate_kdf_parameters(
+            &auth.kdf_salt,
+            auth.kdf_memory_kb,
+            auth.kdf_iterations,
+            auth.kdf_parallelism,
+        )?;
         let initial_keys = derive_keys_on_worker(
             Zeroizing::new(password.to_vec()),
             auth.kdf_salt.clone(),
@@ -140,6 +146,12 @@ impl SyncAccountService {
 
         // Futon may return newer KDF parameters than were advertised immediately
         // before login (for example, if a password rotation raced this sign-in).
+        validate_kdf_parameters(
+            &response.kdf_salt,
+            response.kdf_memory_kb,
+            response.kdf_iterations,
+            response.kdf_parallelism,
+        )?;
         let login_keys = if response.kdf_salt == auth.kdf_salt
             && response.kdf_memory_kb == auth.kdf_memory_kb
             && response.kdf_iterations == auth.kdf_iterations
@@ -363,7 +375,7 @@ fn normalize_email(raw: &str) -> Result<String> {
 }
 
 fn normalize_server_url(raw: &str) -> Result<String> {
-    let mut url = Url::parse(raw.trim().trim_end_matches('/'))?;
+    let url = Url::parse(raw.trim().trim_end_matches('/'))?;
     if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
