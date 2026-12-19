@@ -18,10 +18,12 @@ import io.github.gardencompose.adw.components.rememberNavigationSplitViewState
 import io.github.gardencompose.gtk.components.Button
 import io.github.gardencompose.gtk.components.Entry
 import io.github.gardencompose.gtk.components.Label
+import io.github.gardencompose.gtk.components.Picture
 import io.github.gardencompose.gtk.components.ScrolledWindow
 import io.github.gardencompose.gtk.components.VerticalBox
 import io.github.gardencompose.modifier.Modifier
 import io.github.gardencompose.modifier.expand
+import io.github.gardencompose.gtk.ImageSource
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
@@ -41,6 +43,10 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+import org.gnome.gdk.Texture
+import org.gnome.gtk.ContentFit
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
@@ -55,6 +61,7 @@ private enum class NativeSection(val title: String, val description: String) {
     TRACKING("Tracking", "Connect reading-tracking accounts"),
     SYNC("Phone sync", "Encrypted device synchronization"),
     SETTINGS("Settings", "Reader and desktop preferences"),
+    READER("Reader", "Local document reader"),
 }
 
 fun runGtkNativeApplication(
@@ -107,6 +114,12 @@ private fun GtkNativeWorkspace(
     var mangaSearchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
     var selectedMangaDetails by remember { mutableStateOf<Manga?>(null) }
     var isDiscoverBusy by remember { mutableStateOf(false) }
+    var nativeReaderItem by remember { mutableStateOf<DesktopLibraryItem?>(null) }
+    var nativeReaderPageIndex by remember { mutableStateOf(0) }
+    var nativeReaderTotalPages by remember { mutableStateOf(0) }
+    var nativeReaderImageBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var nativeReaderText by remember { mutableStateOf<String?>(null) }
+    var nativeReaderLoading by remember { mutableStateOf(false) }
 
     fun reloadLibrary() {
         scope.launch {
@@ -135,9 +148,73 @@ private fun GtkNativeWorkspace(
         }
     }
 
+    suspend fun loadNativeReaderPage(item: DesktopLibraryItem, requestedPage: Int) {
+        val totalPages = item.pageCount.takeIf { it > 0 } ?: withContext(Dispatchers.IO) {
+            DesktopMediaService.pageCount(item)
+        }
+        require(totalPages > 0) { "This document does not contain readable pages." }
+        require(requestedPage in 0 until totalPages) { "The requested page is outside this document." }
+        nativeReaderImageBytes = null
+        nativeReaderText = null
+        val result = withContext(Dispatchers.IO) {
+            val mediaPage = DesktopMediaService.loadPage(item, requestedPage)
+            val imageBytes = mediaPage.image?.let { image ->
+                val output = ByteArrayOutputStream()
+                check(ImageIO.write(image, "png", output)) {
+                    "Unable to encode the document page for the GTK reader."
+                }
+                output.toByteArray()
+            }
+            imageBytes to mediaPage.text
+        }
+        nativeReaderTotalPages = totalPages
+        nativeReaderPageIndex = requestedPage
+        nativeReaderImageBytes = result.first
+        nativeReaderText = result.second
+    }
+
+    fun openNativeReader(item: DesktopLibraryItem) {
+        nativeReaderItem = item
+        nativeReaderPageIndex = 0
+        nativeReaderTotalPages = item.pageCount
+        nativeReaderImageBytes = null
+        nativeReaderText = null
+        section = NativeSection.READER
+        scope.launch {
+            nativeReaderLoading = true
+            try {
+                loadNativeReaderPage(item, 0)
+                message = "Opened " + item.title + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to open the local document."
+            } finally {
+                nativeReaderLoading = false
+            }
+        }
+    }
+
+    fun changeNativeReaderPage(pageIndex: Int) {
+        val item = nativeReaderItem ?: return
+        if (nativeReaderLoading || pageIndex !in 0 until nativeReaderTotalPages) return
+        scope.launch {
+            nativeReaderLoading = true
+            try {
+                loadNativeReaderPage(item, pageIndex)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to render this page."
+            } finally {
+                nativeReaderLoading = false
+            }
+        }
+    }
+
     fun openLibraryItem(item: DesktopLibraryItem) {
-        if (item.filePath.isNullOrBlank()) {
-            message = "Only imported local documents can be opened from the native Library screen."
+        if (!item.filePath.isNullOrBlank()) {
+            openNativeReader(item)
             return
         }
         openLegacyWorkspace(
@@ -368,7 +445,7 @@ private fun GtkNativeWorkspace(
             NavigationPage(title = "Futon") {
                 VerticalBox(spacing = 8) {
                     Label("Futon", wrap = true)
-                    NativeSection.entries.forEach { item ->
+                    NativeSection.entries.filterNot { it == NativeSection.READER }.forEach { item ->
                         Button(
                             label = item.title,
                             onClick = { section = item },
@@ -476,9 +553,8 @@ private fun GtkNativeWorkspace(
                                     details.source.name + " · " + details.chapters.orEmpty().size + " chapters",
                                     wrap = true,
                                 )
-                                val availableChapters = details.chapters.orEmpty().filterNot { it.isLocked }
                                 Label(
-                                    availableChapters.size.toString() + " available chapters",
+                                    details.chapters.orEmpty().size.toString() + " chapters",
                                     wrap = true,
                                 )
                                 ScrolledWindow(modifier = Modifier.expand()) {
@@ -486,24 +562,72 @@ private fun GtkNativeWorkspace(
                                         details.chapters.orEmpty().forEach { chapter ->
                                             VerticalBox(spacing = 4) {
                                                 Label(chapter.name, wrap = true)
-                                                if (chapter.isLocked) {
-                                                    Label("Locked by source", wrap = true)
-                                                } else {
-                                                    Button(
-                                                        "Add to downloads",
-                                                        onClick = {
-                                                            downloadManager.enqueue(details, chapter)
-                                                            section = NativeSection.DOWNLOADS
-                                                            message = "Chapter added to the download queue."
-                                                        },
-                                                    )
-                                                }
+                                                Button(
+                                                    "Add to downloads",
+                                                    onClick = {
+                                                        downloadManager.enqueue(details, chapter)
+                                                        section = NativeSection.DOWNLOADS
+                                                        message = "Chapter added to the download queue."
+                                                    },
+                                                )
                                             }
                                         }
                                     }
                                 }
                             }
                             Button("Open advanced discovery and light novels", onClick = { openLegacyWorkspace() })
+                        }
+                        NativeSection.READER -> {
+                            val item = nativeReaderItem
+                            if (item == null) {
+                                Label("No local document is open.", wrap = true)
+                                Button("Return to library", onClick = { section = NativeSection.LIBRARY })
+                            } else {
+                                Label(item.title, wrap = true)
+                                Label(
+                                    (item.format ?: "document").uppercase() + " · " +
+                                        nativeReaderPageIndex.plus(1) + " / " + nativeReaderTotalPages,
+                                    wrap = true,
+                                )
+                                if (nativeReaderLoading) {
+                                    Label("Rendering page…", wrap = true)
+                                } else {
+                                    val currentImage = remember(nativeReaderImageBytes) {
+                                        nativeReaderImageBytes?.let { bytes ->
+                                            runCatching {
+                                                ImageSource.forTexture(Texture.fromBytes(bytes))
+                                            }.getOrNull()
+                                        }
+                                    }
+                                    if (currentImage != null) {
+                                        Picture(
+                                            image = currentImage,
+                                            modifier = Modifier.expand(),
+                                            alternativeText = "Page " + (nativeReaderPageIndex + 1) + " of " + item.title,
+                                            contentFit = ContentFit.CONTAIN,
+                                        )
+                                    } else {
+                                        Label(nativeReaderText ?: "This page has no displayable content.", wrap = true)
+                                    }
+                                }
+                                Button(
+                                    "Previous page",
+                                    onClick = { changeNativeReaderPage(nativeReaderPageIndex - 1) },
+                                )
+                                Button(
+                                    "Next page",
+                                    onClick = { changeNativeReaderPage(nativeReaderPageIndex + 1) },
+                                )
+                                Button(
+                                    "Back to library",
+                                    onClick = {
+                                        nativeReaderItem = null
+                                        nativeReaderImageBytes = null
+                                        nativeReaderText = null
+                                        section = NativeSection.LIBRARY
+                                    },
+                                )
+                            }
                         }
                         NativeSection.DOWNLOADS -> {
                             Label("Persistent chapter download queue", wrap = true)
