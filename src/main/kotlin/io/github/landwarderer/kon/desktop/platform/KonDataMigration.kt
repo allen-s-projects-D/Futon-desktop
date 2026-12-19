@@ -52,12 +52,19 @@ object KonDataMigration {
         val source = legacy.toAbsolutePath().normalize()
         val target = destination.toAbsolutePath().normalize()
         if (source == target || !Files.isDirectory(source) || Files.isSymbolicLink(source)) return null
-        if (Files.exists(target) && !Files.isDirectory(target)) {
+        val targetAlreadyExisted = Files.exists(target)
+        if (targetAlreadyExisted && !Files.isDirectory(target)) {
             throw IOException("Kon data path exists but is not a directory: $target")
         }
         Files.createDirectories(target.parent)
 
-        if (!Files.exists(target)) {
+        // Moving the whole tree is safe only when it contains no symbolic links. Otherwise
+        // copy regular files/directories through the filtered walk below and retain the
+        // original tree as a recovery copy.
+        val containsSymbolicLinks = Files.walk(source).use { entries ->
+            entries.anyMatch { entry -> entry != source && Files.isSymbolicLink(entry) }
+        }
+        if (!targetAlreadyExisted && !containsSymbolicLinks) {
             try {
                 Files.move(source, target, ATOMIC_MOVE)
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
@@ -66,6 +73,7 @@ object KonDataMigration {
             restrictDirectoryPermissions(target)
             return "Moved existing Futon data into $target."
         }
+        if (!targetAlreadyExisted) Files.createDirectories(target)
 
         var copied = 0
         Files.walk(source).use { paths ->
@@ -88,7 +96,11 @@ object KonDataMigration {
             }
         }
         restrictDirectoryPermissions(target)
-        return "Copied $copied missing file(s) from legacy Futon data. The original directory was retained because Kon data already existed."
+        return if (containsSymbolicLinks && !targetAlreadyExisted) {
+            "Copied $copied file(s) from legacy Futon data. Symbolic links were skipped and the original directory was retained as a recovery copy."
+        } else {
+            "Copied $copied missing file(s) from legacy Futon data. The original directory was retained because Kon data already existed."
+        }
     }
 
     private fun copyPreservingAttributes(source: Path, destination: Path) {

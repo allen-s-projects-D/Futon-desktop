@@ -51,13 +51,18 @@ class KonDataMigrationTest {
         val destination = root.resolve("kon")
         val outside = root.resolve("outside-secret.txt")
         Files.createDirectories(legacy)
+        Files.writeString(legacy.resolve("library.json"), "legacy-library")
         Files.writeString(outside, "do-not-copy")
         runCatching { Files.createSymbolicLink(legacy.resolve("linked.txt"), outside) }
             .getOrElse { return }
 
-        KonDataMigration.migrateDirectory(legacy, destination)
+        val report = KonDataMigration.migrateDirectory(legacy, destination)
 
+        assertTrue(report.orEmpty().contains("Symbolic links were skipped"))
+        assertEquals("legacy-library", Files.readString(destination.resolve("library.json")))
         assertFalse(Files.exists(destination.resolve("linked.txt")))
+        assertTrue(Files.exists(legacy.resolve("linked.txt")))
+        assertTrue(Files.exists(legacy.resolve("library.json")))
         assertEquals("do-not-copy", Files.readString(outside))
     }
 
