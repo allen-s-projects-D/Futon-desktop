@@ -1,6 +1,6 @@
 # Futon Desktop for Linux
 
-Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and core manga workflows use native GTK4 and Libadwaita widgets through Garden Compose. The Compose Desktop compatibility workspace remains available for light novels, source authentication, advanced reader preferences, and selected account/settings flows not yet migrated. It does not compile or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
+Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and core manga workflows use native GTK4 and Libadwaita widgets through Garden Compose. The Compose Desktop compatibility workspace remains available for source-specific parser configuration, advanced page-layout and orientation controls, and selected broader account/application settings not yet migrated. It does not compile or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
 > **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
@@ -8,12 +8,12 @@ Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its 
 
 | Area | Linux desktop implementation |
 | --- | --- |
-| Manga discovery | Futon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages. |
+| Manga discovery | Futon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages; the GTK shell exposes parser-advertised genre, state, rating, type, demographic, year, and author filters where supported. |
 | Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
 | Manga reader | Paged, double-page, and Webtoon layouts; LTR/RTL; keyboard and tap navigation; pinch/double-tap zoom; light, sepia, dark, and AMOLED palettes. |
 | Local library and history | Desktop favorites, progress, custom categories, pinned favorites, category filters, imported files, and offline reading. |
 | Local reader formats | CBZ, PDF, and EPUB. |
-| Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, text reader, themes, TTS, and offline EPUB downloads. |
+| Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, GTK-native include/exclude genre filters where supplied by the source, Pango typography, local eSpeak TTS controls, and offline EPUB downloads. |
 | Source authentication | Per-source HTTP headers and cookies. Linux Secret Service persistence when available. |
 | Extensions | HTTPS repository catalogues, repository checksum verification, publisher-signed JVM JAR installation, explicit signer fingerprint trust, and extension-provided sources. |
 | Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, chapter-progress updates, and list status/score/comment editing. |
@@ -149,13 +149,13 @@ Manga download queues are stored under XDG_DATA_HOME/futon/downloads/ or ~/.loca
 
 The Library screen supports custom categories, category assignment, pin/unpin, category filters, and favorite removal. Category changes and deletions are included in the encrypted phone-vault sync; category deletions are retained locally while sync is disabled and replayed as tombstones on a later sync.
 
-The manga reader includes paged, double-page, and Webtoon layouts, keyboard and tap navigation, LTR/RTL direction, zoom, and palettes. device-specific E-Ink behavior, the complete tap-grid/gesture configuration, and every Android image decoder are not ported.
+The GTK reader applies crop/rotation/fit transforms, light/sepia/dark/AMOLED palettes, grayscale E-Ink tone rendering, configurable left/center/right tap actions, and double-click zoom. The Compose compatibility workspace still contains advanced page-layout and orientation behavior. Device-specific FBInk refresh is available only when a compatible backend is detected; waveform quality and ghosting remain unverified until checked on the physical reader.
 
 ### Light novels
 
 Open **Light novels**, choose a source, and search or browse its catalogue. Open a title to view chapters. Read a chapter online, or queue one or all chapters for offline reading. Completed offline chapters are saved as EPUB files and can be opened from the novel workspace or main library.
 
-The novel reader has light, sepia, dark, and AMOLED themes. Local text-to-speech uses espeak-ng or espeak if installed on the host; Futon does not bundle a speech engine. The thirteen site adapters may stop working if a source website changes its markup or blocks automated requests.
+The GTK novel reader applies font family/size, theme and custom colors, Pango line height, paragraph spacing, margins, alignment, continuous/paged paragraph mode, and persisted speech speed. Local text-to-speech uses espeak-ng or espeak if installed on the host; Futon does not bundle a speech engine. The thirteen site adapters may stop working if a source website changes its markup or blocks automated requests.
 
 ### Source authentication
 
@@ -215,10 +215,10 @@ The Linux application now starts in a GTK4/Libadwaita-native shell while retaini
 
 The following are still not complete and must not be mistaken for native integration:
 
-- **Toolkit:** the GTK4/Libadwaita shell, Home, local Library/import, local CBZ/PDF/EPUB reader, authenticated manga-page reader, manga search/details/chapter queue, 13-source light-novel discovery/details/text reader and EPUB download queue, signed-JVM-extension management, AniList/MyAnimeList/Kitsu/Shikimori connections, encrypted phone sync, and core download/reader Settings are native. Source authentication, advanced light-novel filters/TTS/typography, advanced E-Ink/tap/reader preferences, and broader account/application settings remain in the Compose compatibility workspace.
+- **Toolkit:** the GTK4/Libadwaita shell, Home, local Library/import, local CBZ/PDF/EPUB reader, authenticated manga-page reader, parser-capability-aware manga discovery filters, 13-source light-novel discovery/details/text reader with include/exclude filters and native Pango typography/TTS, manga and novel download queues, signed-JVM-extension repository management, AniList/MyAnimeList/Kitsu/Shikimori connections, encrypted phone sync, and core download/reader settings are native. Remaining Compose compatibility work is limited to per-source advanced parser configuration, advanced page-layout/orientation behavior, and broader account/application preferences.
 - **Wayland and scaling:** the native shell uses GDK's Wayland backend when the session is Wayland; GDK handles compositor scale information and fractional scaling. CI runs X11 at 2x and a headless Weston Wayland smoke test. Mixed-DPI monitor moves and fractional-scale presentation still require real GNOME/Plasma/wlroots sessions. The compatibility window remains on Compose/Skiko.
 - **Accessibility:** native GTK controls use GTK accessibility roles/actions and AT-SPI. CI launches the native shell with GTK's AT-SPI backend under X11 and Wayland. Orca announcements, high contrast, focus order, and the remaining Compose compatibility screens still need actual desktop screen-reader testing.
-- **Desktop coverage:** automated tests run generic X11 and Weston Wayland sessions. Real GNOME, KDE Plasma, Xfce, Cinnamon, and wlroots portal/theme/accessibility behavior remains a manual test; use docs/LINUX_DESKTOP_VALIDATION.md.
+- **Desktop coverage:** automated tests run generic X11 and Weston Wayland sessions. `scripts/verify-linux-desktop-session.sh --report PATH --start-orca` records the active desktop, portal service and installed backend descriptors, monitor tools, input-method daemon, and accessibility availability. Actual GNOME, KDE Plasma, Xfce, Cinnamon, Sway, and Hyprland portal requests, mixed-DPI transitions, IME interaction, drag/drop, Orca speech/focus, and high contrast still require a human-run desktop session; use docs/LINUX_DESKTOP_VALIDATION.md.
 - **Package lifecycle:** CI creates 9.9.9 and 10.0.0 DEBs, Fedora RPMs, and openSUSE-specific RPMs, then exercises upgrades, launcher registration, removal, and persistence of ~/.local/share/futon in Debian testing, Fedora, and openSUSE. Other distro releases still need testing.
 
 ## Platform and integration boundaries
@@ -231,7 +231,7 @@ The following are still not complete and must not be mistaken for native integra
 | **Source authentication** | CAPTCHA bypass is intentionally unsupported. Complete browser challenges manually and provide valid source cookies or headers through Source authentication. |
 | **Tracking metadata** | Fields are shown only when the linked provider or an exact-title supplemental catalogue returns them. Missing provider fields remain unavailable rather than being fabricated or inferred. |
 
-These are explicit hardware, upstream-service, or security boundaries; they are not Android modules embedded in the desktop application.
+The host-session report is a diagnostic and checklist generator, not a pass/fail certification for desktop environments. These are explicit hardware, upstream-service, or security boundaries; they are not Android modules embedded in the desktop application.
 
 ## Troubleshooting
 

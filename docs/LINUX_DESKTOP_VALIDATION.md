@@ -1,6 +1,14 @@
 # Linux desktop session validation
 
-The automated workflow checks native GTK startup under X11/Xvfb, headless Weston Wayland at compositor-provided 1x and 2x scale, live GDK monitor enumeration, traversal of the live AT-SPI tree, and Orca's own application discovery with speech and braille output disabled. It also dispatches a futon://open URI through GIO against the installed Debian package. These tests do not simulate a complete desktop environment, real fractional/mixed-DPI monitor transitions, or interactive Orca speech and keyboard navigation.
+The automated workflow checks native GTK startup under X11/Xvfb, headless Weston Wayland at compositor-provided 1x and 2x scale, live GDK monitor enumeration, traversal of the live AT-SPI tree, and Orca's own application discovery with speech and braille output disabled. It also dispatches a futon://open URI through GIO against the installed Debian package and tests the host-session report tool. These tests do not simulate a complete desktop environment, real fractional/mixed-DPI monitor transitions, or interactive Orca speech and keyboard navigation.
+
+From a real logged-in desktop session, generate a report and optionally start Orca with:
+
+```bash
+bash scripts/verify-linux-desktop-session.sh --report "$HOME/futon-desktop-session.md" --start-orca
+```
+
+The report records the active environment, portal service/interfaces and installed backend descriptors, monitor tooling, IME daemon, AT-SPI and Orca availability, then appends an unchecked manual checklist. It does not mark interactive checks passed; record observations after testing.
 
 ## GNOME 50 (Wayland)
 
@@ -9,11 +17,11 @@ The automated workflow checks native GTK startup under X11/Xvfb, headless Weston
 - In Manga, search a title, open a chapter, navigate pages, and verify parser cookies/headers, challenge messages, reading progress, and chapter-end tracking updates.
 - In Light novels, browse source catalogues, search a title, open details, verify locked chapters cannot be read or queued, read chapters, download all unlocked chapters, use pause/resume/retry/remove, and reopen a downloaded EPUB from Library. Verify saved progress and source-session cookies.
 - Open futon://open links and futon://library links from another application. CI tests futon://open dispatch through GIO on the installed Debian package; repeat on the actual desktop to verify the user-level handler and app chooser.
-- Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving.
-- Test keyboard-only navigation through the sidebar, Home, Library, local reader, Manga, Light novels, Novel reader, Downloads, Extensions, Tracking, Phone Sync, Settings, import, and compatibility hand-off.
-- Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements. CI verifies Orca can enumerate Futon through AT-SPI with output disabled; it does not replace this interactive speech/keyboard check.
-- Test high contrast, dark/light preference changes, notifications, and portal file access.
-- Change download concurrency, metered-network/power/off-peak constraints, retries/backoff, notification settings, smart chapter queue count, and local-reader fit; verify persistence after restart and that the download worker honors the saved policy.
+- Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving. Use the generated host report to record actual scale factors and monitor identifiers.
+- Test keyboard-only navigation through the sidebar, Home, Library, local reader, Manga filters and results, Light novels and genre filters, Novel reader, Downloads, Extensions and repositories, Tracking, Phone Sync, Settings, import, and remaining compatibility hand-off.
+- Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements. CI verifies Orca can enumerate Futon through AT-SPI with output disabled; use the host report's `--start-orca` option for interactive speech/keyboard checks.
+- Test drag-and-drop import from the file manager, input-method composition/commit/candidate selection in search and authentication fields, high contrast, dark/light preference changes, notifications, and portal file access. Record the selected portal implementation/backend (for example GNOME, KDE, GTK or wlroots).
+- Change download concurrency, metered-network/power/off-peak constraints, retries/backoff, notification settings and smart chapter queue count. Exercise native reader crop, rotation, fit, palette, grayscale tone level, tap-zone actions and zoom; change novel font size/family, theme, line height, alignment, margins, paged mode and speech speed. Verify saved values after restart.
 - Refresh display diagnostics and compare GDK-reported per-monitor geometry, fractional scale, estimated device-pixel size, and refresh rate with the host; move between monitors with different scale factors and confirm GTK updates its rendering.
 - Connect test accounts to each tracking provider and verify OAuth state validation or Kitsu login; search/link a manga, update status/score/comment, disconnect, and confirm credentials are removed from Secret Service.
 - Against a test sync server, create/sign in, synchronize, toggle auto-sync, resolve each conflict direction, rotate the master password, export the recovery JSON, and verify the export is owner-readable/writable only.
