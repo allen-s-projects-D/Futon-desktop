@@ -23,6 +23,15 @@ Kon builds on the work and ideas of the AppFuton/Futon maintainers and [contribu
 
 Kon is independently maintained. It is not published by, affiliated with, sponsored by, or endorsed by AppFuton or Kotatsu. Upstream copyright and license notices are retained. This modified desktop distribution is licensed under **GNU GPL-3.0-only**; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
 
+## Rust-native development status
+
+The migration foundation currently includes a native GTK shell, a capability-aware
+multi-source registry, source-specific HTTP transport and proxy routing, encrypted
+local storage, Futon sync services, and a user-controlled content-policy engine. These
+services are under active development and are not yet full Rust feature parity. The
+existing feature table below describes the retained Kotlin fallback, not a guarantee that
+each feature is already available in the Rust app. No NSFW image model is bundled yet.
+
 ## Current desktop features
 
 | Area | Linux desktop implementation |

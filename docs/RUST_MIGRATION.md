@@ -140,3 +140,24 @@ hosts, refuses HTTPS downgrade redirects, strips credentials on cross-origin red
 bounds response bodies and paces requests per source. Concrete parser adapters, login
 workflows, source-specific CDN allowlists, retry/circuit-breaker behavior, and an
 authenticated-proxy credential UI remain to be implemented.
+
+
+## User-controlled content safety
+
+Kon now has one policy service for source content ratings, blocked source tags and local
+image-classifier scores. Profiles are validated and persisted in the encrypted SQLCipher
+database. The detector interface is local-only. If a user selects image categories to block
+but no local model is installed or inference fails, the policy fails closed for that image;
+the user can explicitly disable the policy. No image or reading history is sent to a
+moderation service. No model weights are bundled yet, so image inference is not enabled
+until a model's license, provenance, artifact hash, supported labels and independent
+false-positive/false-negative evaluation are documented.
+
+## Source registry and transport
+
+The parser registry supports capability-aware source discovery with bounded concurrency and
+partial failure reporting. Each record is validated against the source that returned it.
+The shared source transport uses per-source proxy/Tor routes, secrets-backed cookies/custom
+headers, explicit host allowlists, manual redirects, cross-origin credential stripping,
+response limits and per-source request pacing. Actual parser implementations and source
+login/refresh flows remain to be ported.
