@@ -251,7 +251,7 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--help") || args.contains("-h")) {
         println("Futon Desktop 10.0.0")
-        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--legacy-ui] [--gtk-smoke-test] [--import-file] [FILE|file://URI|futon://LINK...]")
+        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--legacy-ui] [--gtk-smoke-test] [--gtk-url-smoke-test] [--import-file] [FILE|file://URI|futon://LINK...]")
         return
     }
     if (args.contains("--background-download-worker")) {

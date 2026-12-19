@@ -1675,7 +1675,7 @@ private fun GtkNativeWorkspace(
         settingsLoaded = true
         println("GTK_NATIVE_UI_READY")
         if (args.contains("--gtk-smoke-test")) {
-            delay(500)
+            delay(if (args.contains("--gtk-url-smoke-test")) 10_000 else 500)
             onExit()
         }
     }
