@@ -414,28 +414,38 @@ private fun GtkNativeWorkspace(
     }
 
     LaunchedEffect(launchRequest) {
-        // Existing reader/search/download flows are preserved behind an explicit compatibility
-        // entry point until their individual screens are migrated to native GTK widgets.
-        if (launchRequest.filesToOpen.isNotEmpty() ||
-            launchRequest.libraryItemId != null ||
-            launchRequest.openFileDialog
-        ) {
-            val legacyArguments = buildList {
-                add("--legacy-ui")
-                addAll(launchRequest.filesToOpen.map(Path::toString))
-                launchRequest.libraryItemId?.let {
-                    add("futon://library?item=" + URLEncoder.encode(it, StandardCharsets.UTF_8))
+        try {
+            when {
+                launchRequest.filesToOpen.isNotEmpty() -> {
+                    val imported = withContext(Dispatchers.IO) {
+                        val newItems = launchRequest.filesToOpen.map { path -> DesktopMediaService.inspect(path) }
+                        val newIds = newItems.mapTo(HashSet<String>()) { it.id }
+                        libraryStore.save(libraryStore.load().filterNot { it.id in newIds } + newItems)
+                        newItems to libraryStore.load()
+                    }
+                    libraryItems = imported.second
+                    imported.first.firstOrNull()?.let(::openNativeReader)
+                    if (launchRequest.openFileDialog) importLocalBook()
                 }
-                if (launchRequest.openFileDialog) add("--import-file")
+                launchRequest.libraryItemId != null -> {
+                    val item = withContext(Dispatchers.IO) {
+                        libraryStore.load().firstOrNull { it.id == launchRequest.libraryItemId }
+                    } ?: throw IllegalArgumentException("The linked Futon library item no longer exists.")
+                    if (!item.filePath.isNullOrBlank()) {
+                        openNativeReader(item)
+                    } else {
+                        val link = "futon://library?item=" +
+                            URLEncoder.encode(item.id, StandardCharsets.UTF_8)
+                        withContext(Dispatchers.IO) { startLegacyWorkspace(link) }
+                        onExit()
+                    }
+                }
+                launchRequest.openFileDialog -> importLocalBook()
             }
-            try {
-                withContext(Dispatchers.IO) { startLegacyWorkspace(*legacyArguments.drop(1).toTypedArray()) }
-                onExit()
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                message = failure.message ?: "Unable to open the linked Futon content."
-            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            message = failure.message ?: "Unable to open the requested Futon content."
         }
     }
 
@@ -553,8 +563,9 @@ private fun GtkNativeWorkspace(
                                     details.source.name + " · " + details.chapters.orEmpty().size + " chapters",
                                     wrap = true,
                                 )
+                                val availableChapters = details.chapters.orEmpty().filterNot { it.isLocked }
                                 Label(
-                                    details.chapters.orEmpty().size.toString() + " chapters",
+                                    availableChapters.size.toString() + " available chapters",
                                     wrap = true,
                                 )
                                 ScrolledWindow(modifier = Modifier.expand()) {
@@ -562,14 +573,18 @@ private fun GtkNativeWorkspace(
                                         details.chapters.orEmpty().forEach { chapter ->
                                             VerticalBox(spacing = 4) {
                                                 Label(chapter.name, wrap = true)
-                                                Button(
-                                                    "Add to downloads",
-                                                    onClick = {
-                                                        downloadManager.enqueue(details, chapter)
-                                                        section = NativeSection.DOWNLOADS
-                                                        message = "Chapter added to the download queue."
-                                                    },
-                                                )
+                                                if (chapter.isLocked) {
+                                                    Label("Locked by source", wrap = true)
+                                                } else {
+                                                    Button(
+                                                        "Add to downloads",
+                                                        onClick = {
+                                                            downloadManager.enqueue(details, chapter)
+                                                            section = NativeSection.DOWNLOADS
+                                                            message = "Chapter added to the download queue."
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
