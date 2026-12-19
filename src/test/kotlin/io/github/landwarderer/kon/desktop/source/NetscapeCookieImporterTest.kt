@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.nio.file.Files
@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class NetscapeCookieImporterTest {
     @Test
     fun importsOnlyCookiesMatchingHostPathAndSecureRules() {
-        val file = Files.createTempFile("futon-cookies", ".txt")
+        val file = Files.createTempFile("kon-cookies", ".txt")
         val future = System.currentTimeMillis() / 1_000L + 3_600L
         Files.writeString(
             file,
@@ -37,7 +37,7 @@ class NetscapeCookieImporterTest {
 
     @Test
     fun rejectsEmptyOrUnmatchedExports() {
-        val file = Files.createTempFile("futon-empty-cookies", ".txt")
+        val file = Files.createTempFile("kon-empty-cookies", ".txt")
         Files.writeString(file, "# Netscape HTTP Cookie File\n")
         val failure = runCatching {
             NetscapeCookieImporter.readCookies(file, "https://example.org/".toHttpUrl())

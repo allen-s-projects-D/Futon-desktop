@@ -1,6 +1,6 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
-import io.github.landwarderer.futon.desktop.security.InMemoryDesktopSecretStore
+import io.github.landwarderer.kon.desktop.security.InMemoryDesktopSecretStore
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals

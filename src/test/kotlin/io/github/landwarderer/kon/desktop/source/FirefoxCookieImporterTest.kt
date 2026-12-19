@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.source
+package io.github.landwarderer.kon.desktop.source
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -21,7 +21,7 @@ class FirefoxCookieImporterTest {
                 error,
             )
         }
-        val database = Files.createTempFile("futon-firefox-cookies", ".sqlite")
+        val database = Files.createTempFile("kon-firefox-cookies", ".sqlite")
         val connection = DriverManager.getConnection("jdbc:sqlite:" + database.toAbsolutePath())
         connection.use { db ->
             db.createStatement().use { statement ->
@@ -63,7 +63,7 @@ class FirefoxCookieImporterTest {
 
     @Test
     fun discoversFirefoxProfilesFromProfilesIni() {
-        val home = Files.createTempDirectory("futon-firefox-home")
+        val home = Files.createTempDirectory("kon-firefox-home")
         val firefox = Files.createDirectories(home.resolve(".mozilla/firefox"))
         val profile = Files.createDirectories(firefox.resolve("abcd.default-release"))
         Files.createFile(profile.resolve("cookies.sqlite"))
