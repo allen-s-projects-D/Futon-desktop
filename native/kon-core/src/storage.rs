@@ -496,6 +496,11 @@ fn open_connection(path: &Path, key: &[u8; 32]) -> Result<Connection> {
 }
 
 fn prepare_private_database_path(path: &Path) -> Result<()> {
+    if !path.is_absolute() {
+        return Err(KonError::InvalidConfiguration(
+            "the encrypted library database path must be absolute".into(),
+        ));
+    }
     let parent = path.parent().ok_or_else(|| {
         KonError::InvalidConfiguration("database path must have a parent directory".into())
     })?;

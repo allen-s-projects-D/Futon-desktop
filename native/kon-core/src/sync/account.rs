@@ -148,13 +148,6 @@ impl SyncAccountService {
             )
             .await?;
 
-        validate_kdf_parameters(
-            &response.kdf_salt,
-            response.kdf_memory_kb,
-            response.kdf_iterations,
-            response.kdf_parallelism,
-        )?;
-
         // Futon may return newer KDF parameters than were advertised immediately
         // before login (for example, if a password rotation raced this sign-in).
         validate_kdf_parameters(

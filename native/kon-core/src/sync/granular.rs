@@ -248,7 +248,7 @@ fn apply_category(
         return Ok(false);
     }
 
-    categories.retain(|entry| category_sync_id(entry) != Some(sync_id.as_str()));
+    categories.retain(|entry| category_sync_id(entry).as_deref() != Some(sync_id.as_str()));
     if deleted_at == 0 {
         let mut normalized = Value::Object(category.clone());
         if !normalized

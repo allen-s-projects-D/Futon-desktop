@@ -254,21 +254,29 @@ mod tests {
 
     #[test]
     fn tor_route_requires_socks5h_remote_dns() {
-        let mut config = NetworkConfig::default();
-        config.route = ProxyRoute::Tor {
-            endpoint: "socks5h://127.0.0.1:9050".into(),
+        let tor_config = NetworkConfig {
+            route: ProxyRoute::Tor {
+                endpoint: "socks5h://127.0.0.1:9050".into(),
+            },
+            ..NetworkConfig::default()
         };
-        assert!(NetworkClient::new(&config).is_ok());
-        config.route = ProxyRoute::Tor {
-            endpoint: "socks5://127.0.0.1:9050".into(),
+        assert!(NetworkClient::new(&tor_config).is_ok());
+
+        let regular_socks_config = NetworkConfig {
+            route: ProxyRoute::Tor {
+                endpoint: "socks5://127.0.0.1:9050".into(),
+            },
+            ..NetworkConfig::default()
         };
-        assert!(NetworkClient::new(&config).is_err());
+        assert!(NetworkClient::new(&regular_socks_config).is_err());
     }
 
     #[test]
     fn proxy_credentials_must_not_be_embedded_in_urls() {
-        let mut config = NetworkConfig::default();
-        config.route = ProxyRoute::Http("http://reader:secret@127.0.0.1:8080".into());
+        let config = NetworkConfig {
+            route: ProxyRoute::Http("http://reader:secret@127.0.0.1:8080".into()),
+            ..NetworkConfig::default()
+        };
         assert!(NetworkClient::new(&config).is_err());
     }
 

@@ -88,3 +88,21 @@ been evaluated on a representative labeled set with false-positive and false-neg
 - Benchmark startup, search latency, page fetch throughput, image decode, memory, cache
   hit rate, and sustained concurrency on x86-64 and ARM64. Rust alone does not guarantee
   that an application has no performance problems.
+
+
+## Local persistence and account lifecycle
+
+The first Rust storage layer uses SQLCipher to encrypt the complete SQLite database.
+The per-installation database key and Futon session secrets are stored through Linux
+Secret Service; the implementation intentionally fails closed when the keyring is
+unavailable and does not fall back to plaintext. The storage schema has source-scoped
+composite keys for works, chapters and reading history. Account registration, login,
+KDF-parameter compatibility, remembered-session restore, sign-out, password rotation and
+full-vault snapshot transfer are now implemented as Rust services.
+
+The first granular sync repository follows Futon's category-before-favorite ordering,
+timestamp reconciliation, bookmark grouping and tombstone shapes. It preserves unknown
+encrypted granular records as opaque items for the caller to store in the encrypted local
+database. The cross-section sync coordinator must commit its local database, local vault
+snapshot, cursors, tombstones, and remote acknowledgements crash-safely before replacement
+of the Kotlin sync implementation.
