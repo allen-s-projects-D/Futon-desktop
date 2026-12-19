@@ -1,10 +1,21 @@
 # Kon for Linux
 
-Kon is an independent, Linux-native PC fork and desktop port of **[AppFuton/Futon](https://github.com/AppFuton/Futon)**, itself derived from **[Kotatsu](https://github.com/KotatsuApp/Kotatsu)**. The Kon desktop modifications were first marked on **December 18, 2026**. Kon carries that manga and light-novel reader lineage onto the Linux desktop with a Kotlin/JVM application, GTK4, Libadwaita, GDK, XDG portals, Linux Secret Service, and native Linux packaging.
+Kon is an independent Linux-first desktop application derived from AppFuton/Futon and
+Kotatsu. It is now undergoing a full migration from the original Kotlin/JVM port to a
+Rust-native application using GTK4 and Libadwaita through gtk-rs. New application
+functionality belongs in the Rust workspace under native/.
 
-This is a desktop application, not an Android build. It does not embed either the Futon or Kotatsu Android application module or Android framework components. The aim is to preserve and adapt the core manga/novel workflows for PC while replacing mobile-only infrastructure with native Linux desktop services. Feature parity is tracked explicitly below; not every Android feature has been ported yet.
+The Kotlin/JVM implementation remains temporarily available as a feature-complete
+reference and compatibility fallback while its features are ported. The GTK/Rust
+executable currently provides the new application shell and core infrastructure, not
+complete reader or feature parity. The feature table below describes capabilities in the
+existing Kotlin fallback; it must not be interpreted as proof that those features have
+already been ported to Rust.
 
-> **Development build — not complete Android-client feature parity.** The current port implements the core behavior in the parity areas listed below, while Android-specific workflows and some platform integrations remain outside the current desktop feature set. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
+The product goal is a native Linux desktop reader that preserves useful Futon workflows
+while improving source reliability, local data ownership, networking, privacy, accessibility,
+and Linux integration. Futon Android sync remains a compatibility requirement. See
+[the Rust migration plan](docs/RUST_MIGRATION.md) and [PORTING_STATUS.md](PORTING_STATUS.md).
 
 ## Project origin, credits, and license
 
@@ -48,6 +59,25 @@ The current workflow matrix builds on **Ubuntu 26.04 x86-64 and Ubuntu 26.04 ARM
 These formats broaden distribution coverage: Debian/RPM packages suit their package-manager families, while AppImage and Flatpak are distribution-neutral formats. They do not guarantee compatibility with every kernel, libc, GPU/graphics stack, desktop environment, or filesystem. The matrix is configured for x86-64 and ARM64, but each architecture still requires a successful build and target-machine smoke test. 32-bit and musl/Alpine are not targets.
 
 GitHub Actions artifacts are temporary (currently 14-day retention), not a stable public release. See the [Linux desktop workflow](https://github.com/allen-s-projects-D/Kon/actions/workflows/linux-desktop.yml) for the latest artifacts after a successful run.
+
+## Build the Rust-native application
+
+Requirements: stable Rust, GTK4 and Libadwaita development packages, pkg-config, and a
+C toolchain for native dependencies.
+
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace --all-targets
+    cargo run -p kon-app
+
+The Rust UI is an early shell. The Kotlin fallback remains the usable feature reference
+until the corresponding Rust reader, parser, library, sync, download, and settings workflows
+have passed migration checks.
+
+## Build the Kotlin migration fallback
+
+The existing implementation still requires JDK 25 and the Gradle wrapper while its features
+are being ported. These commands validate the fallback, not the Rust application.
 
 ## Build and test from source
 
