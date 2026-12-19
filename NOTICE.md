@@ -15,5 +15,7 @@ Kon is an independent project. It is not published by, affiliated with, sponsore
 
 ## License and modification notice
 
+The initial Kon-specific desktop modifications were made and marked on **December 18, 2026**. This notice will be updated as the fork continues to change.
+
 This distribution is licensed under **GNU General Public License version 3.0 only (GPL-3.0-only)**. The full license text remains in [LICENSE](LICENSE). This is a modified, independently maintained Linux desktop fork/port; the Kon name, application identity, desktop integration, Linux-native UI and services, packaging, documentation, and related changes are Kon-specific work. Upstream copyright notices and license obligations remain applicable to code retained or adapted from upstream projects and dependencies.
 

@@ -1,6 +1,6 @@
 # Kon for Linux
 
-Kon is an independent, Linux-native PC fork and desktop port of **[AppFuton/Futon](https://github.com/AppFuton/Futon)**, itself derived from **[Kotatsu](https://github.com/KotatsuApp/Kotatsu)**. Kon carries that manga and light-novel reader lineage onto the Linux desktop with a Kotlin/JVM application, GTK4, Libadwaita, GDK, XDG portals, Linux Secret Service, and native Linux packaging.
+Kon is an independent, Linux-native PC fork and desktop port of **[AppFuton/Futon](https://github.com/AppFuton/Futon)**, itself derived from **[Kotatsu](https://github.com/KotatsuApp/Kotatsu)**. The Kon desktop modifications were first marked on **December 18, 2026**. Kon carries that manga and light-novel reader lineage onto the Linux desktop with a Kotlin/JVM application, GTK4, Libadwaita, GDK, XDG portals, Linux Secret Service, and native Linux packaging.
 
 This is a desktop application, not an Android build. It does not embed either the Futon or Kotatsu Android application module or Android framework components. The aim is to preserve and adapt the core manga/novel workflows for PC while replacing mobile-only infrastructure with native Linux desktop services. Feature parity is tracked explicitly below; not every Android feature has been ported yet.
 
