@@ -1,7 +1,7 @@
-package io.github.landwarderer.futon.desktop.tracking
+package io.github.landwarderer.kon.desktop.tracking
 
-import io.github.landwarderer.futon.desktop.security.DesktopSecretStore
-import io.github.landwarderer.futon.desktop.security.LinuxSecretService
+import io.github.landwarderer.kon.desktop.security.DesktopSecretStore
+import io.github.landwarderer.kon.desktop.security.LinuxSecretService
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -284,11 +284,11 @@ private data class PendingOAuth(
 private fun defaultTrackingDataDirectory(): Path {
     val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
     return (xdg?.let(Path::of) ?: Path.of(System.getProperty("user.home"), ".local", "share"))
-        .resolve("futon")
+        .resolve("kon")
 }
 
 /**
- * Desktop implementations of Futon's AniList, MyAnimeList, Kitsu, and Shikimori tracking APIs.
+ * Desktop implementations of Kon's AniList, MyAnimeList, Kitsu, and Shikimori tracking APIs.
  * Access tokens and client secrets are stored only in Linux Secret Service. Local link metadata
  * contains IDs/title labels, not credentials.
  */
@@ -334,8 +334,8 @@ class DesktopScrobblingManager(
     ): String {
         require(service.supportsOAuth) { "Kitsu uses its account login flow instead of this OAuth flow." }
         require(clientId.isNotBlank()) { "Enter the provider OAuth client ID." }
-        require(redirectUri.startsWith("http://") || redirectUri.startsWith("https://") || redirectUri.startsWith("futon://")) {
-            "Redirect URI must use HTTP(S) or the Futon application scheme."
+        require(redirectUri.startsWith("http://") || redirectUri.startsWith("https://") || redirectUri.startsWith("kon://")) {
+            "Redirect URI must use HTTP(S) or the Kon application scheme."
         }
         val state = randomToken(24)
         val verifier = if (service == DesktopTrackingService.MYANIMELIST) randomToken(48) else null
@@ -744,7 +744,7 @@ class DesktopScrobblingManager(
             }
     }
 
-    /** Removes only Futon's local association. The user's provider list entry is left untouched. */
+    /** Removes only Kon's local association. The user's provider list entry is left untouched. */
     fun unlink(service: DesktopTrackingService, sourceKey: String): Boolean {
         val changed = synchronized(links) {
             val removed = links.removeAll { it.service == service && it.sourceKey == sourceKey }
@@ -939,7 +939,7 @@ class DesktopScrobblingManager(
         return if (persisted) {
             "Credentials are stored in the Linux Secret Service."
         } else {
-            "No saved keyring credential is available. Credentials will remain in memory until Futon closes."
+            "No saved keyring credential is available. Credentials will remain in memory until Kon closes."
         }
     }
 
@@ -1055,7 +1055,7 @@ class DesktopScrobblingManager(
         build: (Request.Builder) -> Request.Builder,
     ): JsonObject = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(url).header("Accept", accept)
-            .header("User-Agent", "Futon Desktop")
+            .header("User-Agent", "Kon Desktop")
         if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer " + token)
         val request = build(builder).build()
         httpClient.newCall(request).execute().use { response ->
@@ -1074,7 +1074,7 @@ class DesktopScrobblingManager(
     private suspend fun getJsonArray(url: String, token: String): List<kotlinx.serialization.json.JsonElement> =
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(url).header("Authorization", "Bearer " + token)
-                .header("User-Agent", "Futon Desktop").get().build()
+                .header("User-Agent", "Kon Desktop").get().build()
             httpClient.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw IOException("HTTP " + response.code + " from tracking provider: " + body.take(400))

@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.sync
+package io.github.landwarderer.kon.desktop.sync
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,8 +18,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryCategory
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryCategory
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaPage
@@ -350,7 +350,7 @@ class DesktopSyncRepository(
         oldMasterPassword: CharArray,
         newMasterPassword: CharArray,
     ) = syncMutex.withLock {
-        val activeToken = checkNotNull(token) { "Sign in to your Futon sync account first." }
+        val activeToken = checkNotNull(token) { "Sign in to your Kon sync account first." }
         val activeUser = checkNotNull(userId) { "The sync account is not initialized." }
         val activeVaultKey = checkNotNull(vaultKey) { "The sync vault is locked." }
         require(newMasterPassword.isNotEmpty()) { "Enter a new master password." }
@@ -427,7 +427,7 @@ class DesktopSyncRepository(
     }
 
     fun generateRecoveryKit(): Pair<String, String> {
-        val accountEmail = checkNotNull(_state.value.email) { "Sign in to your Futon sync account first." }
+        val accountEmail = checkNotNull(_state.value.email) { "Sign in to your Kon sync account first." }
         val accountId = checkNotNull(userId) { "The sync account is not initialized." }
         val activeKey = checkNotNull(vaultKey) { "The sync vault is locked." }.copyOf()
         val (recoveryCode, recoveryKey) = crypto.generateRecoveryCode()
@@ -462,7 +462,7 @@ class DesktopSyncRepository(
     }
 
     /**
-     * Synchronizes both Futon wire protocols in the same order as Android:
+     * Synchronizes both Kon wire protocols in the same order as Android:
      * 1. Download/merge a newer full vault snapshot.
      * 2. Pull every encrypted /api/items page and apply history, category, favorite and bookmark records.
      * 3. Push changed records and deletion tombstones.
@@ -480,7 +480,7 @@ class DesktopSyncRepository(
     }
 
     suspend fun resolveConflict(resolution: DesktopConflictResolution) = syncMutex.withLock {
-        val activeToken = checkNotNull(token) { "Sign in to your Futon sync account first." }
+        val activeToken = checkNotNull(token) { "Sign in to your Kon sync account first." }
         val activeUser = checkNotNull(userId) { "The sync account is not initialized." }
         val activeKey = checkNotNull(vaultKey) { "The sync vault is locked." }
         val serverUrl = _state.value.serverUrl
@@ -1000,7 +1000,7 @@ class DesktopSyncRepository(
     }
 
     private suspend fun performSync(forceSnapshotOverwrite: Boolean) {
-        val activeToken = checkNotNull(token) { "Sign in to your Futon sync account first." }
+        val activeToken = checkNotNull(token) { "Sign in to your Kon sync account first." }
         val activeUser = checkNotNull(userId) { "The sync account is not initialized." }
         val activeKey = checkNotNull(vaultKey) { "The sync vault is locked." }
         val serverUrl = _state.value.serverUrl
@@ -1534,7 +1534,7 @@ class DesktopSyncRepository(
                 message = if (remembered) {
                     "Signed in. Your session is saved in Linux Secret Service on this device."
                 } else {
-                    "Signed in. Secret Service is unavailable, so you will sign in again after restarting Futon."
+                    "Signed in. Secret Service is unavailable, so you will sign in again after restarting Kon."
                 },
             )
         }
@@ -1608,7 +1608,7 @@ class DesktopSyncRepository(
         autoSyncEnabled = false
     }
 
-    private fun localMangaBackup(item: io.github.landwarderer.futon.desktop.data.DesktopLibraryItem): JsonObject =
+    private fun localMangaBackup(item: io.github.landwarderer.kon.desktop.data.DesktopLibraryItem): JsonObject =
         buildJsonObject {
             put("id", remoteId(item.id))
             put("title", item.title)
@@ -1666,7 +1666,7 @@ class DesktopSyncRepository(
         return buildJsonObject {
             put("schema_version", 1)
             putJsonObject("index") {
-                put("app_id", "io.github.landwarderer.futon")
+                put("app_id", "io.github.landwarderer.kon")
                 put("app_version", 100000)
                 put("created_at", now)
             }
