@@ -56,13 +56,12 @@ impl SyncCoordinator {
             .load_sync_checkpoint(server_url.clone(), user_id.clone())
             .await?
             .unwrap_or_default();
-        let local_document = self
+        let saved_document = self
             .database
             .load_sync_document(server_url.clone(), user_id.clone())
-            .await?
-            .unwrap_or_default();
-
-        let mut document = local_document;
+            .await?;
+        let has_saved_document = saved_document.is_some();
+        let mut document = saved_document.unwrap_or_default();
         let meta = self.accounts.vault_meta(session).await?;
         let mut remote_version = if meta.exists { checkpoint.vault_version } else { None };
         if meta.exists {
@@ -72,6 +71,12 @@ impl SyncCoordinator {
                 .await?
             {
                 SyncSnapshotDownload::NotModified => {
+                    if !has_saved_document {
+                        return Err(KonError::InvalidEncryptedData(
+                            "sync server reports the vault is unchanged, but the local encrypted snapshot is missing; refusing to overwrite it"
+                                .into(),
+                        ));
+                    }
                     remote_version = meta.version.or(remote_version);
                 }
                 SyncSnapshotDownload::NotFound => {
