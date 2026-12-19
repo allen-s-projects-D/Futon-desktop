@@ -10,7 +10,7 @@ case "${1:-}" in
         ;;
     --help|-h)
         printf 'Usage: %s [--gui-smoke]\\n' "$0"
-        printf 'Set FUTON_BIN to the installed Futon launcher when it is not on PATH.\\n'
+        printf 'Set KON_BIN to the installed Kon launcher when it is not on PATH.\\n'
         exit 0
         ;;
     *)
@@ -19,8 +19,8 @@ case "${1:-}" in
         ;;
 esac
 
-APP="${FUTON_BIN:-futon}"
-EXPECTED_VERSION="${FUTON_EXPECTED_VERSION:-10.0.0}"
+APP="${KON_BIN:-${FUTON_BIN:-kon}}"
+EXPECTED_VERSION="${KON_EXPECTED_VERSION:-10.0.0}"
 FAILURES=0
 WARNINGS=0
 
@@ -37,7 +37,7 @@ pass() {
 }
 
 if ! command -v "$APP" >/dev/null 2>&1 && [[ ! -x "$APP" ]]; then
-    printf 'Futon launcher not found: %s\nSet FUTON_BIN to the installed launcher or AppImage path.\n' "$APP" >&2
+    printf 'Kon launcher not found: %s\nSet KON_BIN to the installed launcher or AppImage path.\n' "$APP" >&2
     exit 2
 fi
 
@@ -45,7 +45,7 @@ if ! VERSION_OUTPUT="$("$APP" --version 2>&1)"; then
     fail "Installed launcher did not complete --version."
 else
     printf '%s\n' "$VERSION_OUTPUT"
-    if grep -Fq "Futon Desktop $EXPECTED_VERSION" <<<"$VERSION_OUTPUT"; then
+    if grep -Fq "Kon Desktop $EXPECTED_VERSION" <<<"$VERSION_OUTPUT"; then
         pass "Launcher version matches $EXPECTED_VERSION."
     else
         fail "Launcher version did not match $EXPECTED_VERSION."
@@ -57,9 +57,9 @@ if ! DIAGNOSTICS="$("$APP" --diagnostics 2>&1)"; then
 else
     printf '%s\n' "$DIAGNOSTICS"
     if grep -Fq "Application data:" <<<"$DIAGNOSTICS" && grep -Fq "writable)" <<<"$DIAGNOSTICS"; then
-        pass "Futon application data directory is writable."
+        pass "Kon application data directory is writable."
     else
-        fail "Futon application data directory is not writable."
+        fail "Kon application data directory is not writable."
     fi
     if grep -Fq "Graphics session: available" <<<"$DIAGNOSTICS"; then
         pass "A graphical display session is available."
@@ -188,9 +188,9 @@ if $GUI_SMOKE; then
         sed -n '1,100p' "$GUI_LOG"
         rm -f "$GUI_LOG"
         if [[ "$GUI_STATUS" -eq 124 || "$GUI_STATUS" -eq 137 ]]; then
-            pass "Futon remained open for the 20-second interactive GUI smoke test."
+            pass "Kon remained open for the 20-second interactive GUI smoke test."
         else
-            fail "Futon exited during the GUI smoke test (exit=$GUI_STATUS)."
+            fail "Kon exited during the GUI smoke test (exit=$GUI_STATUS)."
         fi
     fi
 fi
@@ -243,7 +243,7 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
     done
     mapfile -t DESKTOP_FILES < <(
         if (("${#SEARCH_DIRS[@]}" > 0)); then
-            find "${SEARCH_DIRS[@]}" -type f -iname '*futon*.desktop' -print 2>/dev/null | sort -u
+            find "${SEARCH_DIRS[@]}" -type f -iname '*kon*.desktop' -print 2>/dev/null | sort -u
         fi
     )
     if (("${#DESKTOP_FILES[@]}" > 0)); then
@@ -255,7 +255,7 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
             fi
         done
     else
-        warn "No Futon desktop entry found in user or system application directories."
+        warn "No Kon desktop entry found in user or system application directories."
     fi
 else
     warn "desktop-file-validate is unavailable; desktop entry integration was not checked."
