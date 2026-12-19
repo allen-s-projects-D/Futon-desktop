@@ -3,7 +3,11 @@
 
 use crate::{KonError, Result};
 use reqwest::{Client, Proxy};
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
+
+use crate::library::SourceId;
 use url::Url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +112,74 @@ impl NetworkClient {
     }
 }
 
+/// Routes source requests through a selected transport. Source-specific clients are
+/// constructed before being installed, so invalid Tor/proxy settings never replace
+/// a working route and never trigger a direct-network fallback.
+#[derive(Clone)]
+pub struct NetworkRouter {
+    default_client: NetworkClient,
+    default_route: ProxyRoute,
+    sources: Arc<RwLock<HashMap<SourceId, (ProxyRoute, NetworkClient)>>>,
+}
+
+impl NetworkRouter {
+    pub fn new(default_config: NetworkConfig) -> Result<Self> {
+        let default_route = default_config.route.clone();
+        let default_client = NetworkClient::new(&default_config)?;
+        Ok(Self {
+            default_client,
+            default_route,
+            sources: Arc::new(RwLock::new(HashMap::new())),
+        })
+    }
+
+    pub fn set_source_route(
+        &self,
+        source_id: SourceId,
+        config: NetworkConfig,
+    ) -> Result<()> {
+        // Build and validate the replacement before mutating the current route.
+        let client = NetworkClient::new(&config)?;
+        let route = config.route;
+        self.sources
+            .write()
+            .map_err(|_| KonError::Task("source network route registry was poisoned".into()))?
+            .insert(source_id, (route, client));
+        Ok(())
+    }
+
+    pub fn clear_source_route(&self, source_id: &SourceId) -> Result<bool> {
+        Ok(self
+            .sources
+            .write()
+            .map_err(|_| KonError::Task("source network route registry was poisoned".into()))?
+            .remove(source_id)
+            .is_some())
+    }
+
+    pub fn client_for_source(&self, source_id: &SourceId) -> Result<Client> {
+        let routes = self
+            .sources
+            .read()
+            .map_err(|_| KonError::Task("source network route registry was poisoned".into()))?;
+        Ok(routes
+            .get(source_id)
+            .map(|(_, client)| client.client())
+            .unwrap_or_else(|| self.default_client.client()))
+    }
+
+    pub fn route_for_source(&self, source_id: &SourceId) -> Result<ProxyRoute> {
+        let routes = self
+            .sources
+            .read()
+            .map_err(|_| KonError::Task("source network route registry was poisoned".into()))?;
+        Ok(routes
+            .get(source_id)
+            .map(|(route, _)| route.clone())
+            .unwrap_or_else(|| self.default_route.clone()))
+    }
+}
+
 fn validate_proxy_url(raw: &str, allowed_schemes: &[&str]) -> Result<()> {
     let parsed = Url::parse(raw)
         .map_err(|error| KonError::InvalidConfiguration(format!("invalid proxy URL: {error}")))?;
@@ -128,6 +200,57 @@ fn validate_proxy_url(raw: &str, allowed_schemes: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_routes_override_the_default_and_can_be_removed() {
+        let router = NetworkRouter::new(NetworkConfig::default()).unwrap();
+        let source = SourceId("mangadex".into());
+        let tor = NetworkConfig {
+            route: ProxyRoute::Tor {
+                endpoint: "socks5h://127.0.0.1:9050".into(),
+            },
+            ..NetworkConfig::default()
+        };
+
+        router.set_source_route(source.clone(), tor).unwrap();
+        assert_eq!(
+            router.route_for_source(&source).unwrap(),
+            ProxyRoute::Tor {
+                endpoint: "socks5h://127.0.0.1:9050".into()
+            }
+        );
+        assert!(router.clear_source_route(&source).unwrap());
+        assert_eq!(
+            router.route_for_source(&source).unwrap(),
+            ProxyRoute::System
+        );
+    }
+
+    #[test]
+    fn invalid_source_route_does_not_replace_the_current_route() {
+        let router = NetworkRouter::new(NetworkConfig::default()).unwrap();
+        let source = SourceId("example".into());
+        router.set_source_route(source.clone(), NetworkConfig {
+            route: ProxyRoute::Tor {
+                endpoint: "socks5h://127.0.0.1:9050".into(),
+            },
+            ..NetworkConfig::default()
+        }).unwrap();
+
+        let invalid = NetworkConfig {
+            route: ProxyRoute::Tor {
+                endpoint: "socks5://127.0.0.1:9050".into(),
+            },
+            ..NetworkConfig::default()
+        };
+        assert!(router.set_source_route(source.clone(), invalid).is_err());
+        assert_eq!(
+            router.route_for_source(&source).unwrap(),
+            ProxyRoute::Tor {
+                endpoint: "socks5h://127.0.0.1:9050".into()
+            }
+        );
+    }
 
     #[test]
     fn tor_route_requires_socks5h_remote_dns() {
