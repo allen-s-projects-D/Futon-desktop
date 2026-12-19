@@ -80,6 +80,8 @@ jobs:
           bash -n scripts/tests/linux-url-handler-smoke-test.sh
           python3 -m py_compile scripts/tests/linux-atspi-smoke-test.py
           bash -n scripts/verify-linux-desktop-session.sh
+          bash -n scripts/tests/linux-desktop-session-test.sh
+          bash scripts/tests/linux-desktop-session-test.sh
           bash -n scripts/package-linux-native.sh
           bash scripts/tests/linux-device-smoke-test.sh
           bash scripts/tests/verify-suwayomi-runtime-test.sh
