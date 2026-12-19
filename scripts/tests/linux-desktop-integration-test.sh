@@ -7,6 +7,7 @@ MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
 PORTAL="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxXdgDesktopPortal.kt"
 FILES="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopFileDialogs.kt"
 NOTIFICATIONS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxDesktopNotifications.kt"
+SECRET="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/security/DesktopSecretStore.kt"
 FLATPAK="$ROOT/flatpak/io.github.landwarderer.futon.yml"
 DESKTOP="$ROOT/resources/linux/futon.desktop"
 NATIVE_TEMPLATE="$ROOT/resources/linux/futon-futon.desktop"
@@ -29,7 +30,7 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$BUILD" "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
@@ -51,7 +52,10 @@ require_text "$FILES" "LinuxXdgDesktopPortal.openFile" "Linux file imports use t
 require_text "$FILES" "FLATPAK_ID" "Flatpak does not silently fall back to unrestricted host file dialogs."
 
 reject_text "$FLATPAK" "--filesystem=home" "Flatpak does not request blanket home-directory access."
-require_text "$FLATPAK" "org.freedesktop.secrets" "Flatpak can use the desktop Secret Service."
+require_text "$SECRET" "org.freedesktop.portal.Secret" "Flatpak keyring probing requires the XDG Secret portal interface."
+reject_text "$FLATPAK" "--talk-name=org.freedesktop.secrets" "Flatpak does not request direct access to the host Secret Service."
+require_text "$SECRET" "org.freedesktop.secrets" "Unconfined Linux sessions use the Secret Service bus name."
+require_text "$SECRET" "secretToolAvailable" "Missing secret-tool CLI is detected before persistence is attempted."
 require_text "$DESKTOP" "MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;" "Native desktop entry registers supported reader MIME types."
 require_text "$NATIVE_TEMPLATE" "Exec=APPLICATION_LAUNCHER %F" "Native package launcher template receives files opened from the desktop."
 require_text "$DESKTOP" "Exec=futon %F" "Portable application launcher receives files opened from the desktop."
