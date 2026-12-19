@@ -66,19 +66,19 @@ compose.desktop {
                 mimeType = "application/pdf",
                 extension = "pdf",
                 description = "PDF document",
-                iconFile = project.file("resources/linux/futon.png"),
+                linuxIconFile = project.file("resources/linux/futon.png"),
             )
             fileAssociation(
                 mimeType = "application/epub+zip",
                 extension = "epub",
                 description = "EPUB ebook",
-                iconFile = project.file("resources/linux/futon.png"),
+                linuxIconFile = project.file("resources/linux/futon.png"),
             )
             fileAssociation(
                 mimeType = "application/vnd.comicbook+zip",
                 extension = "cbz",
                 description = "Comic book archive",
-                iconFile = project.file("resources/linux/futon.png"),
+                linuxIconFile = project.file("resources/linux/futon.png"),
             )
             packageVersion = "10.0.0"
             description = "Futon manga and light novel reader"

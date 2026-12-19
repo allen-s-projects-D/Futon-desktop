@@ -53,7 +53,7 @@ object LinuxDesktopNotifications {
             )
             val hints = if (urgent) {
                 mapOf(
-                    "urgency" to Variant(1.toByte()),
+                    "urgency" to Variant(2.toByte()),
                     "desktop-entry" to Variant("io.github.landwarderer.futon"),
                 )
             } else {
@@ -79,7 +79,7 @@ object LinuxDesktopNotifications {
                 "--app-name=Futon",
                 "--icon=io.github.landwarderer.futon",
             )
-            if (urgent) command += "--urgency=normal"
+            if (urgent) command += "--urgency=critical"
             command += title
             command += body
             val process = ProcessBuilder(command)
@@ -91,12 +91,12 @@ object LinuxDesktopNotifications {
     }
 
     @DBusInterfaceName("org.freedesktop.portal.Notification")
-    private interface PortalNotification : DBusInterface {
+    interface PortalNotification : DBusInterface {
         fun AddNotification(id: String, notification: Map<String, Variant<*>>)
     }
 
     @DBusInterfaceName("org.freedesktop.Notifications")
-    private interface FreedesktopNotifications : DBusInterface {
+    interface FreedesktopNotifications : DBusInterface {
         fun Notify(
             appName: String,
             replacesId: UInt32,
