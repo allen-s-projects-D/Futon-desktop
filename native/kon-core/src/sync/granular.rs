@@ -238,7 +238,7 @@ fn apply_category(
     let mut categories = array_section(document, "categories");
     let old = categories
         .iter()
-        .find(|entry| category_sync_id(entry) == Some(sync_id.as_str()));
+        .find(|entry| category_sync_id(entry).as_deref() == Some(sync_id.as_str()));
     let old_time = old.map(category_timestamp).unwrap_or(-1);
     let remote_time = number_field_value(category, "updated_at")
         .unwrap_or(0)
@@ -772,8 +772,8 @@ fn chunk_upserts(items: Vec<SyncVaultItemUpsert>) -> Result<Vec<Vec<SyncVaultIte
     Ok(batches)
 }
 
-fn category_sync_id(value: &Value) -> Option<&str> {
-    string_field(value, "sync_id").as_deref()
+fn category_sync_id(value: &Value) -> Option<String> {
+    string_field(value, "sync_id")
 }
 
 fn category_sync_id_of(value: &Value) -> Option<String> {
