@@ -69,7 +69,7 @@ require_text "$BUILD" "--enable-native-access=ALL-UNNAMED" "Java-GI native acces
 require_text "$MAIN" "runGtkNativeApplication(args, launchRequest)" "Linux launches into the native GTK application by default."
 require_text "$MAIN" "--legacy-ui" "The previous reader remains available through an explicit compatibility launch flag."
 require_text "$GTK_APP" 'adwApplication("io.github.landwarderer.kon", emptyArray())' "The native GTK app initializes with the Kon application ID."
-require_text "$GTK_APP" 'KonDataMigration.migrateCurrentUserData()' "Kon migrates existing Futon data before opening persistent stores."
+require_text "$MAIN" 'KonDataMigration.migrateCurrentUserData()' "Kon migrates existing Futon data before opening persistent stores."
 require_text "$GTK_APP" "fun runGtkNativeApplication" "Linux launches into the native GTK application shell."
 require_text "$GTK_SMOKE" "GDK_BACKEND=wayland" "The GTK smoke test exercises the native Wayland backend."
 require_text "$GTK_SMOKE" "GTK_A11Y=atspi" "GTK AT-SPI accessibility backend is exercised in automated sessions."

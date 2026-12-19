@@ -63,7 +63,7 @@ if [[ "$RPM_VARIANT" == "fedora" ]]; then
         --license GPL-3.0-only --vendor "Kon Project" --maintainer "Kon Desktop maintainers" \
         --description "Kon Linux-native manga and light novel reader" \
         --url "https://github.com/allen-s-projects-D/Futon-desktop" \
-        --replaces futon --conflicts futon --provides futon \
+        --replaces futon --conflicts futon \
         --after-install "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
         --after-remove "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
         --depends "libgtk-4-1 (>= 4.22.0)" --depends "libadwaita-1-0 (>= 1.9.0)" \
@@ -81,7 +81,7 @@ fpm -s dir -t rpm --name kon --version "$VERSION" --iteration "$RPM_ITERATION" -
     --license GPL-3.0-only --vendor "Kon Project" --maintainer "Kon Desktop maintainers" \
     --description "Kon Linux-native manga and light novel reader" \
     --url "https://github.com/allen-s-projects-D/Futon-desktop" \
-    --replaces futon --conflicts futon --provides futon \
+    --replaces futon --conflicts futon \
     --after-install "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
     --after-remove "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
     "${RPM_DEPENDENCIES[@]}" --package "$RPM_OUTPUT" -C "$STAGE" .
