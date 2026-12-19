@@ -83,9 +83,9 @@ pub enum SourceError {
 
 #[derive(Debug, Error)]
 pub enum SourceRegistryError {
-    #[error("source ID '{0}' is already registered")]
+    #[error("source ID '{0:?}' is already registered")]
     Duplicate(SourceId),
-    #[error("source ID '{0}' is not registered")]
+    #[error("source ID '{0:?}' is not registered")]
     NotFound(SourceId),
     #[error("source descriptor is invalid: {0}")]
     InvalidDescriptor(String),
