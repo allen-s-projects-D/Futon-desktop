@@ -63,7 +63,7 @@ impl NetworkClient {
             .pool_max_idle_per_host(config.max_idle_connections_per_host)
             .tcp_keepalive(Duration::from_secs(30))
             .http2_adaptive_window(true)
-            .redirect(reqwest::redirect::Policy::limited(10))
+            .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("Kon/", env!("CARGO_PKG_VERSION")));
 
         match &config.route {

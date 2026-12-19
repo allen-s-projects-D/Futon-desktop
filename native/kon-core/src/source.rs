@@ -12,6 +12,10 @@ use thiserror::Error;
 use tokio::sync::{JoinSet, RwLock};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub mod network;
+
+pub use network::{SourceCredentialStore, SourceCredentials, SourceHttpResponse, SourceHttpTransport, SourceRequestPolicy};
+
 pub struct SourceDescriptor {
     pub id: SourceId,
     pub name: String,
