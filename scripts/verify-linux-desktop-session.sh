@@ -39,7 +39,7 @@ emit() {
     fi
 }
 
-emit "# Futon Linux desktop session report"
+emit "# Kon Linux desktop session report"
 emit "Generated: $(date --iso-8601=seconds 2>/dev/null || date)"
 emit "XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-unknown}"
 emit "XDG_SESSION_DESKTOP=${XDG_SESSION_DESKTOP:-unknown}"
@@ -136,7 +136,7 @@ elif command -v ibus >/dev/null 2>&1; then
 else
     emit "Input method daemon: no fcitx5 or ibus probe found"
 fi
-emit "IME behavior: NOT RUN (type with a composition-based input method in Futon and confirm preedit, commit, and candidate navigation)"
+emit "IME behavior: NOT RUN (type with a composition-based input method in Kon and confirm preedit, commit, and candidate navigation)"
 
 emit ""
 emit "## Accessibility"
@@ -168,7 +168,7 @@ fi
 
 emit ""
 emit "## Interactive checks (manual result required)"
-emit "- [ ] Move Futon between monitors with different fractional scale factors; verify window size, text, icons, and pointer alignment."
+emit "- [ ] Move Kon between monitors with different fractional scale factors; verify window size, text, icons, and pointer alignment."
 emit "- [ ] Drag a CBZ/PDF/EPUB file from the desktop/file manager into the application; verify import and cancellation/error paths."
 emit "- [ ] Use an IME to enter and commit composed text in manga/novel search and source authentication fields."
 emit "- [ ] Navigate every sidebar item and reader action with Tab, Shift+Tab, Enter, Space, and arrow keys."

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch Futon and inspect its live native GTK accessibility tree."""
+"""Launch Kon and inspect its live native GTK accessibility tree."""
 from __future__ import annotations
 
 import os
@@ -59,7 +59,7 @@ def inspect_accessibility_tree() -> tuple[bool, str, list[tuple[str, str]]]:
     entries = budget[1]
     names = {name for name, _role in entries if name}
     has_window = any(
-        "futon" in name.lower() and role in {"frame", "window", "application"}
+        "kon" in name.lower() and role in {"frame", "window", "application"}
         for name, role in entries
     )
     has_navigation = {"Home", "Library"}.issubset(names)
@@ -85,8 +85,8 @@ def main() -> int:
         "NO_AT_BRIDGE": "0",
     })
 
-    with tempfile.TemporaryDirectory(prefix="futon-atspi-") as temporary:
-        log_path = Path(temporary) / "futon.log"
+    with tempfile.TemporaryDirectory(prefix="kon-atspi-") as temporary:
+        log_path = Path(temporary) / "kon.log"
         with log_path.open("w", encoding="utf-8") as log:
             process = subprocess.Popen(
                 ["./gradlew", "--no-daemon", "--console=plain", "run"],
@@ -108,7 +108,7 @@ def main() -> int:
                     time.sleep(0.25)
                 if not ready:
                     print(log_path.read_text(errors="replace")[-12000:], file=sys.stderr)
-                    print("Futon did not start its native GTK application.", file=sys.stderr)
+                    print("Kon did not start its native GTK application.", file=sys.stderr)
                     return 1
 
                 last_details = "AT-SPI returned an empty tree."
@@ -118,7 +118,7 @@ def main() -> int:
                     try:
                         passed, last_details, last_entries = inspect_accessibility_tree()
                         if passed:
-                            print("PASS  Futon window is exposed through AT-SPI.")
+                            print("PASS  Kon window is exposed through AT-SPI.")
                             print("PASS  Home and Library navigation labels are exposed.")
                             print("PASS  Named GTK controls are exposed through AT-SPI.")
                             print("AT-SPI inspection:", last_details)
@@ -145,13 +145,13 @@ def main() -> int:
                                 print(f"Orca AT-SPI enumeration failed: {error}", file=sys.stderr)
                                 return 1
                             orca_output = (orca_result.stdout + "\n" + orca_result.stderr).strip()
-                            if orca_result.returncode != 0 or "futon" not in orca_output.lower():
+                            if orca_result.returncode != 0 or "kon" not in orca_output.lower():
                                 print(
-                                    "Orca did not list Futon in its AT-SPI application registry.\n" + orca_output,
+                                    "Orca did not list Kon in its AT-SPI application registry.\n" + orca_output,
                                     file=sys.stderr,
                                 )
                                 return 1
-                            print("PASS  Orca --list-apps discovers Futon through AT-SPI (speech and braille disabled).")
+                            print("PASS  Orca --list-apps discovers Kon through AT-SPI (speech and braille disabled).")
                             return 0
                     except Exception as error:
                         last_details = f"{type(error).__name__}: {error}"

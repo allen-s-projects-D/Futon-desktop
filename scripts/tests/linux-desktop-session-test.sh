@@ -15,7 +15,7 @@ dbus-run-session -- env \
     GTK_A11Y=atspi \
     bash "$SCRIPT" --report "$TMP/report.md" >"$TMP/output.txt"
 
-grep -Fq "Futon Linux desktop session report" "$TMP/output.txt"
+grep -Fq "Kon Linux desktop session report" "$TMP/output.txt"
 grep -Fq "XDG_CURRENT_DESKTOP=TestDesktop" "$TMP/output.txt"
 grep -Fq "## XDG desktop portal" "$TMP/output.txt"
 grep -Fq "## Input method" "$TMP/output.txt"

@@ -58,9 +58,9 @@ command -v weston >/dev/null 2>&1 || {
     echo "Weston is required for the headless native Wayland smoke test." >&2
     exit 1
 }
-RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/futon-wayland-runtime.XXXXXX")"
+RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kon-wayland-runtime.XXXXXX")"
 chmod 0700 "$RUNTIME_DIR"
-WAYLAND_SOCKET="wayland-futon"
+WAYLAND_SOCKET="wayland-kon"
 WESTON_LOG="$RUNTIME_DIR/weston.log"
 WESTON_PID=""
 cleanup() {
@@ -107,7 +107,7 @@ run_and_check "GTK4/Libadwaita Wayland startup with accessibility backend" \
 kill "$WESTON_PID" 2>/dev/null || true
 wait "$WESTON_PID" 2>/dev/null || true
 WESTON_PID=""
-WAYLAND_SOCKET="wayland-futon-2x"
+WAYLAND_SOCKET="wayland-kon-2x"
 WESTON_LOG="$RUNTIME_DIR/weston-2x.log"
 XDG_RUNTIME_DIR="$RUNTIME_DIR" weston \
     --backend=headless \
