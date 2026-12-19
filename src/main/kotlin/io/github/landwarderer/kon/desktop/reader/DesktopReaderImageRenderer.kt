@@ -103,7 +103,7 @@ object DesktopReaderImageRenderer {
             val leftY = (height - leftPage.height) / 2
             val rightY = (height - rightPage.height) / 2
             graphics.drawImage(leftPage, 0, leftY, null)
-            graphics.drawImage(rightPage, first.width, rightY, null)
+            graphics.drawImage(rightPage, leftPage.width, rightY, null)
         } finally {
             graphics.dispose()
         }
