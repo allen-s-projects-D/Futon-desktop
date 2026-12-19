@@ -1,14 +1,28 @@
-# Futon Desktop for Linux
+# Kon for Linux
 
-Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and core manga workflows use native GTK4 and Libadwaita widgets through Garden Compose. The Compose Desktop compatibility workspace remains available for source-specific parser configuration and advanced page-layout/orientation controls not yet migrated. It does not compile or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
+Kon is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and core manga workflows use native GTK4 and Libadwaita widgets through Garden Compose. The Compose Desktop compatibility workspace remains available for source-specific parser configuration and advanced page-layout/orientation controls not yet migrated. It does not compile or embed Kon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
 > **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
+
+# Kon for Linux
+
+Kon is an independent, Linux-native PC fork and desktop port of AppFuton/Futon. Futon is itself derived from the Kotatsu project. Kon adapts that manga and light-novel reader lineage to a Linux desktop application using Kotlin/JVM, GTK4, Libadwaita, XDG portals, Linux Secret Service, and native desktop packaging.
+
+Kon is not an Android build and does not embed the Android application module. Its goal is to preserve and adapt the core manga/novel workflows for PC while replacing mobile-only infrastructure with native Linux desktop services. Feature parity is tracked explicitly below; this project does not claim every Android feature is already ported.
+
+## Project origin, credits, and license
+
+Kon builds on the work and ideas of the **[AppFuton/Futon project](https://github.com/AppFuton/Futon)** and its maintainers and contributors. Futon is a fork of **[Kotatsu](https://github.com/KotatsuApp/Kotatsu)**; Kon also acknowledges the original Kotatsu developers, community contributors, translators, and the **[Kotatsu-Redo parser project](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo)** whose source adapters are used by this desktop port.
+
+Contributor histories: [Futon contributors](https://github.com/AppFuton/Futon/graphs/contributors) · [Kotatsu contributors](https://github.com/KotatsuApp/Kotatsu/graphs/contributors).
+
+This is an independently maintained Linux fork/port. Kon is not published by, affiliated with, or endorsed by AppFuton or Kotatsu. Upstream copyright and license notices are retained. This modified desktop distribution is licensed under **GNU GPL-3.0-only**; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
 
 ## Current desktop features
 
 | Area | Linux desktop implementation |
 | --- | --- |
-| Manga discovery | Futon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages; the GTK shell exposes parser-advertised genre, state, rating, type, demographic, year, and author filters where supported. |
+| Manga discovery | Kon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages; the GTK shell exposes parser-advertised genre, state, rating, type, demographic, year, and author filters where supported. |
 | Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
 | Manga reader | Paged, double-page, and Webtoon layouts; LTR/RTL; keyboard and tap navigation; pinch/double-tap zoom; light, sepia, dark, and AMOLED palettes. |
 | Local library and history | Desktop favorites, progress, custom categories, pinned favorites, category filters, imported files, and offline reading. |
@@ -19,11 +33,11 @@ Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its 
 | Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, chapter-progress updates, and list status/score/comment editing. |
 | Phone sync | Optional encrypted Android-compatible vault snapshots, granular history/categories/favorites/bookmarks, pin metadata, deletion tombstones (including offline category deletion), and conflict handling. |
 
-The manga and novel queues use desktop-owned scheduling and persisted local state while Futon Desktop is running. The application does not use or depend on Android WorkManager. Downloaded files remain on the desktop and do not transfer through phone sync.
+The manga and novel queues use desktop-owned scheduling and persisted local state while Kon is running. The application does not use or depend on Android WorkManager. Downloaded files remain on the desktop and do not transfer through phone sync.
 
 ### Extension security
 
-Desktop extensions are JVM code and execute with the same user permissions as Futon. The loader is **not a Java sandbox**. Install only code from publishers you trust and independently verify the SHA-256 signing fingerprint. Mihon/Tachiyomi APK or DEX extensions run only in a separately installed Suwayomi-Server with its own Java 21+ runtime. Futon Desktop connects to that server over its API; APK/DEX code is never loaded or executed inside Futon. Native desktop extensions use Futon's signed JVM JAR API.
+Desktop extensions are JVM code and execute with the same user permissions as Kon. The loader is **not a Java sandbox**. Install only code from publishers you trust and independently verify the SHA-256 signing fingerprint. Mihon/Tachiyomi APK or DEX extensions run only in a separately installed Suwayomi-Server with its own Java 21+ runtime. Kon connects to that server over its API; APK/DEX code is never loaded or executed inside Kon. Native desktop extensions use Kon's signed JVM JAR API.
 
 ## Linux compatibility and packages
 
@@ -47,7 +61,7 @@ The Gradle wrapper is included. Android Studio and the Android SDK are not requi
 
 ~~~bash
 git clone https://github.com/allen-s-projects-D/Futon-desktop.git
-cd Futon-desktop
+cd Kon-desktop
 
 # Unit tests and static checks
 ./gradlew --no-daemon test check
@@ -73,7 +87,7 @@ From the repository root after building:
 
 ~~~bash
 sudo apt install ./build/compose/binaries/main/deb/*.deb
-sudo apt remove futon
+sudo apt remove kon
 ~~~
 
 ### Install an RPM package
@@ -81,63 +95,67 @@ sudo apt remove futon
 From the repository root after building:
 
 ~~~bash
-sudo dnf install ./build/compose/binaries/main/rpm/futon-10.0.0-1.x86_64.rpm
-sudo dnf remove futon
+sudo dnf install ./build/compose/binaries/main/rpm/kon-10.0.0-1.x86_64.rpm
+sudo dnf remove kon
 ~~~
 
 On openSUSE Tumbleweed, install its dedicated RPM variant:
 
 ~~~bash
-sudo zypper install ./build/compose/binaries/main/rpm/futon-10.0.0-1.opensuse.x86_64.rpm
-sudo zypper remove futon
+sudo zypper install ./build/compose/binaries/main/rpm/kon-10.0.0-1.opensuse.x86_64.rpm
+sudo zypper remove kon
 ~~~
 
 ### Run the AppImage
 
-Download the matching architecture from the successful Linux workflow artifact: `futon-linux-x86_64.AppImage` for x86-64 or `futon-linux-aarch64.AppImage` for ARM64:
+Download the matching architecture from the successful Linux workflow artifact: `kon-linux-x86_64.AppImage` for x86-64 or `kon-linux-aarch64.AppImage` for ARM64:
 
 ~~~bash
-chmod +x futon-linux-x86_64.AppImage
-./futon-linux-x86_64.AppImage
+chmod +x kon-linux-x86_64.AppImage
+./kon-linux-x86_64.AppImage
 ~~~
 
-On ARM64, use `futon-linux-aarch64.AppImage` in the same commands.
+On ARM64, use `kon-linux-aarch64.AppImage` in the same commands.
 
 On systems without compatible FUSE support, try:
 
 ~~~bash
-APPIMAGE_EXTRACT_AND_RUN=1 ./futon-linux-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./kon-linux-x86_64.AppImage
 ~~~
 
 ### Install the Flatpak bundle
 
-Download `futon-linux-x86_64.flatpak` for x86-64 or `futon-linux-aarch64.flatpak` for ARM64 from the workflow artifact. The Flathub remote supplies the GNOME 50 runtime (GTK 4.22 and Libadwaita 1.9):
+Download `kon-linux-x86_64.flatpak` for x86-64 or `kon-linux-aarch64.flatpak` for ARM64 from the workflow artifact. The Flathub remote supplies the GNOME 50 runtime (GTK 4.22 and Libadwaita 1.9):
 
 ~~~bash
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-flatpak install --user ./futon-linux-x86_64.flatpak
-flatpak run io.github.landwarderer.futon
+flatpak install --user ./kon-linux-x86_64.flatpak
+flatpak run io.github.landwarderer.kon
 ~~~
 
-On ARM64, install `futon-linux-aarch64.flatpak` instead. Remove it with:
+On ARM64, install `kon-linux-aarch64.flatpak` instead. Remove it with:
 
 ~~~bash
-flatpak uninstall --user io.github.landwarderer.futon
+flatpak uninstall --user io.github.landwarderer.kon
 ~~~
 
-The Flatpak uses the GNOME 50 platform runtime, does not request blanket home-directory access, and selects files through XDG document-portal grants. Futon stores application data in its Flatpak-specific XDG data directory and uses the XDG Secret portal for optional keyring persistence.
+The Flatpak uses the GNOME 50 platform runtime, does not request blanket home-directory access, and selects files through XDG document-portal grants. Kon stores application data in its Flatpak-specific XDG data directory and uses the XDG Secret portal for optional keyring persistence.
 
 ### Run the portable tar archive
 
-Download futon-linux-portable.tar.gz from the workflow artifact:
+Download kon-linux-portable.tar.gz from the workflow artifact:
 
 ~~~bash
-mkdir -p "$HOME/.local/opt/futon"
-tar -xzf futon-linux-portable.tar.gz -C "$HOME/.local/opt/futon"
-"$HOME/.local/opt/futon/bin/futon"
+mkdir -p "$HOME/.local/opt/kon"
+tar -xzf kon-linux-portable.tar.gz -C "$HOME/.local/opt/kon"
+"$HOME/.local/opt/kon/bin/kon"
 ~~~
 
-The app image includes Java, but host graphics/window-system libraries are still required. Removing this portable copy does not remove personal data under XDG_DATA_HOME/futon or ~/.local/share/futon.
+The app image includes Java, but host graphics/window-system libraries are still required. Removing this portable copy does not remove personal data under XDG_DATA_HOME/kon or ~/.local/share/kon.
+
+## Rebrand compatibility
+
+The Debian/RPM packages install Kon as the primary launcher, Flatpak ID, application ID, and data directory. They also provide a futon command/path alias and a hidden legacy desktop handler for existing integrations. Kon accepts both kon:// and legacy futon:// links. On first start, existing ~/.local/share/futon data is moved into Kon's data directory when no Kon data exists; when both directories already exist, only missing files are copied and the legacy directory is retained as a recovery copy. Existing Futon Secret Service entries are read as a fallback and are removed when the matching Kon credential is deleted.
 
 ## First launch and use
 
@@ -145,7 +163,7 @@ The app image includes Java, but host graphics/window-system libraries are still
 
 Open **Discover**, choose a parser source, and search. Open a manga and choose **Download** beside a chapter to enqueue it. The **Downloads** view shows status and page progress. Queued or downloading tasks can be paused; paused tasks can resume; failed tasks can retry. Completed manga chapters are saved as CBZ files and added to the library.
 
-Manga download queues are stored under XDG_DATA_HOME/futon/downloads/ or ~/.local/share/futon/downloads/. Interrupted manga chapters restart from their first page; incomplete CBZ files are not published as completed downloads.
+Manga download queues are stored under XDG_DATA_HOME/kon/downloads/ or ~/.local/share/kon/downloads/. Interrupted manga chapters restart from their first page; incomplete CBZ files are not published as completed downloads.
 
 The Library screen supports custom categories, category assignment, pin/unpin, category filters, and favorite removal. Category changes and deletions are included in the encrypted phone-vault sync; category deletions are retained locally while sync is disabled and replayed as tombstones on a later sync.
 
@@ -155,25 +173,25 @@ The GTK reader applies crop/rotation/fit transforms, light/sepia/dark/AMOLED pal
 
 Open **Light novels**, choose a source, and search or browse its catalogue. Open a title to view chapters. Read a chapter online, or queue one or all chapters for offline reading. Completed offline chapters are saved as EPUB files and can be opened from the novel workspace or main library.
 
-The GTK novel reader applies font family/size, theme and custom colors, Pango line height, paragraph spacing, margins, alignment, continuous/paged paragraph mode, and persisted speech speed. Local text-to-speech uses espeak-ng or espeak if installed on the host; Futon does not bundle a speech engine. The thirteen site adapters may stop working if a source website changes its markup or blocks automated requests.
+The GTK novel reader applies font family/size, theme and custom colors, Pango line height, paragraph spacing, margins, alignment, continuous/paged paragraph mode, and persisted speech speed. Local text-to-speech uses espeak-ng or espeak if installed on the host; Kon does not bundle a speech engine. The thirteen site adapters may stop working if a source website changes its markup or blocks automated requests.
 
 ### Source authentication
 
-Open **Source authentication**, choose the Manga sources or Light novel sources tab, then select a source. You can supply custom HTTP headers (one per line) and a cookie header. Save the session. If Linux Secret Service is available and unlocked, credentials are stored there; otherwise they remain in memory until Futon exits.
+Open **Source authentication**, choose the Manga sources or Light novel sources tab, then select a source. You can supply custom HTTP headers (one per line) and a cookie header. Save the session. If Linux Secret Service is available and unlocked, credentials are stored there; otherwise they remain in memory until Kon exits.
 
-Some sites still require a browser challenge, JavaScript behavior beyond the parser runtime, or manual cookie refresh. Futon does not automatically extract cookies from browser profiles.
+Some sites still require a browser challenge, JavaScript behavior beyond the parser runtime, or manual cookie refresh. Kon does not automatically extract cookies from browser profiles.
 
 ### Extensions
 
-Open **Extensions** to add an HTTPS repository manifest, refresh its catalogue, and inspect an available extension. The repository entry advertises the JAR checksum and publisher fingerprint; Futon verifies both against the downloaded, signed JAR and checks the extension manifest/API before asking for explicit publisher trust. You can also install a local JAR or inspect one from a direct HTTPS URL. Extension code runs with the user's process permissions and is not sandboxed.
+Open **Extensions** to add an HTTPS repository manifest, refresh its catalogue, and inspect an available extension. The repository entry advertises the JAR checksum and publisher fingerprint; Kon verifies both against the downloaded, signed JAR and checks the extension manifest/API before asking for explicit publisher trust. You can also install a local JAR or inspect one from a direct HTTPS URL. Extension code runs with the user's process permissions and is not sandboxed.
 
 Repository manifests use schema version 1. See [the example manifest](examples/extension-repository.json). Each extension entry must contain `id`, `name`, `version`, `apiVersion`, `downloadUrl`, `signerSha256`, and `sha256`. Both fingerprints are 64-character hexadecimal SHA-256 values. Generate the archive checksum with `sha256sum extension.jar` and inspect the signing certificate with `keytool -printcert -jarfile extension.jar`. Host the manifest and JAR over HTTPS. The repository URL is not a trust decision; users still verify and approve the publisher fingerprint at install time.
 
-Mihon/Tachiyomi APK or DEX packages are not Futon Desktop plugins. Install and run them in a separate Suwayomi-Server configured with its own Java 21+ runtime; Futon Desktop only acts as an API client.
+Mihon/Tachiyomi APK or DEX packages are not Kon plugins. Install and run them in a separate Suwayomi-Server configured with its own Java 21+ runtime; Kon only acts as an API client.
 
 ### Tracking and scrobbling
 
-Open **Tracking** and choose AniList, MyAnimeList, Kitsu, or Shikimori. OAuth providers require a developer application and client credentials supplied by the user; Futon does not ship private OAuth secrets. Kitsu currently uses its supported account login flow. Connect the account, select a local manga, search the provider catalogue, and link the matching title. Reading progress is submitted when the reader reaches the end of a chapter. For linked entries, you can also update status, a normalized 0–10 score, and notes/comments; the desktop adapter converts those values to each provider's format.
+Open **Tracking** and choose AniList, MyAnimeList, Kitsu, or Shikimori. OAuth providers require a developer application and client credentials supplied by the user; Kon does not ship private OAuth secrets. Kitsu currently uses its supported account login flow. Connect the account, select a local manga, search the provider catalogue, and link the matching title. Reading progress is submitted when the reader reaches the end of a chapter. For linked entries, you can also update status, a normalized 0–10 score, and notes/comments; the desktop adapter converts those values to each provider's format.
 
 ## Optional encrypted phone sync
 
@@ -193,9 +211,9 @@ Back up important data before first cross-device sync.
 
 ## Data and privacy
 
-Data is stored under XDG_DATA_HOME/futon/, or ~/.local/share/futon/ if XDG_DATA_HOME is unset. The local library is a JSON file and is not encrypted; Futon restricts permissions to the current user where POSIX permissions are supported. Manga and novel downloads, queue state, tracking links, and other local records are kept under this directory.
+Data is stored under XDG_DATA_HOME/kon/, or ~/.local/share/kon/ if XDG_DATA_HOME is unset. Existing Futon data is migrated as described in Rebrand compatibility. The local library is a JSON file and is not encrypted; Kon restricts permissions to the current user where POSIX permissions are supported. Manga and novel downloads, queue state, tracking links, and other local records are kept under this directory.
 
-The phone-sync cache is encrypted separately under sync/. The master password and access token are not stored there. Source and tracking credentials use Linux Secret Service when available. Keep backups of local data and imported media. Treat recovery codes, recovery JSON, access tokens, and site cookies as secrets.
+Phone sync remains interoperable with the original Futon Android client when both devices use the same account and compatible sync server. The phone-sync cache is encrypted separately under sync/. The master password and access token are not stored there. Source and tracking credentials use Linux Secret Service when available. Keep backups of local data and imported media. Treat recovery codes, recovery JSON, access tokens, and site cookies as secrets.
 
 The Flatpak bundle does not request unrestricted home-directory access. File imports and recovery exports use XDG document portal grants; Secret Service access is optional and handled through the desktop keyring.
 
@@ -205,13 +223,13 @@ The Linux workflow targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK 25 and
 
 ## Linux desktop integration status
 
-The Linux application now starts in a GTK4/Libadwaita-native shell while retaining the existing Compose workspace as a compatibility path for screens not yet migrated:
+Kon now starts in a GTK4/Libadwaita-native shell while retaining the existing Compose workspace as a compatibility path for screens not yet migrated:
 
 - **File selection:** Linux open/save dialogs use `xdg-desktop-portal` FileChooser. The portal backend supplies the desktop-native chooser (for example, GTK on GNOME or Qt on KDE Plasma), and file access is limited to selected document grants inside Flatpak. Non-sandboxed minimal sessions retain a fallback chooser.
 - **Notifications:** host sessions use the Freedesktop notification D-Bus service; Flatpak uses the notification portal. `notify-send` is a compatibility fallback.
-- **Credentials:** host sessions use Secret Service through `secret-tool`; Flatpak uses the XDG Secret portal through the GNOME 50 runtime. Availability checks inspect the relevant D-Bus service/interface rather than looking for an existing Futon item, so a new empty keyring can still be used. When the portal/keyring is unavailable or locked, persistence fails safely and Futon keeps credentials only for the running process; no plaintext credential file is written.
+- **Credentials:** host sessions use Secret Service through `secret-tool`; Flatpak uses the XDG Secret portal through the GNOME 50 runtime. Availability checks inspect the relevant D-Bus service/interface rather than looking for an existing Kon item, so a new empty keyring can still be used. When the portal/keyring is unavailable or locked, persistence fails safely and Kon keeps credentials only for the running process; no plaintext credential file is written.
 - **Background downloads:** optional systemd user timer/service installation supports persistent timers, service status, next-run information, last result, and logout lingering where permitted. Flatpak cannot install a host systemd user service.
-- **Desktop launch:** supported PDF, EPUB, and CBZ MIME types, file-open arguments, an import action, launcher actions, application icon, and AppStream metadata are included in the Linux assets. Futon registers the `futon://` URL scheme. Version 1 supports `futon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz` for a local CBZ/PDF/EPUB and `futon://library?item=ITEM_ID` for an existing imported local-library item. Links cannot fetch remote URLs or execute commands.
+- **Desktop launch:** supported PDF, EPUB, and CBZ MIME types, file-open arguments, an import action, launcher actions, application icon, and AppStream metadata are included in the Linux assets. Kon registers the `kon://` URL scheme. Version 1 supports `kon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz` for a local CBZ/PDF/EPUB and `kon://library?item=ITEM_ID` for an existing imported local-library item. Links cannot fetch remote URLs or execute commands.
 
 The following are still not complete and must not be mistaken for native integration:
 
@@ -219,7 +237,7 @@ The following are still not complete and must not be mistaken for native integra
 - **Wayland and scaling:** the native shell uses GDK's Wayland backend when the session is Wayland; GDK handles compositor scale information and fractional scaling. CI runs X11 at 2x and a headless Weston Wayland smoke test. Mixed-DPI monitor moves and fractional-scale presentation still require real GNOME/Plasma/wlroots sessions. The compatibility window remains on Compose/Skiko.
 - **Accessibility:** native GTK controls use GTK accessibility roles/actions and AT-SPI. CI launches the native shell with GTK's AT-SPI backend under X11 and Wayland. Orca announcements, high contrast, focus order, and the remaining Compose compatibility screens still need actual desktop screen-reader testing.
 - **Desktop coverage:** automated tests run generic X11 and Weston Wayland sessions. `scripts/verify-linux-desktop-session.sh --report PATH --start-orca` records the active desktop, portal service and installed backend descriptors, monitor tools, input-method daemon, and accessibility availability. Actual GNOME, KDE Plasma, Xfce, Cinnamon, Sway, and Hyprland portal requests, mixed-DPI transitions, IME interaction, drag/drop, Orca speech/focus, and high contrast still require a human-run desktop session; use docs/LINUX_DESKTOP_VALIDATION.md.
-- **Package lifecycle:** CI creates 9.9.9 and 10.0.0 DEBs, Fedora RPMs, and openSUSE-specific RPMs, then exercises upgrades, launcher registration, removal, and persistence of ~/.local/share/futon in Debian testing, Fedora, and openSUSE. Other distro releases still need testing.
+- **Package lifecycle:** CI creates 9.9.9 and 10.0.0 DEBs, Fedora RPMs, and openSUSE-specific RPMs, then exercises upgrades, launcher registration, removal, and persistence of ~/.local/share/kon in Debian testing, Fedora, and openSUSE. Other distro releases still need testing.
 
 ## Platform and integration boundaries
 
@@ -227,7 +245,7 @@ The following are still not complete and must not be mistaken for native integra
 | --- | --- |
 | **E-Ink hardware** | Software rendering is available. Hardware waveform control requires a device-specific FBInk build that matches the connected reader. Actual refresh quality, ghosting, and readability require testing on that physical device. |
 | **Image formats** | Bundled ImageIO providers handle the formats listed by the desktop decoder. HEIC/HEIF and JPEG XL use the optional FFmpeg fallback when no compatible ImageIO reader is registered. Install FFmpeg on the host for those formats when needed. |
-| **Mihon/Tachiyomi APK and DEX** | Compatibility is provided only through a separately installed Suwayomi-Server. That server needs its own Java 21+ runtime. Futon Desktop connects to the server API and never executes Android APK/DEX code in its own process. |
+| **Mihon/Tachiyomi APK and DEX** | Compatibility is provided only through a separately installed Suwayomi-Server. That server needs its own Java 21+ runtime. Kon connects to the server API and never executes Android APK/DEX code in its own process. |
 | **Source authentication** | CAPTCHA bypass is intentionally unsupported. Complete browser challenges manually and provide valid source cookies or headers through Source authentication. |
 | **Tracking metadata** | Fields are shown only when the linked provider or an exact-title supplemental catalogue returns them. Missing provider fields remain unavailable rather than being fabricated or inferred. |
 
@@ -243,4 +261,4 @@ The native window accepts local CBZ/PDF/EPUB drops through GTK's GdkFileList dro
 
 **A JAR extension is rejected:** verify the signed JAR, desktop API version, and signer fingerprint. Android APK/DEX extensions are not supported.
 
-**TTS is unavailable:** install espeak-ng or espeak and restart Futon.
+**TTS is unavailable:** install espeak-ng or espeak and restart Kon.
