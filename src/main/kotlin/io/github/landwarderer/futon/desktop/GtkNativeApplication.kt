@@ -529,7 +529,7 @@ private fun GtkNativeWorkspace(
                         val parser = parserContext.newDesktopParserInstance(selectedSource)
                         buildList<ConfigKey<*>> { parser.onCreateConfig(this) }
                     }
-                    Triple(
+                    Pair(
                         Triple(session, parserContext.sourceSessions.isPersisted(selectedName), config),
                         configKeys,
                     )
