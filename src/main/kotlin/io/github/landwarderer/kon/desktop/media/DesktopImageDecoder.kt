@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.media
+package io.github.landwarderer.kon.desktop.media
 
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -74,8 +74,8 @@ object DesktopImageDecoder {
     }
 
     private fun decodeWithFfmpeg(bytes: ByteArray): BufferedImage? {
-        val input = Files.createTempFile("futon-image-", ".input")
-        val output = Files.createTempFile("futon-image-", ".png")
+        val input = Files.createTempFile("kon-image-", ".input")
+        val output = Files.createTempFile("kon-image-", ".png")
         try {
             restrictPermissions(input)
             restrictPermissions(output)

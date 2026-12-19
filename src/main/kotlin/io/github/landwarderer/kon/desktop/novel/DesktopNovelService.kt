@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.novel
+package io.github.landwarderer.kon.desktop.novel
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,8 +10,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
-import io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager
+import io.github.landwarderer.kon.desktop.source.DesktopSourceChallengeDetector
+import io.github.landwarderer.kon.desktop.source.DesktopSourceSessionManager
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -452,10 +452,10 @@ class DesktopNovelService(
                 ?: throw IllegalArgumentException("The configured light-novel source has an invalid base URL.")
             val requestHost = requestUri.host
                 ?: throw IllegalArgumentException("The light-novel request has an invalid host.")
-            val session = if (io.github.landwarderer.futon.desktop.source.isSourceHostOrSubdomain(sourceHost, requestHost)) {
+            val session = if (io.github.landwarderer.kon.desktop.source.isSourceHostOrSubdomain(sourceHost, requestHost)) {
                 sourceSessions.load(source.name)
             } else {
-                io.github.landwarderer.futon.desktop.source.DesktopSourceSession()
+                io.github.landwarderer.kon.desktop.source.DesktopSourceSession()
             }
             val requestUrl = url.toHttpUrl()
             val requestBuilder = Request.Builder()

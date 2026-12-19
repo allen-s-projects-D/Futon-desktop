@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.platform
+package io.github.landwarderer.kon.desktop.platform
 
 import java.net.URI
 import java.net.URLDecoder
@@ -19,16 +19,16 @@ data class DesktopLaunchRequest(
 )
 
 /**
- * Version 1 of Futon's desktop deep-link contract.
+ * Version 1 of Kon's desktop deep-link contract.
  *
- *   futon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz
- *   futon://library?item=<existing-local-library-item-id>
+ *   kon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz
+ *   kon://library?item=<existing-local-library-item-id>
  *
  * Links can only target a local reader document or an existing local library record.
  * The handler never downloads a URL, invokes a shell, or accepts arbitrary remote schemes.
  */
 object DesktopDeepLinks {
-    const val SCHEME = "futon"
+    const val SCHEME = "kon"
     private val supportedExtensions = setOf("cbz", "pdf", "epub")
     private val libraryIdPattern = Regex("[A-Za-z0-9:_-]{1,256}")
 
@@ -37,49 +37,49 @@ object DesktopDeepLinks {
             URI(value)
         } catch (error: Exception) {
             if (value.startsWith("$SCHEME:", ignoreCase = true)) {
-                throw IllegalArgumentException("The Futon link is malformed.", error)
+                throw IllegalArgumentException("The Kon link is malformed.", error)
             }
             return null
         }
         if (!uri.scheme.equals(SCHEME, ignoreCase = true)) return null
-        require(uri.rawUserInfo == null && uri.port == -1) { "Futon links cannot contain user information or ports." }
-        require(uri.rawFragment == null) { "Futon links cannot contain fragments." }
+        require(uri.rawUserInfo == null && uri.port == -1) { "Kon links cannot contain user information or ports." }
+        require(uri.rawFragment == null) { "Kon links cannot contain fragments." }
         val command = uri.host?.lowercase(Locale.ROOT)
-            ?: throw IllegalArgumentException("The Futon link does not specify an action.")
+            ?: throw IllegalArgumentException("The Kon link does not specify an action.")
         val parameters = parseQuery(uri.rawQuery)
         return when (command) {
             "open" -> {
                 require(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") {
-                    "The Futon open link has an unexpected path."
+                    "The Kon open link has an unexpected path."
                 }
                 require(parameters.keys == setOf("path")) {
-                    "Futon open links require exactly one 'path' parameter."
+                    "Kon open links require exactly one 'path' parameter."
                 }
                 val rawPath = parameters.getValue("path")
                 val path = Path.of(rawPath)
-                require(path.isAbsolute) { "Futon links can open only absolute local file paths." }
+                require(path.isAbsolute) { "Kon links can open only absolute local file paths." }
                 val normalized = path.normalize()
                 val extension = normalized.fileName?.toString()?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)
                 require(extension in supportedExtensions) {
-                    "Futon links support only CBZ, PDF, and EPUB files."
+                    "Kon links support only CBZ, PDF, and EPUB files."
                 }
                 require(Files.isRegularFile(normalized) && Files.isReadable(normalized)) {
-                    "The file referenced by this Futon link does not exist or is not readable."
+                    "The file referenced by this Kon link does not exist or is not readable."
                 }
                 DesktopLaunchTarget.OpenFile(normalized)
             }
             "library" -> {
                 require(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") {
-                    "The Futon library link has an unexpected path."
+                    "The Kon library link has an unexpected path."
                 }
                 require(parameters.keys == setOf("item")) {
-                    "Futon library links require exactly one 'item' parameter."
+                    "Kon library links require exactly one 'item' parameter."
                 }
                 val id = parameters.getValue("item")
-                require(isValidLibraryItemId(id)) { "The Futon library item identifier is invalid." }
+                require(isValidLibraryItemId(id)) { "The Kon library item identifier is invalid." }
                 DesktopLaunchTarget.OpenLibraryItem(id)
             }
-            else -> throw IllegalArgumentException("Unsupported Futon link action: $command")
+            else -> throw IllegalArgumentException("Unsupported Kon link action: $command")
         }
     }
 
@@ -96,7 +96,7 @@ object DesktopDeepLinks {
                     is DesktopLaunchTarget.OpenFile -> files.add(target.path)
                     is DesktopLaunchTarget.OpenLibraryItem -> {
                         require(libraryItemId == null || libraryItemId == target.itemId) {
-                            "A Futon launch can open only one library item at a time."
+                            "A Kon launch can open only one library item at a time."
                         }
                         libraryItemId = target.itemId
                     }
@@ -106,7 +106,7 @@ object DesktopDeepLinks {
             }
         }
         require(files.isEmpty() || libraryItemId == null) {
-            "A Futon launch cannot open a file and a library item simultaneously."
+            "A Kon launch cannot open a file and a library item simultaneously."
         }
         return DesktopLaunchRequest(files.toList(), libraryItemId, openFileDialog)
     }
@@ -123,7 +123,7 @@ object DesktopDeepLinks {
         val uri = runCatching { URI(value) }.getOrNull()
         val path = if (uri?.scheme != null) {
             require(uri.scheme.equals("file", ignoreCase = true) && uri.rawAuthority.isNullOrBlank()) {
-                "Only local file URIs can be opened by Futon."
+                "Only local file URIs can be opened by Kon."
             }
             Path.of(uri)
         } else {
@@ -133,16 +133,16 @@ object DesktopDeepLinks {
     }.getOrNull()
 
     private fun parseQuery(rawQuery: String?): Map<String, String> {
-        require(!rawQuery.isNullOrBlank()) { "The Futon link is missing its required parameter." }
+        require(!rawQuery.isNullOrBlank()) { "The Kon link is missing its required parameter." }
         val result = linkedMapOf<String, String>()
         rawQuery.split('&').forEach { pair ->
-            require(pair.isNotBlank()) { "The Futon link contains an empty parameter." }
+            require(pair.isNotBlank()) { "The Kon link contains an empty parameter." }
             val separator = pair.indexOf('=')
-            require(separator > 0) { "The Futon link contains a malformed parameter." }
+            require(separator > 0) { "The Kon link contains a malformed parameter." }
             val key = URLDecoder.decode(pair.substring(0, separator), StandardCharsets.UTF_8)
             val value = URLDecoder.decode(pair.substring(separator + 1), StandardCharsets.UTF_8)
-            require(key.isNotBlank() && value.isNotBlank()) { "Futon link parameters cannot be empty." }
-            require(result.putIfAbsent(key, value) == null) { "Futon links cannot repeat parameters." }
+            require(key.isNotBlank() && value.isNotBlank()) { "Kon link parameters cannot be empty." }
+            require(result.putIfAbsent(key, value) == null) { "Kon links cannot repeat parameters." }
         }
         return result
     }

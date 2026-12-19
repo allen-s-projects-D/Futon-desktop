@@ -1,13 +1,13 @@
-package io.github.landwarderer.futon.desktop.media
+package io.github.landwarderer.kon.desktop.media
 
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.rendering.PDFRenderer
 import org.apache.pdfbox.rendering.ImageType
 import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 import java.awt.image.BufferedImage
-import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
+import io.github.landwarderer.kon.desktop.media.DesktopImageDecoder
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
@@ -73,7 +73,7 @@ object DesktopMediaService {
         require(file.length() <= MAX_MEDIA_FILE_BYTES) { "The selected file is larger than the desktop import limit." }
         val extension = file.extension.lowercase(Locale.ROOT)
         require(extension in DesktopLibraryStoreFormats) {
-            "Unsupported file type .$extension. Futon desktop supports CBZ, PDF, and EPUB imports."
+            "Unsupported file type .$extension. Kon desktop supports CBZ, PDF, and EPUB imports."
         }
         val item = DesktopLibraryItem(
             id = "local:${file.absolutePath}",

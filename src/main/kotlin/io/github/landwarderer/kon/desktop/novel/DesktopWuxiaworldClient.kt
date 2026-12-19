@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.novel
+package io.github.landwarderer.kon.desktop.novel
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

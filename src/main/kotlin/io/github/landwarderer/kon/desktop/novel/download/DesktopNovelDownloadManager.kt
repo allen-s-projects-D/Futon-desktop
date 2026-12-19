@@ -1,17 +1,17 @@
-package io.github.landwarderer.futon.desktop.novel.download
+package io.github.landwarderer.kon.desktop.novel.download
 
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
-import io.github.landwarderer.futon.desktop.download.MAX_DOWNLOAD_WORKER_SLOTS
-import io.github.landwarderer.futon.desktop.download.isDownloadWorkerSlotEnabled
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadConstraints
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadNotifications
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadProcessLock
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
-import io.github.landwarderer.futon.desktop.novel.DesktopNovel
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
-import io.github.landwarderer.futon.desktop.novel.requireNovelChapterDownloadable
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadPolicyStore
+import io.github.landwarderer.kon.desktop.download.MAX_DOWNLOAD_WORKER_SLOTS
+import io.github.landwarderer.kon.desktop.download.isDownloadWorkerSlotEnabled
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadConstraints
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadNotifications
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadProcessLock
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.kon.desktop.novel.DesktopNovel
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.kon.desktop.novel.requireNovelChapterDownloadable
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +84,7 @@ internal class DesktopNovelDownloadQueueStore(
         val items = try {
             json.decodeFromString<List<DesktopNovelDownloadItem>>(Files.readString(file))
         } catch (error: Exception) {
-            throw IOException("The Futon novel download queue is invalid. It was not overwritten.", error)
+            throw IOException("The Kon novel download queue is invalid. It was not overwritten.", error)
         }
         return items.map { item ->
             if (item.status == DesktopNovelDownloadStatus.DOWNLOADING) {
@@ -538,7 +538,7 @@ class DesktopNovelDownloadManager(
         private fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = if (xdg != null) Path.of(xdg) else Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
     }
 }
