@@ -111,6 +111,13 @@ import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 
+private fun nativeReaderDisplayMode(settings: DesktopReaderSettings): String =
+    when (settings.orientationMode) {
+        "PORTRAIT_PAGE" -> "PAGED"
+        "LANDSCAPE_SPREAD" -> "DOUBLE_PAGE"
+        else -> if (settings.displayMode == "DOUBLE_PAGE") "DOUBLE_PAGE" else "PAGED"
+    }
+
 private fun escapePangoMarkup(value: String): String = value
     .replace("&", "&amp;")
     .replace("<", "&lt;")
@@ -281,6 +288,8 @@ private fun GtkNativeWorkspace(
     var nativeReaderTotalPages by remember { mutableStateOf(0) }
     var nativeReaderImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderSourceImageBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var nativeReaderSourcePageImages by remember { mutableStateOf<List<ByteArray>>(emptyList()) }
+    var nativeReaderVisiblePageCount by remember { mutableStateOf(1) }
     var nativeReaderText by remember { mutableStateOf<String?>(null) }
     var nativeReaderControlsVisible by remember { mutableStateOf(true) }
     var nativeReaderZoomed by remember { mutableStateOf(false) }
@@ -814,6 +823,27 @@ private fun GtkNativeWorkspace(
         }
     }
 
+    fun renderNativeReaderPages(
+        pages: List<ByteArray>,
+        settings: DesktopReaderSettings = nativeReaderSettings,
+        zoomed: Boolean = nativeReaderZoomed,
+    ): ByteArray? {
+        return if (nativeReaderDisplayMode(settings) == "DOUBLE_PAGE") {
+            DesktopReaderImageRenderer.renderSpread(
+                firstEncoded = pages.getOrNull(0),
+                secondEncoded = pages.getOrNull(1),
+                settings = settings,
+                rightToLeft = settings.rightToLeft,
+                zoomed = zoomed,
+            )
+        } else {
+            DesktopReaderImageRenderer.render(pages.firstOrNull(), settings, zoomed)
+        }
+    }
+
+    fun nativeReaderPageStep(): Int =
+        if (nativeReaderDisplayMode(nativeReaderSettings) == "DOUBLE_PAGE") 2 else 1
+
     suspend fun loadNativeReaderPage(item: DesktopLibraryItem, requestedPage: Int) {
         val settingsForPage = nativeReaderSettings
         val totalPages = item.pageCount.takeIf { it > 0 } ?: withContext(Dispatchers.IO) {
@@ -821,24 +851,34 @@ private fun GtkNativeWorkspace(
         }
         require(totalPages > 0) { "This document does not contain readable pages." }
         require(requestedPage in 0 until totalPages) { "The requested page is outside this document." }
+        val pagesToLoad = if (nativeReaderDisplayMode(settingsForPage) == "DOUBLE_PAGE") 2 else 1
+        val pageIndices = (requestedPage until minOf(requestedPage + pagesToLoad, totalPages)).toList()
         nativeReaderImageBytes = null
+        nativeReaderSourcePageImages = emptyList()
         nativeReaderText = null
-        val result = withContext(Dispatchers.IO) {
-            val mediaPage = DesktopMediaService.loadPage(item, requestedPage)
-            val imageBytes = mediaPage.image?.let { image ->
-                val output = ByteArrayOutputStream()
-                check(ImageIO.write(image, "png", output)) {
-                    "Unable to encode the document page for the GTK reader."
+        val results = withContext(Dispatchers.IO) {
+            pageIndices.map { pageIndex ->
+                val mediaPage = DesktopMediaService.loadPage(item, pageIndex)
+                val imageBytes = mediaPage.image?.let { image ->
+                    val output = ByteArrayOutputStream()
+                    check(ImageIO.write(image, "png", output)) {
+                        "Unable to encode the document page for the GTK reader."
+                    }
+                    output.toByteArray()
                 }
-                output.toByteArray()
+                imageBytes to mediaPage.text
             }
-            imageBytes to mediaPage.text
         }
+        val sourcePages = results.mapNotNull { it.first }
         nativeReaderTotalPages = totalPages
         nativeReaderPageIndex = requestedPage
-        nativeReaderSourceImageBytes = result.first
-        nativeReaderImageBytes = withContext(Dispatchers.IO) { DesktopReaderImageRenderer.render(result.first, settingsForPage) }
-        nativeReaderText = result.second
+        nativeReaderVisiblePageCount = pageIndices.size
+        nativeReaderSourcePageImages = sourcePages
+        nativeReaderSourceImageBytes = sourcePages.firstOrNull()
+        nativeReaderImageBytes = withContext(Dispatchers.IO) {
+            renderNativeReaderPages(sourcePages, settingsForPage)
+        }
+        nativeReaderText = results.firstOrNull()?.second
     }
 
     suspend fun persistNativeRemoteProgress(manga: Manga, chapter: MangaChapter, pageIndex: Int, pageCount: Int) {
@@ -862,51 +902,59 @@ private fun GtkNativeWorkspace(
         val parser = nativeReaderParser ?: throw IllegalStateException("The manga source parser is no longer available.")
         val manga = nativeReaderManga ?: throw IllegalStateException("No remote manga is open.")
         val chapter = nativeReaderChapter ?: throw IllegalStateException("No remote chapter is open.")
-        val pageUrl = nativeReaderPageUrls.getOrNull(pageIndex)
-            ?: throw IndexOutOfBoundsException("Remote manga page $pageIndex does not exist.")
         val settingsForPage = nativeReaderSettings
-        val encodedPng = withContext(Dispatchers.IO) {
-            val request = Request.Builder().url(pageUrl).get()
-            request.tag(MangaSource::class.java, parser.source)
-            parser.getRequestHeaders().forEach { (name, value) -> request.header(name, value) }
-            parserContext.httpClient.newCall(request.build()).execute().use { response ->
-                val body = response.body ?: throw IOException("The source returned an empty response.")
-                if (!response.isSuccessful) {
-                    val sample = body.byteStream().use { it.readNBytes(64 * 1024) }
-                    val challenge = DesktopSourceChallengeDetector.message(
+        val pageUrls = nativeReaderPageUrls
+        require(pageIndex in pageUrls.indices) { "Remote manga page $pageIndex does not exist." }
+        val pagesToLoad = if (nativeReaderDisplayMode(settingsForPage) == "DOUBLE_PAGE") 2 else 1
+        val pageIndices = (pageIndex until minOf(pageIndex + pagesToLoad, pageUrls.size)).toList()
+        val encodedPages = withContext(Dispatchers.IO) {
+            pageIndices.map { index ->
+                val request = Request.Builder().url(pageUrls[index]).get()
+                request.tag(MangaSource::class.java, parser.source)
+                parser.getRequestHeaders().forEach { (name, value) -> request.header(name, value) }
+                parserContext.httpClient.newCall(request.build()).execute().use { response ->
+                    val body = response.body ?: throw IOException("The source returned an empty response.")
+                    if (!response.isSuccessful) {
+                        val sample = body.byteStream().use { it.readNBytes(64 * 1024) }
+                        val challenge = DesktopSourceChallengeDetector.message(
+                            parser.source.name,
+                            response.code,
+                            String(sample, StandardCharsets.UTF_8),
+                        )
+                        throw IOException(challenge ?: "HTTP ${response.code} while loading the manga page.")
+                    }
+                    val bytes = body.byteStream().use {
+                        it.readNBytes(DesktopImageDecoder.MAX_ENCODED_BYTES + 1)
+                    }
+                    require(bytes.size <= DesktopImageDecoder.MAX_ENCODED_BYTES) {
+                        "Remote page exceeds the desktop image download limit."
+                    }
+                    DesktopSourceChallengeDetector.message(
                         parser.source.name,
                         response.code,
-                        String(sample, StandardCharsets.UTF_8),
-                    )
-                    throw IOException(challenge ?: "HTTP ${response.code} while loading the manga page.")
+                        String(bytes.take(64 * 1024).toByteArray(), StandardCharsets.UTF_8),
+                    )?.let { throw IOException(it) }
+                    val decoded = DesktopImageDecoder.decode(bytes)
+                        ?: throw IOException("The source returned an unsupported image format.")
+                    val output = ByteArrayOutputStream()
+                    check(ImageIO.write(decoded, "png", output)) {
+                        "Unable to convert the manga page for the native GTK reader."
+                    }
+                    output.toByteArray()
                 }
-                val bytes = body.byteStream().use {
-                    it.readNBytes(DesktopImageDecoder.MAX_ENCODED_BYTES + 1)
-                }
-                require(bytes.size <= DesktopImageDecoder.MAX_ENCODED_BYTES) {
-                    "Remote page exceeds the desktop image download limit."
-                }
-                DesktopSourceChallengeDetector.message(
-                    parser.source.name,
-                    response.code,
-                    String(bytes.take(64 * 1024).toByteArray(), StandardCharsets.UTF_8),
-                )?.let { throw IOException(it) }
-                val decoded = DesktopImageDecoder.decode(bytes)
-                    ?: throw IOException("The source returned an unsupported image format.")
-                val output = ByteArrayOutputStream()
-                check(ImageIO.write(decoded, "png", output)) {
-                    "Unable to convert the manga page for the native GTK reader."
-                }
-                output.toByteArray()
             }
         }
-        nativeReaderTotalPages = nativeReaderPageUrls.size
+        nativeReaderTotalPages = pageUrls.size
         nativeReaderPageIndex = pageIndex
-        nativeReaderSourceImageBytes = encodedPng
-        nativeReaderImageBytes = withContext(Dispatchers.IO) { DesktopReaderImageRenderer.render(encodedPng, settingsForPage) }
+        nativeReaderVisiblePageCount = pageIndices.size
+        nativeReaderSourcePageImages = encodedPages
+        nativeReaderSourceImageBytes = encodedPages.firstOrNull()
+        nativeReaderImageBytes = withContext(Dispatchers.IO) {
+            renderNativeReaderPages(encodedPages, settingsForPage)
+        }
         nativeReaderText = null
-        persistNativeRemoteProgress(manga, chapter, pageIndex, nativeReaderPageUrls.size)
-        if (pageIndex >= nativeReaderPageUrls.lastIndex) {
+        persistNativeRemoteProgress(manga, chapter, pageIndices.last(), pageUrls.size)
+        if (pageIndices.last() >= pageUrls.lastIndex) {
             val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
                 ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
                     .find(chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -948,6 +996,8 @@ private fun GtkNativeWorkspace(
                 nativeReaderPageUrls = loaded.second
                 nativeReaderItem = null
                 nativeReaderImageBytes = null
+                nativeReaderSourcePageImages = emptyList()
+                nativeReaderVisiblePageCount = 1
                 nativeReaderText = null
                 nativeReaderTotalPages = loaded.second.size
                 nativeReaderPageIndex = 0
@@ -975,6 +1025,8 @@ private fun GtkNativeWorkspace(
         nativeReaderTotalPages = item.pageCount
         nativeReaderImageBytes = null
         nativeReaderSourceImageBytes = null
+        nativeReaderSourcePageImages = emptyList()
+        nativeReaderVisiblePageCount = 1
         nativeReaderText = null
         nativeReaderControlsVisible = true
         section = NativeSection.READER
@@ -994,7 +1046,9 @@ private fun GtkNativeWorkspace(
     }
 
     fun changeNativeReaderPage(pageIndex: Int) {
-        if (nativeReaderLoading || pageIndex !in 0 until nativeReaderTotalPages) return
+        val step = nativeReaderPageStep()
+        val normalizedPage = if (step == 2) (pageIndex / 2) * 2 else pageIndex
+        if (nativeReaderLoading || normalizedPage !in 0 until nativeReaderTotalPages) return
         nativeReaderZoomed = false
         val localItem = nativeReaderItem
         if (localItem == null && nativeReaderChapter == null) return
@@ -1002,9 +1056,9 @@ private fun GtkNativeWorkspace(
             nativeReaderLoading = true
             try {
                 if (localItem != null) {
-                    loadNativeReaderPage(localItem, pageIndex)
+                    loadNativeReaderPage(localItem, normalizedPage)
                 } else {
-                    loadNativeRemoteReaderPage(pageIndex)
+                    loadNativeRemoteReaderPage(normalizedPage)
                 }
             } catch (failure: CancellationException) {
                 throw failure
@@ -1798,11 +1852,19 @@ private fun GtkNativeWorkspace(
         scope.launch {
             settingsBusy = true
             try {
+                val previousLayout = nativeReaderDisplayMode(nativeReaderSettings)
                 withContext(Dispatchers.IO) { readerSettingsStore.save(updated) }
                 nativeReaderSettings = updated
-                val currentPage = nativeReaderSourceImageBytes
-                if (currentPage != null) {
-                    nativeReaderImageBytes = withContext(Dispatchers.IO) { DesktopReaderImageRenderer.render(currentPage, updated) }
+                if (previousLayout != nativeReaderDisplayMode(updated)) {
+                    val localItem = nativeReaderItem
+                    when {
+                        localItem != null -> loadNativeReaderPage(localItem, nativeReaderPageIndex)
+                        nativeReaderChapter != null -> loadNativeRemoteReaderPage(nativeReaderPageIndex)
+                    }
+                } else if (nativeReaderSourcePageImages.isNotEmpty()) {
+                    nativeReaderImageBytes = withContext(Dispatchers.IO) {
+                        renderNativeReaderPages(nativeReaderSourcePageImages, updated)
+                    }
                 }
                 settingsError = null
                 message = "Reader preferences saved."
@@ -2425,9 +2487,28 @@ private fun GtkNativeWorkspace(
                                     },
                                     modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
                                 )
+                                Button(
+                                    "Layout: " + if (nativeReaderDisplayMode(nativeReaderSettings) == "DOUBLE_PAGE") "Two-page" else "Single-page",
+                                    onClick = {
+                                        val next = if (nativeReaderSettings.displayMode == "DOUBLE_PAGE") "PAGED" else "DOUBLE_PAGE"
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = next))
+                                    },
+                                    modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
+                                )
+                                Button(
+                                    if (nativeReaderSettings.rightToLeft) "Reading direction: right to left" else "Reading direction: left to right",
+                                    onClick = {
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(rightToLeft = !nativeReaderSettings.rightToLeft))
+                                    },
+                                    modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
+                                )
                                 Label(
                                     (item?.format ?: "manga").uppercase() + " · " +
-                                        nativeReaderPageIndex.plus(1) + " / " + nativeReaderTotalPages,
+                                        if (nativeReaderVisiblePageCount > 1) {
+                                            "${nativeReaderPageIndex + 1}–${(nativeReaderPageIndex + nativeReaderVisiblePageCount).coerceAtMost(nativeReaderTotalPages)} / ${nativeReaderTotalPages}"
+                                        } else {
+                                            "${nativeReaderPageIndex + 1} / ${nativeReaderTotalPages}"
+                                        },
                                     wrap = true,
                                 )
                                 if (nativeReaderLoading) {
@@ -2467,8 +2548,8 @@ private fun GtkNativeWorkspace(
                                                                     else -> nativeReaderSettings.tapRightAction
                                                                 }
                                                                 when (action) {
-                                                                    "PREVIOUS" -> changeNativeReaderPage(nativeReaderPageIndex - 1)
-                                                                    "NEXT" -> changeNativeReaderPage(nativeReaderPageIndex + 1)
+                                                                    "PREVIOUS" -> changeNativeReaderPage(nativeReaderPageIndex - nativeReaderPageStep())
+                                                                    "NEXT" -> changeNativeReaderPage(nativeReaderPageIndex + nativeReaderPageStep())
                                                                     "TOGGLE_CONTROLS" -> nativeReaderControlsVisible = !nativeReaderControlsVisible
                                                                     else -> Unit
                                                                 }
@@ -2492,13 +2573,13 @@ private fun GtkNativeWorkspace(
                                 if (nativeReaderControlsVisible) {
                                     Button(
                                         "Previous page",
-                                        onClick = { changeNativeReaderPage(nativeReaderPageIndex - 1) },
+                                        onClick = { changeNativeReaderPage(nativeReaderPageIndex - nativeReaderPageStep()) },
                                         modifier = Modifier.sensitive(nativeReaderPageIndex > 0 && !nativeReaderLoading),
                                     )
                                     Button(
                                         "Next page",
-                                        onClick = { changeNativeReaderPage(nativeReaderPageIndex + 1) },
-                                        modifier = Modifier.sensitive(nativeReaderPageIndex < nativeReaderTotalPages - 1 && !nativeReaderLoading),
+                                        onClick = { changeNativeReaderPage(nativeReaderPageIndex + nativeReaderPageStep()) },
+                                        modifier = Modifier.sensitive(nativeReaderPageIndex + nativeReaderPageStep() < nativeReaderTotalPages && !nativeReaderLoading),
                                     )
                                 }
                                 if (nativeReaderSettings.einkMode) {
@@ -2514,6 +2595,8 @@ private fun GtkNativeWorkspace(
                                         nativeReaderPageUrls = emptyList()
                                         nativeReaderImageBytes = null
                                         nativeReaderSourceImageBytes = null
+                                        nativeReaderSourcePageImages = emptyList()
+                                        nativeReaderVisiblePageCount = 1
                                         nativeReaderText = null
                                         nativeReaderControlsVisible = true
                                         nativeReaderZoomed = false
@@ -3619,6 +3702,31 @@ private fun GtkNativeWorkspace(
                                     modifier = Modifier.sensitive(!settingsBusy),
                                 )
                                 Label("Manga and document reader settings", wrap = true)
+                                Button(
+                                    "Page layout: " + if (nativeReaderSettings.displayMode == "DOUBLE_PAGE") "Two-page spread" else "Single page",
+                                    onClick = {
+                                        val next = if (nativeReaderSettings.displayMode == "DOUBLE_PAGE") "PAGED" else "DOUBLE_PAGE"
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = next))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Button(
+                                    "Orientation: ${nativeReaderSettings.orientationMode} · Change",
+                                    onClick = {
+                                        val modes = listOf("AUTO", "PORTRAIT_PAGE", "LANDSCAPE_SPREAD")
+                                        val next = (modes.indexOf(nativeReaderSettings.orientationMode).coerceAtLeast(0) + 1) % modes.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(orientationMode = modes[next]))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Switch(
+                                    active = nativeReaderSettings.rightToLeft,
+                                    onToggle = { enabled ->
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(rightToLeft = enabled))
+                                    },
+                                    modifier = Modifier.sensitive(!settingsBusy),
+                                )
+                                Label("Read pages right to left (Japanese manga)", wrap = true)
                                 Button(
                                     "Palette: ${nativeReaderSettings.palette} · Change",
                                     onClick = {
