@@ -4,7 +4,7 @@ Kon is an independent, Linux-native PC fork and desktop port of **[AppFuton/Futo
 
 This is a desktop application, not an Android build. It does not embed either the Futon or Kotatsu Android application module or Android framework components. The aim is to preserve and adapt the core manga/novel workflows for PC while replacing mobile-only infrastructure with native Linux desktop services. Feature parity is tracked explicitly below; not every Android feature has been ported yet.
 
-> **Development build — not complete Android-client feature parity.** The current port implements the core behavior in the parity areas listed below, while advanced Android reader layouts and some platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
+> **Development build — not complete Android-client feature parity.** The current port implements the core behavior in the parity areas listed below, while Android-specific workflows and some platform integrations remain outside the current desktop feature set. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
 ## Project origin, credits, and license
 
@@ -18,7 +18,7 @@ Kon is independently maintained. It is not published by, affiliated with, sponso
 | --- | --- |
 | Manga discovery | Kon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages; the GTK shell exposes parser-advertised genre, state, rating, type, demographic, year, and author filters where supported. |
 | Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
-| Manga reader | GTK reader with keyboard/page navigation, configurable tap zones, crop/rotation/fit, light/sepia/dark/AMOLED palettes, software E-Ink tones, and double-click zoom. Advanced paged/double-page/Webtoon layout and orientation behavior remain in the Compose compatibility workspace. |
+| Manga reader | GTK reader with single-page, two-page RTL/LTR spreads, and batched continuous Webtoon scrolling; keyboard/page navigation, configurable tap zones, crop/rotation/fit, light/sepia/dark/AMOLED palettes, software E-Ink tones, and double-click zoom. Automatic adaptation to monitor or device rotation remains unimplemented. |
 | Local library and history | Desktop favorites, progress, custom categories, pinned favorites, category filters, imported files, and offline reading. |
 | Local reader formats | CBZ, PDF, and EPUB. |
 | Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, GTK-native include/exclude genre filters where supplied by the source, Pango typography, local eSpeak TTS controls, and offline EPUB downloads. |
@@ -47,7 +47,7 @@ The current workflow matrix builds on **Ubuntu 26.04 x86-64 and Ubuntu 26.04 ARM
 
 These formats broaden distribution coverage: Debian/RPM packages suit their package-manager families, while AppImage and Flatpak are distribution-neutral formats. They do not guarantee compatibility with every kernel, libc, GPU/graphics stack, desktop environment, or filesystem. The matrix is configured for x86-64 and ARM64, but each architecture still requires a successful build and target-machine smoke test. 32-bit and musl/Alpine are not targets.
 
-GitHub Actions artifacts are temporary (currently 14-day retention), not a stable public release. See the [Linux desktop workflow](https://github.com/allen-s-projects-D/Futon-desktop/actions/workflows/linux-desktop.yml) for the latest artifacts after a successful run.
+GitHub Actions artifacts are temporary (currently 14-day retention), not a stable public release. See the [Linux desktop workflow](https://github.com/allen-s-projects-D/Kon/actions/workflows/linux-desktop.yml) for the latest artifacts after a successful run.
 
 ## Build and test from source
 
@@ -56,8 +56,8 @@ Requirements: Linux x86-64 or ARM64, JDK 25 with JEP 493 runtime-image linking, 
 The Gradle wrapper is included. Android Studio and the Android SDK are not required for the standalone desktop build.
 
 ~~~bash
-git clone https://github.com/allen-s-projects-D/Futon-desktop.git
-cd Futon-desktop
+git clone https://github.com/allen-s-projects-D/Kon.git
+cd Kon
 
 # Unit tests and static checks
 ./gradlew --no-daemon test check
@@ -163,7 +163,7 @@ Manga download queues are stored under XDG_DATA_HOME/kon/downloads/ or ~/.local/
 
 The Library screen supports custom categories, category assignment, pin/unpin, category filters, and favorite removal. Category changes and deletions are included in the encrypted phone-vault sync; category deletions are retained locally while sync is disabled and replayed as tombstones on a later sync.
 
-The GTK reader applies crop/rotation/fit transforms, light/sepia/dark/AMOLED palettes, grayscale E-Ink tone rendering, configurable left/center/right tap actions, and double-click zoom. The Compose compatibility workspace still contains advanced page-layout and orientation behavior. Device-specific FBInk refresh is available only when a compatible backend is detected; waveform quality and ghosting remain unverified until checked on the physical reader.
+The GTK reader supports single-page, two-page RTL/LTR spreads, and batched five-page vertical Webtoon scrolling. It applies crop/rotation/fit transforms, light/sepia/dark/AMOLED palettes, grayscale E-Ink tone rendering, configurable left/center/right tap actions, and double-click zoom. Automatic adaptation to monitor or device rotation is not yet implemented. Device-specific FBInk refresh is available only when a compatible backend is detected; waveform quality and ghosting remain unverified until checked on the physical reader.
 
 ### Light novels
 
@@ -229,7 +229,7 @@ Kon now starts in a GTK4/Libadwaita-native shell while retaining the existing Co
 
 The following are still not complete and must not be mistaken for native integration:
 
-- **Toolkit:** the GTK4/Libadwaita shell, Home, local Library/import with Gdk file-list drag-and-drop, local CBZ/PDF/EPUB reader, authenticated manga-page reader, parser-capability-aware manga discovery filters, 13-source light-novel discovery/details/text reader with include/exclude filters and native Pango typography/TTS, manga and novel download queues, signed-JVM-extension repository management, AniList/MyAnimeList/Kitsu/Shikimori connections, encrypted phone sync, and core download/reader settings are native. Remaining Compose compatibility work is limited to advanced page-layout and orientation behavior.
+- **Toolkit:** the GTK4/Libadwaita shell, Home, local Library/import with Gdk file-list drag-and-drop, local CBZ/PDF/EPUB reader, authenticated manga-page reader, parser-capability-aware manga discovery filters, 13-source light-novel discovery/details/text reader with include/exclude filters and native Pango typography/TTS, manga and novel download queues, signed-JVM-extension repository management, AniList/MyAnimeList/Kitsu/Shikimori connections, encrypted phone sync, and core download/reader settings are native. The remaining Compose compatibility path is used for automatic orientation behavior that depends on the host display or device rotation.
 - **Wayland and scaling:** the native shell uses GDK's Wayland backend when the session is Wayland; GDK handles compositor scale information and fractional scaling. CI runs X11 at 2x and a headless Weston Wayland smoke test. Mixed-DPI monitor moves and fractional-scale presentation still require real GNOME/Plasma/wlroots sessions. The compatibility window remains on Compose/Skiko.
 - **Accessibility:** native GTK controls use GTK accessibility roles/actions and AT-SPI. CI launches the native shell with GTK's AT-SPI backend under X11 and Wayland. Orca announcements, high contrast, focus order, and the remaining Compose compatibility screens still need actual desktop screen-reader testing.
 - **Desktop coverage:** automated tests run generic X11 and Weston Wayland sessions. `scripts/verify-linux-desktop-session.sh --report PATH --start-orca` records the active desktop, portal service and installed backend descriptors, monitor tools, input-method daemon, and accessibility availability. Actual GNOME, KDE Plasma, Xfce, Cinnamon, Sway, and Hyprland portal requests, mixed-DPI transitions, IME interaction, drag/drop, Orca speech/focus, and high contrast still require a human-run desktop session; use docs/LINUX_DESKTOP_VALIDATION.md.
