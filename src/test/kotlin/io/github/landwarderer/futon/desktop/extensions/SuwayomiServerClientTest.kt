@@ -1,5 +1,7 @@
 package io.github.landwarderer.futon.desktop.extensions
 
+import io.github.landwarderer.kon.desktop.extensions.SuwayomiServerClient
+
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType

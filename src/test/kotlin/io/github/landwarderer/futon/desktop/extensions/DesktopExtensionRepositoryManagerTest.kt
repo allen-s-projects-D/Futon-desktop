@@ -1,5 +1,7 @@
 package io.github.landwarderer.futon.desktop.extensions
 
+import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionRepositoryManager
+
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals

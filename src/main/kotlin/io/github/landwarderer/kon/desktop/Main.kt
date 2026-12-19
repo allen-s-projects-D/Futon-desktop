@@ -170,6 +170,7 @@ import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import javax.imageio.ImageIO
 import io.github.landwarderer.kon.desktop.media.DesktopImageDecoder
+import io.github.landwarderer.kon.desktop.platform.KonDataMigration
 
 private val Onyx = Color(0xFF171716)
 private val Panel = Color(0xFF22211F)
@@ -242,6 +243,7 @@ private enum class Destination(val label: String) {
 
 fun main(args: Array<String>) {
     if (args.contains("--diagnostics")) {
+        KonDataMigration.migrateCurrentUserData().forEach { println("KON_DATA_MIGRATION: $it") }
         printDesktopDiagnostics()
         return
     }
@@ -254,6 +256,7 @@ fun main(args: Array<String>) {
         println("Usage: kon [--version] [--help] [--diagnostics] [--background-download-worker] [--legacy-ui] [--gtk-smoke-test] [--gtk-url-smoke-test] [--import-file] [FILE|file://URI|kon://LINK...]")
         return
     }
+    KonDataMigration.migrateCurrentUserData().forEach { println("KON_DATA_MIGRATION: $it") }
     if (args.contains("--background-download-worker")) {
         DesktopBackgroundDownloadWorker.run()
         return

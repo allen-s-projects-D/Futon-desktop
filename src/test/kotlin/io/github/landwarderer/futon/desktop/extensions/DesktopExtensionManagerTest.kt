@@ -1,5 +1,7 @@
 package io.github.landwarderer.futon.desktop.extensions
 
+import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionManager
+
 import java.nio.file.Files
 import java.util.jar.Attributes
 import java.util.jar.JarEntry

@@ -187,7 +187,7 @@ class DesktopExtensionRepositoryManager(
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-            .header("User-Agent", "Futon Desktop Extension Repository")
+            .header("User-Agent", "Kon Extension Repository")
             .get()
             .build()
         httpClient.newCall(request).execute().use { response ->
@@ -342,7 +342,7 @@ class DesktopExtensionRepositoryManager(
         private fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
 
         private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {

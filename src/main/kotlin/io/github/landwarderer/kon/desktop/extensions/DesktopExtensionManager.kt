@@ -68,7 +68,7 @@ class DesktopExtensionManager(
         val file = sourceFile.toAbsolutePath().normalize()
         require(Files.isRegularFile(file)) { "Choose a regular extension JAR file." }
         require(file.fileName.toString().endsWith(".jar", ignoreCase = true)) {
-            "Futon Desktop extensions must be JVM .jar files. Android .apk extensions cannot run here."
+            "Kon Desktop extensions must be JVM .jar files. Android .apk extensions cannot run here."
         }
         require(Files.size(file) in 1..MAX_EXTENSION_BYTES) {
             "The selected extension exceeds the desktop size limit."
@@ -76,16 +76,17 @@ class DesktopExtensionManager(
         JarFile(file.toFile(), true).use { jar ->
             val attrs = jar.manifest?.mainAttributes
                 ?: throw IllegalArgumentException("Extension JAR is missing META-INF/MANIFEST.MF.")
-            val id = attrs.getValue(ATTR_ID)?.trim().orEmpty()
-            val name = attrs.getValue(ATTR_NAME)?.trim().orEmpty()
-            val version = attrs.getValue(ATTR_VERSION)?.trim().orEmpty()
-            val apiVersion = attrs.getValue(ATTR_API)?.toIntOrNull()
+            // Prefer the Kon manifest contract and keep accepting already-published Futon v1 JARs.
+            val id = (attrs.getValue(ATTR_KON_ID) ?: attrs.getValue(ATTR_ID))?.trim().orEmpty()
+            val name = (attrs.getValue(ATTR_KON_NAME) ?: attrs.getValue(ATTR_NAME))?.trim().orEmpty()
+            val version = (attrs.getValue(ATTR_KON_VERSION) ?: attrs.getValue(ATTR_VERSION))?.trim().orEmpty()
+            val apiVersion = (attrs.getValue(ATTR_KON_API) ?: attrs.getValue(ATTR_API))?.toIntOrNull()
                 ?: throw IllegalArgumentException("Extension manifest is missing Futon-Extension-API.")
             require(isSafeId(id)) { "Extension ID must use lowercase letters, digits, dots, underscores, or hyphens." }
             require(name.isNotBlank() && name.length <= 120) { "Extension manifest has an invalid display name." }
             require(version.isNotBlank() && version.length <= 64) { "Extension manifest has an invalid version." }
             require(apiVersion == SUPPORTED_API_VERSION) {
-                "Extension targets API " + apiVersion + ", but this Futon Desktop build supports API " + SUPPORTED_API_VERSION + "."
+                "Extension targets API " + apiVersion + ", but this Kon Desktop build supports API " + SUPPORTED_API_VERSION + "."
             }
             val signer = verifyJarAndGetSigner(jar)
             return DesktopExtensionCandidate(id, name, version, apiVersion, signer, file)
@@ -363,7 +364,7 @@ class DesktopExtensionManager(
         val temporary = Files.createTempFile(extensionDirectory, ".trusted-", ".tmp")
         try {
             Files.newOutputStream(temporary).use {
-                properties.store(it, "Futon Desktop trusted extension publishers")
+                properties.store(it, "Kon Desktop trusted extension publishers")
             }
             restrictPermissions(temporary, FILE_PERMISSIONS)
             try {
@@ -399,9 +400,17 @@ class DesktopExtensionManager(
         const val MAX_UNCOMPRESSED_EXTENSION_BYTES = 256L * 1024L * 1024L
         const val MAX_SIGNED_ENTRIES = 20_000
         const val MAX_ENTRY_NAME_CHARS = 1_024
+        const val ATTR_KON_ID = "Kon-Extension-Id"
+        const val ATTR_KON_NAME = "Kon-Extension-Name"
+        const val ATTR_KON_VERSION = "Kon-Extension-Version"
+        const val ATTR_KON_API = "Kon-Extension-API"
+        @Deprecated("Use ATTR_KON_ID; retained for existing Futon extension JARs.")
         const val ATTR_ID = "Futon-Extension-Id"
+        @Deprecated("Use ATTR_KON_NAME; retained for existing Futon extension JARs.")
         const val ATTR_NAME = "Futon-Extension-Name"
+        @Deprecated("Use ATTR_KON_VERSION; retained for existing Futon extension JARs.")
         const val ATTR_VERSION = "Futon-Extension-Version"
+        @Deprecated("Use ATTR_KON_API; retained for existing Futon extension JARs.")
         const val ATTR_API = "Futon-Extension-API"
 
         fun isSafeId(id: String): Boolean = SAFE_ID.matches(id)
@@ -420,7 +429,7 @@ class DesktopExtensionManager(
         private fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = if (xdg != null) Path.of(xdg) else Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
 
         private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {
