@@ -75,7 +75,41 @@ data class DesktopSyncedBookmark(
     val imageUrl: String,
     val createdAt: Long,
     val percent: Float,
-)
+    val mangaUrl: String? = null,
+    val mangaPublicUrl: String? = null,
+    val mangaCoverUrl: String? = null,
+) 
+
+/**
+ * Maps a bookmark and its parent manga record from the encrypted vault snapshot.
+ * URLs remain nullable because older or partially migrated snapshots may not contain them.
+ */
+internal fun desktopSyncedBookmarkFromVaultRecord(
+    manga: JsonObject,
+    bookmark: JsonObject,
+): DesktopSyncedBookmark? {
+    fun mangaString(key: String): String? = manga[key]?.jsonPrimitive?.contentOrNull
+    fun mangaLong(key: String): Long? = manga[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+    fun bookmarkLong(key: String): Long? = bookmark[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+
+    val mangaId = mangaLong("id") ?: return null
+    val pageId = bookmarkLong("page_id") ?: return null
+    return DesktopSyncedBookmark(
+        mangaId = mangaId,
+        mangaTitle = mangaString("title") ?: "Unknown manga",
+        sourceName = mangaString("source") ?: "Unknown source",
+        pageId = pageId,
+        chapterId = bookmarkLong("chapter_id") ?: 0L,
+        page = bookmarkLong("page")?.toInt() ?: 0,
+        imageUrl = bookmark["image_url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        createdAt = bookmarkLong("created_at") ?: 0L,
+        percent = bookmark["percent"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull() ?: 0f,
+        mangaUrl = mangaString("url"),
+        mangaPublicUrl = mangaString("public_url"),
+        mangaCoverUrl = mangaString("cover_url")?.takeIf { it.isNotBlank() },
+    )
+}
+
 
 class DesktopSyncRepository(
     private val api: DesktopSyncApi = DesktopSyncApi(),
@@ -965,23 +999,9 @@ class DesktopSyncRepository(
         return current["bookmarks"].asArray().orEmpty().flatMap { groupElement ->
             val group = groupElement as? JsonObject ?: return@flatMap emptyList()
             val manga = group["manga"] as? JsonObject ?: return@flatMap emptyList()
-            val mangaId = manga.longValue("id") ?: return@flatMap emptyList()
-            val title = manga.stringValue("title") ?: "Unknown manga"
-            val source = manga.stringValue("source") ?: "Unknown source"
             group["bookmarks"].asArray().orEmpty().mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null
-                val pageId = item.longValue("page_id") ?: return@mapNotNull null
-                DesktopSyncedBookmark(
-                    mangaId = mangaId,
-                    mangaTitle = title,
-                    sourceName = source,
-                    pageId = pageId,
-                    chapterId = item.longValue("chapter_id") ?: 0L,
-                    page = item.longValue("page")?.toInt() ?: 0,
-                    imageUrl = item.stringValue("image_url").orEmpty(),
-                    createdAt = item.longValue("created_at") ?: 0L,
-                    percent = item["percent"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull() ?: 0f,
-                )
+                desktopSyncedBookmarkFromVaultRecord(manga, item)
             }
         }
     }

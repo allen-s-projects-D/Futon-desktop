@@ -64,6 +64,7 @@ import io.github.landwarderer.kon.desktop.reader.DesktopSpeechService
 import io.github.landwarderer.kon.desktop.reader.DesktopEInkHardwareController
 import io.github.landwarderer.kon.desktop.reader.DesktopReaderImageRenderer
 import io.github.landwarderer.kon.desktop.sync.DesktopConflictResolution
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncedBookmark
 import io.github.landwarderer.kon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.kon.desktop.tracking.DesktopScrobblingManager
 import io.github.landwarderer.kon.desktop.tracking.DesktopTrackingManga
@@ -955,7 +956,7 @@ private fun GtkNativeWorkspace(
     suspend fun updateNativeRemoteTrackingProgress(manga: Manga, chapter: MangaChapter) {
         val chapterNumber = chapter.number.takeIf { it > 0f }?.toInt()
             ?: Regex("(?:chapter|ch\\.?|episode|ep\\.?)[^0-9]*(\\d+)", RegexOption.IGNORE_CASE)
-                .find(chapter.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                .find(chapter.title ?: chapter.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: 0
         if (chapterNumber <= 0) return
         val manager = scrobblingManager ?: withContext(Dispatchers.IO) {
@@ -1424,6 +1425,55 @@ private fun GtkNativeWorkspace(
 
         openLegacyWorkspace(
             "kon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
+        )
+    }
+
+
+    fun openSyncedBookmark(bookmark: DesktopSyncedBookmark) {
+        if (!syncState.enabled || !syncState.signedIn) {
+            message = "Connect phone sync before opening synchronized bookmarks."
+            return
+        }
+        val source = mangaSources.firstOrNull { it.name == bookmark.sourceName }
+        if (source == null) {
+            message = "The source used by this bookmark is no longer available."
+            return
+        }
+        val mangaUrl = bookmark.mangaUrl?.takeIf { it.isNotBlank() }
+        if (mangaUrl == null) {
+            message = "This older bookmark does not contain a manga URL. Open the manga from Discover instead."
+            return
+        }
+        val publicUrl = bookmark.mangaPublicUrl?.takeIf { it.isNotBlank() } ?: mangaUrl
+        val resumeItem = DesktopLibraryItem(
+            id = "remote:${source.name}:${bookmark.mangaId}",
+            title = bookmark.mangaTitle,
+            sourceName = source.name,
+            url = mangaUrl,
+            publicUrl = publicUrl,
+            coverUrl = bookmark.mangaCoverUrl,
+            chapterId = bookmark.chapterId,
+            pageIndex = bookmark.page.coerceAtLeast(0),
+        )
+        selectedMangaSourceIndex = mangaSources.indexOfFirst { it.name == source.name }.coerceAtLeast(0)
+        selectedMangaDetails = null
+        section = NativeSection.DISCOVER
+        openMangaDetails(
+            Manga(
+                id = bookmark.mangaId,
+                title = bookmark.mangaTitle,
+                altTitles = emptySet(),
+                url = mangaUrl,
+                publicUrl = publicUrl,
+                rating = 0f,
+                contentRating = null,
+                coverUrl = bookmark.mangaCoverUrl,
+                tags = emptySet(),
+                state = null,
+                authors = emptySet(),
+                source = source,
+            ),
+            resumeItem = resumeItem,
         )
     }
 
@@ -2497,6 +2547,13 @@ private fun GtkNativeWorkspace(
                                                 wrap = true,
                                             )
                                             Button(
+                                                "Open bookmark",
+                                                onClick = { openSyncedBookmark(bookmark) },
+                                                modifier = Modifier.sensitive(
+                                                    !isDiscoverBusy && !bookmark.mangaUrl.isNullOrBlank(),
+                                                ),
+                                            )
+                                            Button(
                                                 "Remove bookmark",
                                                 onClick = {
                                                     syncRepository.removeBookmark(bookmark.mangaId, bookmark.pageId)
@@ -2695,7 +2752,7 @@ private fun GtkNativeWorkspace(
                                     VerticalBox(spacing = 8) {
                                         details.chapters.orEmpty().forEach { chapter ->
                                             VerticalBox(spacing = 4) {
-                                                Label(chapter.title, wrap = true)
+                                                Label(chapter.title ?: chapter.name, wrap = true)
                                                 Button(
                                                     "Read chapter",
                                                     onClick = { openRemoteMangaChapter(details, chapter) },
