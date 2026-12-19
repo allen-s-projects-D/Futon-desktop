@@ -128,6 +128,7 @@ require_text "$WORKFLOW" 'NEW_RPM="/artifacts/futon-10.0.0-1.opensuse.x86_64.rpm
 reject_text "$WORKFLOW" 'find /artifacts -type f -name "futon-9.9.9-1.opensuse.x86_64.rpm"' "The minimal openSUSE container does not require findutils to locate package artifacts."
 require_text "$WORKFLOW" "bash scripts/package-linux-native.sh 9.9.9 opensuse" "CI builds the old openSUSE RPM used by the upgrade test."
 require_text "$WORKFLOW" "Flatten package artifacts for container lifecycle tests" "Distro lifecycle containers receive artifacts at the mounted root."
+require_text "$WORKFLOW" 'find artifacts -type f \( -name "*.deb" -o -name "*.rpm" \) -print' "DEB and RPM packages are found recursively before flattening."
 require_text "$WORKFLOW" 'cp -- "$package" "artifacts/$(basename "$package")"' "Package artifacts are flattened before container tests."
 require_text "$WORKFLOW" "rpm -q --requires futon | grep -F \"typelib-1_0-Adw-1\"" "The openSUSE lifecycle test verifies Adwaita typelib installation."
 require_text "$WORKFLOW" "futon-10.0.0-1.opensuse.x86_64.rpm" "openSUSE lifecycle tests install the distinct openSUSE RPM artifact."

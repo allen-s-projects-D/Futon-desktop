@@ -349,12 +349,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t PACKAGE_FILES < <(find artifacts -type f \\( -name "*.deb" -o -name "*.rpm" \\) -print)
-          test "${PACKAGE_FILES[@]:+present}" = "present"
+          mapfile -t PACKAGE_FILES < <(find artifacts -type f \( -name "*.deb" -o -name "*.rpm" \) -print)
+          (( ${#PACKAGE_FILES[@]} > 0 ))
           for package in "${PACKAGE_FILES[@]}"; do
             cp -- "$package" "artifacts/$(basename "$package")"
           done
-          printf "Flattened %s DEB/RPM package artifacts into artifacts/.\\n" "${#PACKAGE_FILES[@]}"
+          printf "Flattened %s DEB/RPM package artifacts into artifacts/.\n" "${#PACKAGE_FILES[@]}"
 
       - name: Upgrade Debian package and retain user data
         shell: bash
