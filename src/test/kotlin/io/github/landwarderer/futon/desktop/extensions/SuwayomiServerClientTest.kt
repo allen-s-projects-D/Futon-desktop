@@ -60,7 +60,7 @@ class SuwayomiServerClientTest {
             val request = chain.request()
             val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
             requests += request to body
-            val payload = if (body.contains("FutonSuwayomiLogin")) {
+            val payload = if (body.contains("KonSuwayomiLogin")) {
                 """{"data":{"login":{"accessToken":"access-1","refreshToken":"refresh-1"}}}"""
             } else {
                 """{"data":{"sources":{"nodes":[]}}}"""
@@ -117,9 +117,9 @@ class SuwayomiServerClientTest {
             val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
             requests += request to body
             when {
-                body.contains("FutonSuwayomiLogin") ->
+                body.contains("KonSuwayomiLogin") ->
                     mockResponse(request, 200, """{"data":{"login":{"accessToken":"old-access","refreshToken":"refresh-1"}}}""")
-                body.contains("FutonSuwayomiRefresh") ->
+                body.contains("KonSuwayomiRefresh") ->
                     mockResponse(request, 200, """{"data":{"refreshToken":{"accessToken":"new-access"}}}""")
                 else -> {
                     sourceAttempts++
@@ -153,9 +153,9 @@ class SuwayomiServerClientTest {
             val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
             requests += request to body
             when {
-                body.contains("FutonSuwayomiLogin") ->
+                body.contains("KonSuwayomiLogin") ->
                     mockResponse(request, 200, """{"data":{"login":{"accessToken":"old-access","refreshToken":"refresh-1"}}}""")
-                body.contains("FutonSuwayomiRefresh") ->
+                body.contains("KonSuwayomiRefresh") ->
                     mockResponse(request, 200, """{"data":{"refreshToken":{"accessToken":"new-access"}}}""")
                 else -> {
                     sourceAttempts++
@@ -192,12 +192,12 @@ class SuwayomiServerClientTest {
             val request = chain.request()
             val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
             when {
-                body.contains("FutonSuwayomiLogin") -> mockResponse(
+                body.contains("KonSuwayomiLogin") -> mockResponse(
                     request,
                     200,
                     """{"data":{"login":{"accessToken":"$nearExpiryToken","refreshToken":"refresh-token"}}}""",
                 )
-                body.contains("FutonSuwayomiRefresh") -> {
+                body.contains("KonSuwayomiRefresh") -> {
                     refreshCount += 1
                     mockResponse(
                         request,
@@ -205,7 +205,7 @@ class SuwayomiServerClientTest {
                         """{"data":{"refreshToken":{"accessToken":"fresh-access-token"}}}""",
                     )
                 }
-                body.contains("FutonSuwayomiSources") -> mockResponse(
+                body.contains("KonSuwayomiSources") -> mockResponse(
                     request,
                     200,
                     """{"data":{"sources":{"nodes":[]}}}""",
@@ -240,7 +240,7 @@ class SuwayomiServerClientTest {
             val request = chain.request()
             val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
             when {
-                body.contains("FutonSuwayomiLogin") -> {
+                body.contains("KonSuwayomiLogin") -> {
                     loginCount += 1
                     val token = if (loginCount == 1) tokenExpiringSoon() else "fresh-access-token"
                     mockResponse(
@@ -249,7 +249,7 @@ class SuwayomiServerClientTest {
                         """{"data":{"login":{"accessToken":"$token"}}}""",
                     )
                 }
-                body.contains("FutonSuwayomiSources") -> mockResponse(
+                body.contains("KonSuwayomiSources") -> mockResponse(
                     request,
                     200,
                     """{"data":{"sources":{"nodes":[]}}}""",
@@ -303,7 +303,7 @@ class SuwayomiServerClientTest {
             val body = Buffer().also { request.body?.writeTo(it) }.readUtf8()
             requests += request to body
             val payload = when {
-                body.contains("FutonSuwayomiSources") -> """
+                body.contains("KonSuwayomiSources") -> """
                     {
                       "data": {
                         "sources": {
@@ -319,7 +319,7 @@ class SuwayomiServerClientTest {
                       }
                     }
                 """.trimIndent()
-                body.contains("FutonFetchSourceManga") -> """
+                body.contains("KonFetchSourceManga") -> """
                     {
                       "data": {
                         "fetchSourceManga": {
@@ -340,7 +340,7 @@ class SuwayomiServerClientTest {
                       }
                     }
                 """.trimIndent()
-                body.contains("FutonFetchChapters") -> """
+                body.contains("KonFetchChapters") -> """
                     {
                       "data": {
                         "fetchMangaAndChapters": {
@@ -357,7 +357,7 @@ class SuwayomiServerClientTest {
                       }
                     }
                 """.trimIndent()
-                body.contains("FutonFetchChapterPages") -> """
+                body.contains("KonFetchChapterPages") -> """
                     {
                       "data": {
                         "fetchChapterPages": {
