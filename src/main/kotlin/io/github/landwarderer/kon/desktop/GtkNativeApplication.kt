@@ -3631,17 +3631,31 @@ private fun GtkNativeWorkspace(
                                 wrap = true,
                             )
                             Button(
-                                "AppFuton/Futon source and contributors",
+                                "AppFuton/Futon project",
                                 onClick = {
                                     runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/AppFuton/Futon")) }
                                         .onFailure { message = "Unable to open the Futon upstream project page: " + (it.message ?: "unknown error") }
                                 },
                             )
                             Button(
-                                "Kotatsu source and contributors",
+                                "AppFuton/Futon contributors",
+                                onClick = {
+                                    runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/AppFuton/Futon/graphs/contributors")) }
+                                        .onFailure { message = "Unable to open the Futon contributors page: " + (it.message ?: "unknown error") }
+                                },
+                            )
+                            Button(
+                                "Kotatsu project",
                                 onClick = {
                                     runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/KotatsuApp/Kotatsu")) }
                                         .onFailure { message = "Unable to open the Kotatsu upstream project page: " + (it.message ?: "unknown error") }
+                                },
+                            )
+                            Button(
+                                "Kotatsu contributors",
+                                onClick = {
+                                    runCatching { AwtDesktop.getDesktop().browse(URI("https://github.com/KotatsuApp/Kotatsu/graphs/contributors")) }
+                                        .onFailure { message = "Unable to open the Kotatsu contributors page: " + (it.message ?: "unknown error") }
                                 },
                             )
                             Button(
