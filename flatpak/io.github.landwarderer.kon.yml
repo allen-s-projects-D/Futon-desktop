@@ -27,6 +27,7 @@ modules:
         EOF
       - chmod 0755 /app/bin/kon
       - install -Dm0644 kon.desktop /app/share/applications/io.github.landwarderer.kon.desktop
+      - install -Dm0644 futon.desktop /app/share/applications/io.github.landwarderer.futon.desktop
       - install -Dm0644 kon.svg /app/share/icons/hicolor/scalable/apps/io.github.landwarderer.kon.svg
       - install -Dm0644 io.github.landwarderer.kon.metainfo.xml /app/share/metainfo/io.github.landwarderer.kon.metainfo.xml
     sources:
@@ -34,6 +35,8 @@ modules:
         path: ../build/compose/binaries/main/app/kon
       - type: file
         path: kon.desktop
+      - type: file
+        path: futon.desktop
       - type: file
         path: kon.svg
       - type: file

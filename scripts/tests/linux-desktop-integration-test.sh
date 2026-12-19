@@ -26,6 +26,7 @@ FLATPAK_DESKTOP="$ROOT/flatpak/kon.desktop"
 METAINFO="$ROOT/resources/linux/io.github.landwarderer.kon.metainfo.xml"
 ICON="$ROOT/resources/linux/io.github.landwarderer.kon.svg"
 LEGACY_DESKTOP="$ROOT/resources/linux/futon.desktop"
+FLATPAK_LEGACY_DESKTOP="$ROOT/flatpak/futon.desktop"
 
 failures=0
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -43,7 +44,7 @@ reject_text() {
 }
 
 for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$NOVEL_MANAGER" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
-    "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON" "$LEGACY_DESKTOP" "$AT_SPI_SMOKE" "$URL_SMOKE"; do
+    "$FLATPAK_DESKTOP" "$FLATPAK_LEGACY_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON" "$LEGACY_DESKTOP" "$AT_SPI_SMOKE" "$URL_SMOKE"; do
     require_file "$file"
 done
 
@@ -195,6 +196,8 @@ require_text "$SECRET" "secretToolAvailable" "Missing secret-tool CLI is detecte
 require_text "$DESKTOP" "MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;x-scheme-handler/kon;x-scheme-handler/futon;" "Kon registers media types and both the new and legacy URL schemes."
 require_text "$LEGACY_DESKTOP" "NoDisplay=true" "The old Futon desktop ID is retained only as a hidden URI compatibility handler."
 require_text "$LEGACY_DESKTOP" "Exec=kon %U" "Legacy Futon launcher requests are routed into Kon."
+require_text "$FLATPAK_LEGACY_DESKTOP" "NoDisplay=true" "The Kon Flatpak exports a hidden legacy Futon desktop ID."
+require_text "$FLATPAK_LEGACY_DESKTOP" "flatpak run io.github.landwarderer.kon %U" "Old Flatpak desktop associations dispatch into the new Kon app."
 require_text "$NATIVE_TEMPLATE" "Exec=APPLICATION_LAUNCHER %U" "Native package launcher template receives files opened from the desktop."
 require_text "$DESKTOP" "Exec=kon %U" "Portable application launcher receives files opened from the desktop."
 require_text "$DESKTOP" "Actions=NewWindow;ImportFile;" "Native desktop entry exposes launcher actions."
