@@ -1336,6 +1336,7 @@ private fun GtkNativeWorkspace(
                                     onClick = ::loadTrackingManager,
                                     modifier = Modifier.sensitive(!trackingManagerLoading),
                                 )
+                                trackingError?.let { Label(it, wrap = true) }
                             } else {
                             val trackingUser = trackingUsers[trackingService]
                             val linkedTitle = trackingLocalItem?.let {

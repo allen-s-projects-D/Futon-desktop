@@ -55,7 +55,7 @@ require_text "$WORKFLOW" 'JLINK_HELP="$("$JAVA_HOME/bin/jlink" --help 2>&1)"' "C
 require_text "$WORKFLOW" "Upload native runtime image diagnostics" "The CI workflow preserves jlink logs and arguments for packaging failures."
 require_text "$GTK_APP" "NativeSection.TRACKING ->" "Tracking connections and provider links are available in the native GTK workspace."
 require_text "$GTK_APP" "NativeSection.SYNC ->" "Encrypted phone synchronization is available in the native GTK workspace."
-require_text "$GTK_APP" "scrobblingManager.completeOAuth" "Native tracking uses the existing OAuth state-validation flow."
+require_text "$GTK_APP" "manager.completeOAuth" "Native tracking uses the existing OAuth state-validation flow."
 require_text "$GTK_APP" "syncRepository.rotateMasterPassword" "Native phone sync retains the encrypted vault password-rotation implementation."
 require_text "$GTK_APP" "Modifier.sensitive" "Native GTK controls are marked sensitive rather than relying on Compose-only enabled properties."
 require_text "$GTK_APP" "withContext(Dispatchers.IO) { DesktopScrobblingManager() }" "Tracking account restoration does not block the GTK UI thread."
