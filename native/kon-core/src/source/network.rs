@@ -34,8 +34,9 @@ pub struct SourceCredentials {
     /// Non-sensitive headers reused across the source's explicitly approved hosts.
     /// Cookie and Authorization values here are applied only to the source base host.
     pub headers: BTreeMap<String, String>,
-    /// Sensitive headers scoped to an exact host or parent domain, such as a login
-    /// cookie for the source host or a separate API token for its API subdomain.
+    /// Sensitive headers scoped to an exact host, such as a login cookie for the
+    /// source host or a separate API token for its API subdomain.
+    #[serde(default)]
     pub host_headers: BTreeMap<String, BTreeMap<String, String>>,
 }
 
@@ -332,6 +333,8 @@ fn validate_credentials(credentials: &SourceCredentials) -> Result<()> {
         let parsed = Url::parse(&format!("https://{host}"))
             .map_err(|_| KonError::InvalidConfiguration("source credential host scope is invalid".into()))?;
         if parsed.host_str().is_none()
+            || parsed.host_str().is_some_and(|parsed_host| !parsed_host.eq_ignore_ascii_case(host))
+            || parsed.port().is_some()
             || parsed.path() != "/"
             || parsed.query().is_some()
             || parsed.fragment().is_some()
@@ -391,7 +394,7 @@ fn credentials_to_headers(
     }
 
     for (scope, scoped_headers) in &credentials.host_headers {
-        if host_is_allowed(request_host, &[scope.clone()].into()) {
+        if request_host.eq_ignore_ascii_case(scope) {
             for (name, value) in scoped_headers {
                 let header_name = HeaderName::from_bytes(name.as_bytes())
                     .map_err(|error| KonError::InvalidConfiguration(error.to_string()))?;
