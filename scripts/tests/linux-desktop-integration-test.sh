@@ -5,6 +5,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD="$ROOT/build.gradle.kts"
 PACKAGE="$ROOT/scripts/package-linux-native.sh"
 GTK_APP="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/GtkNativeApplication.kt"
+NOVEL_MANAGER="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/novel/download/DesktopNovelDownloadManager.kt"
 GTK_SMOKE="$ROOT/scripts/tests/linux-native-ui-smoke-test.sh"
 WORKFLOW="$ROOT/.github/workflows/linux-desktop.yml"
 SESSION_DOC="$ROOT/docs/LINUX_DESKTOP_VALIDATION.md"
@@ -37,7 +38,7 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$NOVEL_MANAGER" "$GTK_SMOKE" "$WORKFLOW" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
@@ -100,7 +101,7 @@ require_text "$GTK_APP" "NativeSection.NOVELS ->" "Light-novel discovery is avai
 require_text "$GTK_APP" "NativeSection.NOVEL_READER ->" "Light-novel chapters can be read in native GTK."
 require_text "$GTK_APP" "DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions)" "Native novels reuse the authenticated source-session service."
 require_text "$GTK_APP" "DesktopNovelDownloadManager(novelService, libraryStore)" "Native novels use the persistent desktop EPUB download manager."
-require_text "$GTK_APP" "requireNovelChapterDownloadable" "Locked novel chapters are protected by the existing service-level validation."
+require_text "$NOVEL_MANAGER" "requireNovelChapterDownloadable(chapter)" "Locked novel chapters are rejected by the download manager service boundary."
 require_text "$GTK_APP" "DesktopNovelDownloadStatus.COMPLETED" "Native Downloads exposes completed novel EPUBs."
 require_text "$GTK_APP" "libraryStore.trackNovel(details.novel)" "Native novel reading updates the local library progress."
 require_text "$GTK_APP" "chapter.isLocked" "Native novel reading and downloads respect locked chapter metadata."
