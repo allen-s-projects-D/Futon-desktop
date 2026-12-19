@@ -9,6 +9,7 @@ FILES="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/Deskt
 NOTIFICATIONS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxDesktopNotifications.kt"
 FLATPAK="$ROOT/flatpak/io.github.landwarderer.futon.yml"
 DESKTOP="$ROOT/resources/linux/futon.desktop"
+NATIVE_TEMPLATE="$ROOT/resources/linux/futon-futon.desktop"
 FLATPAK_DESKTOP="$ROOT/flatpak/futon.desktop"
 METAINFO="$ROOT/resources/linux/io.github.landwarderer.futon.metainfo.xml"
 ICON="$ROOT/resources/linux/io.github.landwarderer.futon.svg"
@@ -29,7 +30,7 @@ reject_text() {
 }
 
 for file in "$BUILD" "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$FLATPAK" "$DESKTOP" \
-    "$FLATPAK_DESKTOP" "$METAINFO" "$ICON"; do
+    "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
 
@@ -52,7 +53,8 @@ require_text "$FILES" "FLATPAK_ID" "Flatpak does not silently fall back to unres
 reject_text "$FLATPAK" "--filesystem=home" "Flatpak does not request blanket home-directory access."
 require_text "$FLATPAK" "org.freedesktop.secrets" "Flatpak can use the desktop Secret Service."
 require_text "$DESKTOP" "MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;" "Native desktop entry registers supported reader MIME types."
-require_text "$DESKTOP" "Exec=APPLICATION_LAUNCHER %F" "Native package launcher receives files opened from the desktop."
+require_text "$NATIVE_TEMPLATE" "Exec=APPLICATION_LAUNCHER %F" "Native package launcher template receives files opened from the desktop."
+require_text "$DESKTOP" "Exec=futon %F" "Portable application launcher receives files opened from the desktop."
 require_text "$DESKTOP" "Actions=NewWindow;ImportFile;" "Native desktop entry exposes launcher actions."
 require_text "$FLATPAK_DESKTOP" "Exec=futon %F" "Flatpak launcher receives files opened from the desktop."
 require_text "$METAINFO" "<id>io.github.landwarderer.futon</id>" "AppStream metadata uses the application ID."
