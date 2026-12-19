@@ -60,7 +60,6 @@ import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
 import io.github.landwarderer.futon.desktop.reader.DesktopSpeechService
-import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
 import io.github.landwarderer.futon.desktop.reader.DesktopEInkHardwareController
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderImageRenderer
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
@@ -84,10 +83,16 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
+import org.gnome.gdk.ContentFormats
+import org.gnome.gdk.DragAction
+import org.gnome.gdk.FileList as GdkFileList
 import org.gnome.gdk.Texture
 import org.gnome.gtk.ContentFit
-import org.gnome.gtk.Justification
+import org.gnome.gtk.DropTarget
 import org.gnome.gtk.GestureClick
+import org.gnome.gtk.InputPurpose
+import org.gnome.gtk.Justification
+import org.gnome.gobject.Value
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.koitharu.kotatsu.parsers.MangaParser
@@ -111,6 +116,31 @@ private fun escapePangoMarkup(value: String): String = value
     .replace(">", "&gt;")
     .replace("\"", "&quot;")
     .replace("'", "&apos;")
+
+private const val MAX_DROPPED_BOOKS = 20
+
+private fun createLocalBookDropTarget(onDrop: (List<Path>) -> Boolean): DropTarget {
+    val fileListType = requireNotNull(GdkFileList.getType()) {
+        "GTK did not register the native file-list type."
+    }
+    return DropTarget.builder()
+        .setActions(DragAction.COPY)
+        .setFormats(ContentFormats.forGtype(fileListType))
+        .onMotion { _, _ -> setOf(DragAction.COPY) }
+        .onDrop { value: Value?, _, _ ->
+            val boxed = value?.getBoxed()
+            if (boxed == null) {
+                false
+            } else {
+                val files = GdkFileList(boxed).getFiles()
+                val paths = files.mapNotNull { file ->
+                    file.getPath()?.toString()?.takeIf(String::isNotBlank)?.let(Path::of)
+                }
+                onDrop(paths)
+            }
+        }
+        .build()
+}
 
 private enum class NativeSection(val title: String, val description: String) {
     HOME("Home", "Your reading workspace"),
@@ -947,6 +977,35 @@ private fun GtkNativeWorkspace(
         openLegacyWorkspace(
             "futon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
         )
+    }
+
+    fun importDroppedBooks(paths: List<Path>): Boolean {
+        val distinctPaths = paths.distinct()
+        if (isBusy || distinctPaths.isEmpty() || distinctPaths.size > MAX_DROPPED_BOOKS) {
+            message = "Drop between 1 and ${MAX_DROPPED_BOOKS} local CBZ/PDF/EPUB files at a time."
+            return false
+        }
+        scope.launch {
+            isBusy = true
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    val newItems = distinctPaths.map(DesktopMediaService::inspect)
+                    val newIds = newItems.mapTo(HashSet<String>()) { it.id }
+                    libraryStore.save(libraryStore.load().filterNot { it.id in newIds } + newItems)
+                    newItems to libraryStore.load()
+                }
+                libraryItems = imported.second
+                section = NativeSection.LIBRARY
+                message = "Imported ${imported.first.size} dropped book(s) into your library."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to import the dropped files."
+            } finally {
+                isBusy = false
+            }
+        }
+        return true
     }
 
     fun importLocalBook() {
@@ -2016,7 +2075,12 @@ private fun GtkNativeWorkspace(
         },
         content = {
             NavigationPage(title = section.title) {
-                VerticalBox(spacing = 10) {
+                VerticalBox(
+                    spacing = 10,
+                    modifier = Modifier.expand().eventControllers {
+                        listOf(createLocalBookDropTarget(::importDroppedBooks))
+                    },
+                ) {
                     HeaderBar(
                         title = { Label(section.title, wrap = true) },
                     )
@@ -2032,12 +2096,14 @@ private fun GtkNativeWorkspace(
                                 wrap = true,
                             )
                             Button("Import a local book", onClick = ::importLocalBook)
+                            Label("You can also drop CBZ, PDF or EPUB files anywhere in this window to import them.", wrap = true)
                             Button("Browse manga", onClick = { section = NativeSection.DISCOVER })
                             Button("Browse light novels", onClick = { section = NativeSection.NOVELS })
                             Button("Open settings", onClick = { section = NativeSection.SETTINGS })
                         }
                         NativeSection.LIBRARY -> {
                             Label("Imported local books", wrap = true)
+                            Label("Drop CBZ, PDF or EPUB files here, or use the import button.", wrap = true)
                             Button("Import CBZ / PDF / EPUB", onClick = ::importLocalBook)
                             if (libraryItems.isEmpty()) {
                                 Label("Your library is empty. Import a local document to get started.", wrap = true)
@@ -2082,6 +2148,7 @@ private fun GtkNativeWorkspace(
                                     text = mangaSearchQuery,
                                     onTextChange = { mangaSearchQuery = it },
                                     placeholderText = "Search manga by title",
+                                    inputPurpose = InputPurpose.SEARCH,
                                     onActivate = ::searchMangaSources,
                                 )
                                 Button(
@@ -2405,6 +2472,7 @@ private fun GtkNativeWorkspace(
                                 text = novelSearchQuery,
                                 onTextChange = { novelSearchQuery = it },
                                 placeholderText = "Search novels or browse the source catalogue",
+                                inputPurpose = InputPurpose.SEARCH,
                                 onActivate = ::searchLightNovels,
                             )
                             Button(
@@ -3330,9 +3398,23 @@ private fun GtkNativeWorkspace(
                             syncState.error?.let { Label(it, wrap = true) }
                         }
                         NativeSection.SETTINGS -> {
-                            Label("Futon Desktop settings", wrap = true)
+                            Label("Application", wrap = true)
+                            Label("Futon Desktop 10.0.0", wrap = true)
+                            Label("Manga parser sources: ${mangaSources.size}", wrap = true)
+                            Label("Light-novel sources: ${novelService.sources.size}", wrap = true)
                             Label("Local data directory: " + DesktopDownloadPolicyStore.defaultDataDirectory(), wrap = true)
-                            Label("Local formats: CBZ, PDF, EPUB", wrap = true)
+                            Label("Supported local formats: CBZ, PDF, EPUB", wrap = true)
+                            Label("Privacy", wrap = true)
+                            val syncPrivacyStatus = when {
+                                !syncState.enabled -> "disabled"
+                                syncState.signedIn -> "enabled and connected"
+                                else -> "enabled; sign-in required"
+                            }
+                            Label("Phone sync: " + syncPrivacyStatus, wrap = true)
+                            Label(
+                                "Phone sync runs only after it is enabled and signed in. Local library metadata uses owner-only file permissions where the filesystem supports POSIX permissions.",
+                                wrap = true,
+                            )
                             if (!settingsLoaded) {
                                 Label("Loading saved preferences and desktop diagnostics…", wrap = true)
                             } else {
