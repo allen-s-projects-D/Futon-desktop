@@ -563,9 +563,8 @@ private fun GtkNativeWorkspace(
                                     details.source.name + " · " + details.chapters.orEmpty().size + " chapters",
                                     wrap = true,
                                 )
-                                val availableChapters = details.chapters.orEmpty().filterNot { it.isLocked }
                                 Label(
-                                    availableChapters.size.toString() + " available chapters",
+                                    details.chapters.orEmpty().size.toString() + " chapters",
                                     wrap = true,
                                 )
                                 ScrolledWindow(modifier = Modifier.expand()) {
@@ -573,18 +572,14 @@ private fun GtkNativeWorkspace(
                                         details.chapters.orEmpty().forEach { chapter ->
                                             VerticalBox(spacing = 4) {
                                                 Label(chapter.name, wrap = true)
-                                                if (chapter.isLocked) {
-                                                    Label("Locked by source", wrap = true)
-                                                } else {
-                                                    Button(
-                                                        "Add to downloads",
-                                                        onClick = {
-                                                            downloadManager.enqueue(details, chapter)
-                                                            section = NativeSection.DOWNLOADS
-                                                            message = "Chapter added to the download queue."
-                                                        },
-                                                    )
-                                                }
+                                                Button(
+                                                    "Add to downloads",
+                                                    onClick = {
+                                                        downloadManager.enqueue(details, chapter)
+                                                        section = NativeSection.DOWNLOADS
+                                                        message = "Chapter added to the download queue."
+                                                    },
+                                                )
                                             }
                                         }
                                     }
