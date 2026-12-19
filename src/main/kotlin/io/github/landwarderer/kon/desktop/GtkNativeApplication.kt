@@ -112,15 +112,7 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 
 private fun nativeReaderDisplayMode(settings: DesktopReaderSettings): String =
-    when (settings.orientationMode) {
-        "PORTRAIT_PAGE" -> "PAGED"
-        "LANDSCAPE_SPREAD" -> "DOUBLE_PAGE"
-        else -> when (settings.displayMode) {
-            "DOUBLE_PAGE" -> "DOUBLE_PAGE"
-            "WEBTOON" -> "WEBTOON"
-            else -> "PAGED"
-        }
-    }
+    DesktopReaderLayout.displayMode(settings)
 
 private fun escapePangoMarkup(value: String): String = value
     .replace("&", "&amp;")
@@ -853,11 +845,7 @@ private fun GtkNativeWorkspace(
     }
 
     fun nativeReaderPageStep(): Int =
-        when (nativeReaderDisplayMode(nativeReaderSettings)) {
-            "DOUBLE_PAGE" -> 2
-            "WEBTOON" -> 5
-            else -> 1
-        }
+        DesktopReaderLayout.pageStep(nativeReaderSettings)
 
     suspend fun loadNativeReaderPage(item: DesktopLibraryItem, requestedPage: Int) {
         val settingsForPage = nativeReaderSettings
@@ -866,11 +854,7 @@ private fun GtkNativeWorkspace(
         }
         require(totalPages > 0) { "This document does not contain readable pages." }
         require(requestedPage in 0 until totalPages) { "The requested page is outside this document." }
-        val pagesToLoad = when (nativeReaderDisplayMode(settingsForPage)) {
-            "DOUBLE_PAGE" -> 2
-            "WEBTOON" -> 5
-            else -> 1
-        }
+        val pagesToLoad = DesktopReaderLayout.batchSize(settingsForPage)
         val pageIndices = (requestedPage until minOf(requestedPage + pagesToLoad, totalPages)).toList()
         nativeReaderImageBytes = null
         nativeReaderSourcePageImages = emptyList()
@@ -969,11 +953,7 @@ private fun GtkNativeWorkspace(
         val settingsForPage = nativeReaderSettings
         val pageUrls = nativeReaderPageUrls
         require(pageIndex in pageUrls.indices) { "Remote manga page $pageIndex does not exist." }
-        val pagesToLoad = when (nativeReaderDisplayMode(settingsForPage)) {
-            "DOUBLE_PAGE" -> 2
-            "WEBTOON" -> 5
-            else -> 1
-        }
+        val pagesToLoad = DesktopReaderLayout.batchSize(settingsForPage)
         val pageIndices = (pageIndex until minOf(pageIndex + pagesToLoad, pageUrls.size)).toList()
         val encodedPages = withContext(Dispatchers.IO) {
             var batchEncodedBytes = 0L
@@ -1033,13 +1013,15 @@ private fun GtkNativeWorkspace(
         nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
         nativeReaderText = null
         val displayMode = nativeReaderDisplayMode(settingsForPage)
-        val progressPageIndex = if (displayMode == "WEBTOON") {
-            (pageIndex - 1).coerceAtLeast(0)
-        } else {
-            pageIndices.last()
-        }
+        val progressPageIndex = DesktopReaderLayout.progressPageIndex(
+            firstPageIndex = pageIndex,
+            lastPageIndex = pageIndices.last(),
+            settings = settingsForPage,
+        )
         persistNativeRemoteProgress(manga, chapter, progressPageIndex, pageUrls.size)
-        if (displayMode != "WEBTOON" && pageIndices.last() >= pageUrls.lastIndex) {
+        if (DesktopReaderLayout.shouldAutoCompleteChapter(settingsForPage) &&
+            pageIndices.last() >= pageUrls.lastIndex
+        ) {
             updateNativeRemoteTrackingProgress(manga, chapter)
         }
     }
@@ -1119,8 +1101,7 @@ private fun GtkNativeWorkspace(
     }
 
     fun changeNativeReaderPage(pageIndex: Int) {
-        val step = nativeReaderPageStep()
-        val normalizedPage = if (step > 1) (pageIndex / step) * step else pageIndex
+        val normalizedPage = DesktopReaderLayout.normalizePageIndex(pageIndex, nativeReaderSettings)
         if (nativeReaderLoading || normalizedPage !in 0 until nativeReaderTotalPages) return
         nativeReaderZoomed = false
         val localItem = nativeReaderItem
