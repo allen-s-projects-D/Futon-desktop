@@ -71,6 +71,22 @@ pub struct SyncUserResponse {
     pub updated_at: i64,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct SyncRotatePasswordRequest {
+    pub old_client_auth_key: String,
+    pub new_client_auth_key: String,
+    pub new_kdf_salt: String,
+    pub new_kdf_memory_kb: u32,
+    pub new_kdf_iterations: u32,
+    pub new_kdf_parallelism: u32,
+    pub new_wrapped_vault_key: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SyncRotatePasswordResponse {
+    pub status: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct SyncVaultMeta {
     pub exists: bool,
@@ -170,6 +186,17 @@ impl SyncApiClient {
     pub async fn me(&self, base_url: &str, token: &str) -> Result<SyncUserResponse> {
         let url = endpoint(base_url, &["api", "auth", "me"])?;
         decode_json(self.client.get(url).bearer_auth(token).send().await?, MAX_JSON_BYTES).await
+    }
+
+    pub async fn rotate_password(
+        &self,
+        base_url: &str,
+        token: &str,
+        request: &SyncRotatePasswordRequest,
+    ) -> Result<SyncRotatePasswordResponse> {
+        let url = endpoint(base_url, &["api", "auth", "rotate-password"])?;
+        let response = self.client.post(url).bearer_auth(token).json(request).send().await?;
+        decode_json(response, MAX_JSON_BYTES).await
     }
 
     pub async fn vault_meta(&self, base_url: &str, token: &str) -> Result<SyncVaultMeta> {
