@@ -1606,7 +1606,7 @@ private fun GtkNativeWorkspace(
         scope.launch {
             settingsBusy = true
             try {
-                displayDiagnostics = withContext(Dispatchers.IO) { LinuxDesktopDisplayDiagnostics.describe() }
+                displayDiagnostics = LinuxDesktopDisplayDiagnostics.describe()
                 settingsError = null
             } catch (failure: CancellationException) {
                 throw failure
@@ -1653,11 +1653,7 @@ private fun GtkNativeWorkspace(
     LaunchedEffect(Unit) {
         libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
         val settings = withContext(Dispatchers.IO) {
-            Triple(
-                runCatching { downloadPolicyStore.load() },
-                runCatching { readerSettingsStore.load() },
-                runCatching { LinuxDesktopDisplayDiagnostics.describe() },
-            )
+            runCatching { downloadPolicyStore.load() } to runCatching { readerSettingsStore.load() }
         }
         settings.first.onSuccess {
             downloadPolicy = it
@@ -1669,8 +1665,15 @@ private fun GtkNativeWorkspace(
         settings.second.onSuccess { nativeReaderSettings = it }.onFailure {
             settingsError = it.message ?: "Unable to load reader preferences."
         }
-        settings.third.onSuccess { displayDiagnostics = it }.onFailure {
-            settingsError = it.message ?: "Unable to inspect the desktop display environment."
+
+        // GDK's GListModel and monitor objects belong to the GTK main context.
+        runCatching { LinuxDesktopDisplayDiagnostics.describe() }
+            .onSuccess { displayDiagnostics = it }
+            .onFailure {
+                settingsError = it.message ?: "Unable to inspect the desktop display environment."
+            }
+        if (args.contains("--gtk-smoke-test")) {
+            displayDiagnostics.forEach { println("GTK_DISPLAY_DIAGNOSTIC: $it") }
         }
         settingsLoaded = true
         println("GTK_NATIVE_UI_READY")

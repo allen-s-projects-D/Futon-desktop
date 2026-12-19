@@ -1,6 +1,6 @@
 # Linux desktop session validation
 
-The automated workflow checks native GTK startup under X11/Xvfb, headless Weston Wayland at compositor-provided 1x and 2x scale, and traversal of the live AT-SPI tree. It also dispatches a futon://open URI through GIO against the installed Debian package. These tests do not simulate a complete desktop environment, real fractional/mixed-DPI monitor transitions, or an interactive Orca speech session.
+The automated workflow checks native GTK startup under X11/Xvfb, headless Weston Wayland at compositor-provided 1x and 2x scale, live GDK monitor enumeration, traversal of the live AT-SPI tree, and Orca's own application discovery with speech and braille output disabled. It also dispatches a futon://open URI through GIO against the installed Debian package. These tests do not simulate a complete desktop environment, real fractional/mixed-DPI monitor transitions, or interactive Orca speech and keyboard navigation.
 
 ## GNOME 50 (Wayland)
 
@@ -11,10 +11,10 @@ The automated workflow checks native GTK startup under X11/Xvfb, headless Weston
 - Open futon://open links and futon://library links from another application. CI tests futon://open dispatch through GIO on the installed Debian package; repeat on the actual desktop to verify the user-level handler and app chooser.
 - Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving.
 - Test keyboard-only navigation through the sidebar, Home, Library, local reader, Manga, Light novels, Novel reader, Downloads, Extensions, Tracking, Phone Sync, Settings, import, and compatibility hand-off.
-- Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements.
+- Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements. CI verifies Orca can enumerate Futon through AT-SPI with output disabled; it does not replace this interactive speech/keyboard check.
 - Test high contrast, dark/light preference changes, notifications, and portal file access.
 - Change download concurrency, metered-network/power/off-peak constraints, retries/backoff, notification settings, smart chapter queue count, and local-reader fit; verify persistence after restart and that the download worker honors the saved policy.
-- Refresh display diagnostics and compare reported X11/Wayland session, display count, bounds, and scale hints with the host.
+- Refresh display diagnostics and compare GDK-reported per-monitor geometry, fractional scale, estimated device-pixel size, and refresh rate with the host; move between monitors with different scale factors and confirm GTK updates its rendering.
 - Connect test accounts to each tracking provider and verify OAuth state validation or Kitsu login; search/link a manga, update status/score/comment, disconnect, and confirm credentials are removed from Secret Service.
 - Against a test sync server, create/sign in, synchronize, toggle auto-sync, resolve each conflict direction, rotate the master password, export the recovery JSON, and verify the export is owner-readable/writable only.
 

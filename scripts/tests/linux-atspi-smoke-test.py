@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -121,6 +122,36 @@ def main() -> int:
                             print("PASS  Home and Library navigation labels are exposed.")
                             print("PASS  Named GTK controls are exposed through AT-SPI.")
                             print("AT-SPI inspection:", last_details)
+                            orca = shutil.which("orca")
+                            if orca is None:
+                                print("Orca is required for the Orca AT-SPI integration check.", file=sys.stderr)
+                                return 1
+                            try:
+                                orca_result = subprocess.run(
+                                    [
+                                        orca,
+                                        "--disable=speech",
+                                        "--disable=braille",
+                                        "--list-apps",
+                                    ],
+                                    cwd=repository_root,
+                                    env=environment,
+                                    capture_output=True,
+                                    text=True,
+                                    timeout=20,
+                                    check=False,
+                                )
+                            except (OSError, subprocess.TimeoutExpired) as error:
+                                print(f"Orca AT-SPI enumeration failed: {error}", file=sys.stderr)
+                                return 1
+                            orca_output = (orca_result.stdout + "\n" + orca_result.stderr).strip()
+                            if orca_result.returncode != 0 or "futon" not in orca_output.lower():
+                                print(
+                                    "Orca did not list Futon in its AT-SPI application registry.\n" + orca_output,
+                                    file=sys.stderr,
+                                )
+                                return 1
+                            print("PASS  Orca --list-apps discovers Futon through AT-SPI (speech and braille disabled).")
                             return 0
                     except Exception as error:
                         last_details = f"{type(error).__name__}: {error}"

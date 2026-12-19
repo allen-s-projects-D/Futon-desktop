@@ -6,7 +6,9 @@ cd "$ROOT"
 
 run_and_check() {
     local name="$1"
-    shift
+    local expected_marker="$2"
+    local expected_scale_marker="$3"
+    shift 3
     local log
     log="$(mktemp)"
     if ! "$@" >"$log" 2>&1; then
@@ -19,6 +21,18 @@ run_and_check() {
     if ! grep -Fq "GTK_NATIVE_UI_READY" "$log"; then
         rm -f "$log"
         echo "$name exited without creating the native GTK application." >&2
+        return 1
+    fi
+    if [[ -n "$expected_marker" ]] && ! grep -Fq "$expected_marker" "$log"; then
+        cat "$log" >&2
+        rm -f "$log"
+        echo "$name did not report native GDK monitor enumeration." >&2
+        return 1
+    fi
+    if [[ -n "$expected_scale_marker" ]] && ! grep -Fq "$expected_scale_marker" "$log"; then
+        cat "$log" >&2
+        rm -f "$log"
+        echo "$name did not report the expected compositor monitor scale." >&2
         return 1
     fi
     rm -f "$log"
@@ -35,6 +49,7 @@ command -v dbus-run-session >/dev/null 2>&1 || {
 }
 
 run_and_check "GTK4/Libadwaita X11 startup at 2x scale with accessibility backend" \
+    "GTK_DISPLAY_DIAGNOSTIC: Display enumeration: GDK" "" \
     dbus-run-session -- xvfb-run -a env \
     GDK_BACKEND=x11 GDK_SCALE=2 GSK_RENDERER=cairo GTK_A11Y=atspi \
     ./gradlew --no-daemon --console=plain run --args=--gtk-smoke-test
@@ -82,6 +97,7 @@ if [[ ! -S "$RUNTIME_DIR/$WAYLAND_SOCKET" ]]; then
 fi
 
 run_and_check "GTK4/Libadwaita Wayland startup with accessibility backend" \
+    "GTK_DISPLAY_DIAGNOSTIC: Display enumeration: GDK" "" \
     dbus-run-session -- env \
     XDG_RUNTIME_DIR="$RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_SOCKET" \
     XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=atspi \
@@ -119,6 +135,8 @@ if [[ ! -S "$RUNTIME_DIR/$WAYLAND_SOCKET" ]]; then
     exit 1
 fi
 run_and_check "GTK4/Libadwaita Wayland startup at compositor-provided 2x scale" \
+    "GTK_DISPLAY_DIAGNOSTIC: Display enumeration: GDK" \
+    "GTK_DISPLAY_DIAGNOSTIC: Display 1: scale 2.00x" \
     dbus-run-session -- env \
     XDG_RUNTIME_DIR="$RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_SOCKET" \
     XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=atspi \
