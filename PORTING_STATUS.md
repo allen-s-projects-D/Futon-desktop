@@ -1,29 +1,37 @@
-# Desktop platform and integration status
+# Kon platform migration status
 
-Kon is a standalone Kotlin/JVM Linux application. Its default Linux entry shell is GTK4/Libadwaita via Garden Compose; feature screens still being migrated use a retained Compose Desktop compatibility workspace.
+Kon is migrating from a Kotlin/JVM desktop port to a Linux-first Rust application using
+GTK4 and Libadwaita. The previous implementation remains a temporary feature reference
+and build fallback. It must not be removed until replacement features pass parity checks.
 
-| Area | Current implementation | Remaining work / validation |
-| --- | --- | --- |
-| File management | Linux open/save operations use the XDG FileChooser portal. Flatpak does not request blanket home access and relies on returned document grants. Host fallback remains for portal-less non-sandboxed sessions. | Test portal request/response lifecycle, filters and document permissions on actual GNOME and KDE sessions; review non-local URI support and portal cancellation. |
-| Desktop integration | PDF, EPUB and CBZ MIME types, %U file/URI arguments, import/new-window actions, SVG/PNG icons, AppStream metadata, and the versioned kon:// scheme are registered. CI dispatches a real kon://open URL through GIO using the installed DEB package. | Verify file/URL launching and desktop database refresh in GNOME, Plasma, Xfce, Cinnamon and wlroots sessions. Deep links only open validated local files or existing imported records. |
-| Notifications | Host uses org.freedesktop.Notifications; Flatpak uses org.freedesktop.portal.Notification; notify-send is a fallback. | Verify action/urgency presentation and notification behavior on GNOME, Plasma and minimal notification daemons. |
-| Credentials | Host sessions use secret-tool via org.freedesktop.secrets; Flatpak uses org.freedesktop.portal.Secret through libsecret in the GNOME 50 runtime. Availability checks the bus service/interface and do not require an existing saved item. | Verify locked keyring prompts, startup/unlock, logout, deletion, and GNOME Keyring/KWallet Secret Portal compatibility. Empty or unavailable keyrings must not block initial storage; no plaintext disk fallback is permitted. |
-| Background services | Optional systemd user service and persistent timer; installation checks host Flatpak boundary, attempts user lingering, and can report timer/worker state, next run, last result and lingering. | Verify suspend/resume, expired credentials, shutdown during a worker, failed downloads, and real reboot/logout recovery. Non-systemd desktops need a documented scheduler alternative. |
-| Native UI | GTK4/Libadwaita shell, Home, local Library/import, native Library with local/remote/phone-synced entries, category create/rename/delete and filtering, pinning and favorite removal; dedicated History and Bookmarks views with bookmark opening/removal and remote-reader bookmark creation; and CBZ/PDF/EPUB reader with GdkFileList drag-and-drop; authenticated remote manga-page reader; manga search/details/chapter queue with parser-advertised genre/state/rating/type/demographic/year/author filters; 13-source light-novel catalogue/search, native include/exclude filters, details, locked-chapter handling, GTK text reading with Pango font/theme/line-height/alignment settings, persisted eSpeak speed and EPUB queue; manga/novel queue controls; signed extensions and HTTPS repository management; Tracking; encrypted Phone Sync; core download/reader Settings; source authentication with Secret Service sessions, custom headers/cookies, Netscape cookie import, parser-specific domain/user-agent/filter/image-server/update settings, and source tests; native about/privacy/settings summary. GTK now supports single-page, two-page RTL/LTR spreads, and batched vertical Webtoon reading. | Automatic adaptation to display or device rotation remains to be implemented and validated. |
-| Wayland / HiDPI | Native GTK shell uses GDK's Wayland backend; live settings diagnostics enumerate `GdkDisplay.getMonitors()` and report each output's logical geometry, scale, estimated device-pixel size, and refresh rate. CI verifies GDK enumeration under X11/Wayland and a compositor-provided 2x scale under Weston. The GTK shell accepts GdkFileList file drops and uses GTK-native text entries for source and catalogue search. The host-session report probes wlr-randr/kscreen-doctor/xrandr and IME daemons when installed. | Actual fractional scaling, mixed-DPI moves, IME composition/candidate interaction, GTK drag/drop with each file manager, window decorations, and screen sharing still require real GNOME, Plasma, Xfce, Cinnamon, Sway and Hyprland sessions. The Compose compatibility window is not GTK-native. |
-| Desktop environments | Generic GTK X11 and headless Weston Wayland startup are automated. The host-session diagnostic records portal service interfaces and installed backend descriptor files. | Real portal request/response and file/notification behavior must still be checked in GNOME, KDE Plasma, Xfce, Cinnamon, Sway and Hyprland; see docs/LINUX_DESKTOP_VALIDATION.md. |
-| Accessibility | Native GTK widgets expose native accessible roles/actions through GTK and AT-SPI; CI traverses the live AT-SPI tree and asks Orca `--list-apps` to discover Kon with speech and braille output disabled. The host-session diagnostic can report the AT-SPI bus and launch Orca for a person-run test. | Actual spoken announcements, keyboard traversal/focus order, high contrast, and any retained Compose screens still require interactive validation in each target desktop. |
-| Packaging | FPM builds a DEB, a Fedora RPM using `gtk4`/`libadwaita`, and an openSUSE RPM using the explicit `typelib-1_0-*` packages; Flatpak uses GNOME 50; AppImage/tar use host GTK. CI uses Temurin 25 JEP 493 runtime-image linking and collects jlink logs. | Verify package upgrades/removal in Debian, Fedora, and openSUSE; other distro releases and portal combinations remain unverified. |
-| E-Ink hardware | GTK settings expose grayscale 2/4/16-tone rendering, waveform selection, and a gated refresh request through a device-specific FBInk backend. Crop/rotation, fit, palette and configured tap zones are handled by the native reader. | Physical refresh timing, waveform suitability, flash behavior, ghosting, partial-refresh artifacts and readability remain unverified until exercised on the target reader. |
-| Image formats | Bundled ImageIO codecs are used; FFmpeg remains the fallback for unsupported HEIC/HEIF/JPEG XL images. | Test exact format support against packaged runtime and target files. |
-| Mihon/Tachiyomi APK/DEX | Supported only through the external Suwayomi-Server API. Kon does not load APK/DEX files. | Install Suwayomi separately and run it with its own Java 21+ runtime. |
-| Source authentication | Per-source headers/cookies and manual browser challenge completion are supported. | Automated CAPTCHA bypass is intentionally unsupported. |
-| Tracking metadata | Provider and exact-title supplemental data are displayed when available. | Missing provider fields remain unavailable rather than being fabricated. |
+## Rust-native foundation introduced
 
-## Critical architecture boundary
+| Area | Initial Rust implementation | Still required |
+|---|---|---|
+| Workspace | Stable Rust 2024 workspace; kon-core and GTK4/Libadwaita kon-app crates | Lockfile, packaging integration, release toolchain policy |
+| Application | Rust GTK4/Libadwaita window with Library, Discover, History, Downloads, Sources, Phone Sync and Settings navigation shell | Port real feature screens, accessibility audit, actions and settings |
+| Networking | Reusable async HTTP client; direct/system/HTTP/SOCKS5H/Tor routes, Tor remote DNS, connection pooling, bounded timeouts and sync responses | Per-source routing policy, rate limits, retries/backoff, scheduler, cache and real Tor leak tests |
+| Futon sync | Argon2id/HKDF, AES-256-GCM envelopes/snapshots, FSK1 header, Zstd compression, AAD-bound items, matching API models and endpoints | Cross-client fixtures, password rotation, recovery UX, keyring, merge/conflict orchestration, full mapping and real Android test account |
+| Library identity | Source-scoped work/chapter IDs, metadata provenance and reading progress types | SQLite schema, migrations, index, duplicate reconciliation and import/export |
+| Sources | Capability-aware async MangaSource contract | Port actual manga/light-novel parser sources, auth/cookie persistence, source filters and update process |
+| Content policy | User-configurable rating/category decisions and local detector interface | Licensed classifier model, ONNX inference, image/text pipeline, confidence calibration and false-positive review |
+| Security | Typed settings, bounded API/decompression, remote DNS and key zeroization | Secret Service integration, encrypted local DB/cache, secure extension/update boundary and independent review |
+| Media | Domain foundation only | CBZ/PDF/EPUB, image decode, downloads, cache, manga/novel readers, Webtoon/spread, E-Ink and TTS |
+| Linux integration | Native GTK shell | XDG portals, notifications, systemd services, MIME/URI handling, Flatpak, DEB/RPM/AppImage |
 
-The Linux shell, Home, local Library/import and GdkFileList drag-and-drop, local and remote manga readers, capability-aware manga filters, 13-source light-novel discovery/details/text reading, native novel filters/typography/TTS, manga/novel queues, signed extensions and repository management, Tracking, Phone Sync, image/E-Ink/tap controls, and the application/about/privacy settings summary use GTK4/Libadwaita. Advanced per-source parser controls have been migrated into GTK. The native GTK reader supports single-page, two-page RTL/LTR spread, and batched continuous Webtoon layouts. The remaining reader gap is automatic adaptation to host monitor/device rotation; the Compose compatibility workspace remains available for that behavior until it is ported and verified.
+## Migration rule
 
-The native GTK shell uses GTK accessibility and AT-SPI. CI traverses the live accessibility tree and checks for the Kon window, native navigation and named controls, then verifies Orca's own application enumeration sees Kon with speech and braille disabled. This verifies AT-SPI discovery, not speech quality or keyboard usability; real screen-reader testing and validation of the remaining compatibility screens are required.
+New product functionality belongs in native/. Kotlin code remains only to keep the current
+release usable and provide a behavior reference. Retire a Kotlin feature only after:
+1. Rust functional parity or an explicitly documented replacement exists;
+2. data migration and sync compatibility tests pass;
+3. GTK workflows have accessibility and keyboard coverage;
+4. x86-64 and ARM64 tests pass; and
+5. package upgrade/removal preserves user data.
 
-Portal code and package checks are implemented in the standalone branch, but real behavior across desktop environments and hardware cannot be established by CI alone.
+## Futon Android interoperability
+
+Rust sync is modeled on Futon's current authentication, snapshot and granular-item APIs,
+key derivation, envelope AAD and FSK1 snapshot format. This is not yet proof of live
+device-to-device interoperability. Shared fixtures and an Android/Rust live account
+round-trip remain release blockers.
