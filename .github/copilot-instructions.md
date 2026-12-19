@@ -1,6 +1,6 @@
-# Copilot instructions — Futon Desktop
+# Copilot instructions — Kon
 
-This repository contains only the independent Futon PC client.
+This repository contains the independent Linux-native Kon PC fork/port of AppFuton/Futon. See NOTICE.md for upstream attribution; do not remove upstream copyright or GPL-3.0-only notices.
 
 ## Build identity
 
@@ -12,18 +12,19 @@ This repository contains only the independent Futon PC client.
 
 ## Structure
 
-- `src/main/kotlin/io/github/landwarderer/futon/desktop/`: desktop application entry point and desktop-owned services.
-- `src/test/kotlin/io/github/landwarderer/futon/desktop/`: JVM tests.
+- `src/main/kotlin/io/github/landwarderer/kon/desktop/`: Kon desktop application entry point and desktop-owned services.
+- `io.github.landwarderer.futon.desktop.extensions`: legacy Futon extension SPI retained for binary compatibility; new extension-manager implementation lives under the Kon namespace.
+- `src/test/kotlin/io/github/landwarderer/kon/desktop/`: JVM tests.
 - `scripts/`: package/host verification and smoke tests.
 - `flatpak/`, `resources/`, `examples/`: Linux packaging assets and extension repository example.
 
 ## Hard separation rules
 
-- Do not import Android framework (`android.*`), Android-only AndroidX components (for example Activity, Lifecycle, Room, or WorkManager), Hilt, or Futon Android packages. Compose Multiplatform APIs under `androidx.compose.*` are permitted.
+- Do not import Android framework (`android.*`), Android-only AndroidX components (for example Activity, Lifecycle, Room, or WorkManager), Hilt, or Kon Android packages. Compose Multiplatform APIs under `androidx.compose.*` are permitted.
 - Do not add the Android repository's `app/`, manifest, res/ resource tree, Gradle plugins, version catalog, or mobile release workflows.
 - Implement desktop storage, scheduling, UI, media, downloads, and credentials with JVM and host OS APIs.
-- Shared wire formats are acceptable only as independent protocol implementations; they must not create a source-code/runtime dependency on Futon Android.
-- Mihon/Tachiyomi APK and DEX files are supported only through an independently installed Suwayomi-Server. That server needs its own Java 21+ runtime. Futon is an API client and never executes those APK/DEX files.
+- Shared wire formats are acceptable only as independent protocol implementations; they must not create a source-code/runtime dependency on Kon Android.
+- Mihon/Tachiyomi APK and DEX files are supported only through an independently installed Suwayomi-Server. That server needs its own Java 21+ runtime. Kon is an API client and never executes those APK/DEX files.
 - Desktop JAR extensions run with the user's process privileges. Keep signature verification, checksum checks, and explicit signer trust.
 - CAPTCHA bypass is intentionally unsupported. Keep manual challenge handling.
 - Provider metadata must remain absent when neither the connected provider nor an exact-title supplemental source returns it.

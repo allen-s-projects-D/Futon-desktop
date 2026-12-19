@@ -31,6 +31,6 @@ The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with Temurin JDK
 
 - A successful FBInk capability probe does not prove correct panel waveforms, refresh, ghosting, or readability. Test the connected reader physically.
 - CI cannot validate every graphics driver, Wayland compositor, desktop environment, monitor setup, or host Linux distribution.
-- Suwayomi is an optional external server. Its Java 21+ runtime is separate from Futon Desktop and must be installed and configured by the user.
+- Suwayomi is an optional external server. Its Java 21+ runtime is separate from Kon and must be installed and configured by the user.
 - Source websites and tracking-provider APIs can change independently of this repository.
 - CAPTCHA bypass is not supported by design.

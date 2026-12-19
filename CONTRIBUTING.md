@@ -1,6 +1,6 @@
-# Contributing to Futon Desktop
+# Contributing to Kon
 
-Futon Desktop is an independent PC application. Contributions should target the Kotlin/JVM application. The Linux default UI is GTK4/Libadwaita; remaining feature screens are migrated from the Compose Desktop compatibility workspace over time in this repository, not the Android app.
+Kon is an independent Linux-native PC fork/port of AppFuton/Futon, itself derived from Kotatsu. Contributions should target the Kotlin/JVM desktop application. See NOTICE.md for upstream credits and license details. The Linux default UI is GTK4/Libadwaita; remaining feature screens are migrated from the Compose Desktop compatibility workspace over time in this repository, not the Android app.
 
 ## Before opening a pull request
 

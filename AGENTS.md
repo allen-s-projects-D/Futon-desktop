@@ -1,6 +1,6 @@
-# Futon Desktop — agent guide
+# Kon — agent guide
 
-Futon Desktop is a standalone PC application. The repository root is the application root.
+Kon is an independent Linux-native PC fork/port of AppFuton/Futon, itself derived from Kotatsu. The repository root is the application root. Preserve attribution and GPL-3.0-only notices in NOTICE.md and LICENSE.
 
 ## Product and architecture boundaries
 
@@ -9,10 +9,10 @@ Futon Desktop is a standalone PC application. The repository root is the applica
 - Build/runtime JDK: 25. Kotlin bytecode is configured for the project's selected JVM toolchain. Compose Desktop native image packaging uses JEP 493 runtime-image linking. Keep `includeAllModules` disabled so the linked application image does not request `jdk.jlink`.
 - There is no Android app module, Android SDK, Android framework dependency, Android manifest, Android lifecycle, or Android Gradle plugin in this repository. `androidx.compose.*` imports are permitted because Compose Multiplatform uses that namespace; Android-only AndroidX libraries are not.
 - Do not copy Android Activities, Fragments, Services, ViewModels, Hilt modules, Room DAOs, WorkManager workers, Android resources, Android-only AndroidX components, or Android build configuration into this project. Compose Multiplatform UI/runtime artifacts under `androidx.compose.*` are allowed.
-- Keep desktop implementations under `src/main/kotlin/io/github/landwarderer/futon/desktop/`.
+- Keep Kon desktop implementations under `src/main/kotlin/io/github/landwarderer/kon/desktop/`. The legacy `io.github.landwarderer.futon.desktop.extensions` package is retained solely as the binary-compatible v1 extension SPI for existing Futon desktop extension JARs; new internal services live under the Kon namespace.
 - Desktop storage, scheduling, credential handling, media decoding, readers, and extensions must use JVM/Linux desktop facilities.
 - Shared protocol compatibility (for example, encrypted vault sync) is allowed, but it must not require Android source code or runtime libraries.
-- Mihon/Tachiyomi APK and DEX compatibility is external: a separately installed Suwayomi-Server runs those extensions with its own Java 21+ runtime. Futon only connects through the server API.
+- Mihon/Tachiyomi APK and DEX compatibility is external: a separately installed Suwayomi-Server runs those extensions with its own Java 21+ runtime. Kon only connects through the server API.
 - Extension JARs execute in-process with the current user's permissions. Preserve checksum/signature verification and explicit signer trust; do not describe this as a sandbox.
 
 ## Build and test
