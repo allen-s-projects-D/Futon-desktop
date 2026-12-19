@@ -3986,7 +3986,7 @@ private fun GtkNativeWorkspace(
  * portable application image, or the Gradle development runtime.
  */
 private fun startLegacyWorkspace(vararg arguments: String) {
-    val launcher = findFutonLauncher()
+    val launcher = findKonLauncher()
     val command = when {
         launcher != null -> listOf(launcher.toString())
         else -> {
@@ -4003,19 +4003,22 @@ private fun startLegacyWorkspace(vararg arguments: String) {
         .start()
 }
 
-private fun findFutonLauncher(): Path? {
+private fun findKonLauncher(): Path? {
     val candidates = buildList {
         System.getenv("APPIMAGE")?.takeIf(String::isNotBlank)?.let { add(Path.of(it)) }
         System.getenv("APPDIR")?.takeIf(String::isNotBlank)?.let { add(Path.of(it).resolve("AppRun")) }
         System.getProperty("jpackage.app-path")?.takeIf(String::isNotBlank)?.let { add(Path.of(it)) }
         Path.of(System.getProperty("java.home")).parent?.parent?.resolve("bin/kon")?.let(::add)
         add(Path.of("/opt/kon/bin/kon"))
+        // Preserve compatibility with installations made before the Kon rename.
+        add(Path.of("/opt/futon/bin/futon"))
+        add(Path.of("/usr/bin/futon"))
     }
     candidates.firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }?.let {
         return it.toAbsolutePath().normalize()
     }
     return runCatching {
-        val process = ProcessBuilder("sh", "-lc", "command -v kon")
+        val process = ProcessBuilder("sh", "-lc", "command -v kon || command -v futon")
             .redirectErrorStream(true)
             .start()
         if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() != 0) {

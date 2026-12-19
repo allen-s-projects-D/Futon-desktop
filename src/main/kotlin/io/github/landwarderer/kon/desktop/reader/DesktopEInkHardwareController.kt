@@ -49,7 +49,7 @@ object DesktopEInkHardwareController {
         require(image.width > 0 && image.height > 0) { "The E-Ink page image is empty." }
         check(isAvailable(executable)) {
             "The configured FBInk binary does not expose device waveform controls. " +
-                "Install a device-specific FBInk build and set FUTON_FBINK to its executable path."
+                "Install a device-specific FBInk build and set KON_FBINK to its executable path (legacy FUTON_FBINK is also accepted)."
         }
 
         val imageFile = Files.createTempFile("kon-eink-page-", ".png")
@@ -75,7 +75,9 @@ object DesktopEInkHardwareController {
     }
 
     private fun configuredExecutable(): String =
-        System.getenv("FUTON_FBINK")?.takeIf { it.isNotBlank() } ?: "fbink"
+        System.getenv("KON_FBINK")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("FUTON_FBINK")?.takeIf { it.isNotBlank() }
+            ?: "fbink"
 
     private fun execute(command: List<String>, timeoutSeconds: Long): String {
         val outputFile = Files.createTempFile("kon-fbink-", ".log")

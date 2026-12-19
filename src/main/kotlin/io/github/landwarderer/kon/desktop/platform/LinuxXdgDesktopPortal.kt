@@ -46,7 +46,7 @@ object LinuxXdgDesktopPortal {
             val portalOwner = bus.getDBusOwnerName(SERVICE)
                 ?: throw IllegalStateException("The XDG desktop portal is not running on this session bus.")
             val chooser = bus.getRemoteObject(SERVICE, FILE_CHOOSER_PATH, PortalFileChooser::class.java)
-            val requestToken = "futon_${UUID.randomUUID().toString().replace("-", "")}"
+            val requestToken = "kon_${UUID.randomUUID().toString().replace("-", "")}"
             val sender = bus.uniqueName
                 ?: throw IllegalStateException("The session bus did not assign a unique sender name.")
             val senderToken = sender.removePrefix(":").replace('.', '_')

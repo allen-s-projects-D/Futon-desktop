@@ -30,7 +30,7 @@ import java.util.Base64
  * Client for a separately installed Suwayomi-Server instance.
  *
  * Suwayomi hosts the Android compatibility runtime that executes Mihon/Tachiyomi
- * APK extensions. Futon consumes installed sources through the server's GraphQL API.
+ * APK extensions. Kon consumes installed sources through the server's GraphQL API.
  */
 class SuwayomiServerClient(
     baseUrl: String,
@@ -129,7 +129,7 @@ class SuwayomiServerClient(
     suspend fun discoverSources(): List<SuwayomiDesktopSource> {
         val data = graphQl(
             """
-            query FutonSuwayomiSources {
+            query KonSuwayomiSources {
               sources(first: 200) {
                 nodes {
                   id
@@ -186,7 +186,7 @@ class SuwayomiServerClient(
         }
         val inputVariable = 36.toChar().toString() + "input"
         val queryText = """
-            mutation FutonFetchSourceManga(INPUT_VARIABLE: FetchSourceMangaInput!) {
+            mutation KonFetchSourceManga(INPUT_VARIABLE: FetchSourceMangaInput!) {
               fetchSourceManga(input: INPUT_VARIABLE) {
                 mangas {
                   id
@@ -225,7 +225,7 @@ class SuwayomiServerClient(
         }
         val inputVariable = 36.toChar().toString() + "input"
         val queryText = """
-            mutation FutonFetchChapters(INPUT_VARIABLE: FetchMangaAndChaptersInput!) {
+            mutation KonFetchChapters(INPUT_VARIABLE: FetchMangaAndChaptersInput!) {
               fetchMangaAndChapters(input: INPUT_VARIABLE) {
                 chapters {
                   id
@@ -264,7 +264,7 @@ class SuwayomiServerClient(
         }
         val inputVariable = 36.toChar().toString() + "input"
         val queryText = """
-            mutation FutonFetchChapterPages(INPUT_VARIABLE: FetchChapterPagesInput!) {
+            mutation KonFetchChapterPages(INPUT_VARIABLE: FetchChapterPagesInput!) {
               fetchChapterPages(input: INPUT_VARIABLE) {
                 pages
                 chapter { pageCount }
@@ -321,7 +321,7 @@ class SuwayomiServerClient(
             if (authenticationInitialized) return@withLock
             val inputVariable = 36.toChar().toString() + "input"
             val query = """
-                mutation FutonSuwayomiLogin(INPUT_VARIABLE: LoginInput!) {
+                mutation KonSuwayomiLogin(INPUT_VARIABLE: LoginInput!) {
                   login(input: INPUT_VARIABLE) {
                     accessToken
                     refreshToken
@@ -353,7 +353,7 @@ class SuwayomiServerClient(
                 useBasicAuthentication = true
                 val basicData = try {
                     rawGraphQl(
-                        "query FutonSuwayomiAuthenticationProbe { sources(first: 1) { nodes { id } } }",
+                        "query KonSuwayomiAuthenticationProbe { sources(first: 1) { nodes { id } } }",
                         JsonObject(emptyMap()),
                         Credentials.basic(authUsername, authPassword),
                     )
@@ -377,7 +377,7 @@ class SuwayomiServerClient(
         val token = refreshToken ?: throw IOException("Suwayomi session expired; sign in again.")
         val inputVariable = 36.toChar().toString() + "input"
         val query = """
-            mutation FutonSuwayomiRefresh(INPUT_VARIABLE: RefreshTokenInput!) {
+            mutation KonSuwayomiRefresh(INPUT_VARIABLE: RefreshTokenInput!) {
               refreshToken(input: INPUT_VARIABLE) {
                 accessToken
               }
@@ -410,7 +410,7 @@ class SuwayomiServerClient(
         val requestBuilder = Request.Builder()
             .url(graphQlUrl)
             .header("Accept", "application/json")
-            .header("User-Agent", "Futon Desktop")
+            .header("User-Agent", "Kon Desktop")
             .post(body)
         authorization?.let { requestBuilder.header("Authorization", it) }
         if (authCookieHeader.isNotBlank()) requestBuilder.header("Cookie", authCookieHeader)

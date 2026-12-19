@@ -175,12 +175,12 @@ import io.github.landwarderer.kon.desktop.platform.KonDataMigration
 private val Onyx = Color(0xFF171716)
 private val Panel = Color(0xFF22211F)
 private val PanelRaised = Color(0xFF2B2925)
-private val Gold = Color(0xFFD7B16D)
+private val Mint = Color(0xFF43DDB7)
 private val Muted = Color(0xFFB8B1A5)
 private val AppScheme: ColorScheme = darkColorScheme(
-    primary = Gold,
-    onPrimary = Color(0xFF20170B),
-    secondary = Color(0xFFC49651),
+    primary = Mint,
+    onPrimary = Color(0xFF071E20),
+    secondary = Color(0xFF36B7CE),
     background = Onyx,
     onBackground = Color(0xFFF3F0E9),
     surface = Panel,
@@ -2530,7 +2530,7 @@ private fun ReaderScreen(
             if (einkMode && !einkHardwareAvailable) {
                 Text(
                     "Hardware refresh unavailable. Install a device-specific FBInk build with waveform support; " +
-                        "set FUTON_FBINK to its executable. Software E-Ink rendering remains active.",
+                        "set KON_FBINK to its executable (legacy FUTON_FBINK is accepted). Software E-Ink rendering remains active.",
                     color = Muted,
                     fontSize = 11.sp,
                 )
