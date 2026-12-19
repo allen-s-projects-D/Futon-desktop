@@ -19,13 +19,13 @@ Kon is independently maintained. It is not published by, affiliated with, sponso
 | Manga discovery | Kon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages; the GTK shell exposes parser-advertised genre, state, rating, type, demographic, year, and author filters where supported. |
 | Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
 | Manga reader | GTK reader with single-page, two-page RTL/LTR spreads, and batched continuous Webtoon scrolling; keyboard/page navigation, configurable tap zones, crop/rotation/fit, light/sepia/dark/AMOLED palettes, software E-Ink tones, and double-click zoom. Automatic adaptation to monitor or device rotation remains unimplemented. |
-| Local library and history | Desktop favorites, progress, custom categories, pinned favorites, category filters, dedicated GTK History and Library views, imported files, and offline reading. |
+| Local library and history | Native GTK Library with local documents, desktop and phone-synced favorites, custom categories, category filtering, pin/unpin and favorite removal; dedicated GTK History with local/remote manga and novel resume; imported files and offline reading. |
 | Local reader formats | CBZ, PDF, and EPUB. |
 | Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, GTK-native include/exclude genre filters where supplied by the source, Pango typography, local eSpeak TTS controls, and offline EPUB downloads. |
 | Source authentication | Per-source HTTP headers and cookies. Linux Secret Service persistence when available. |
 | Extensions | HTTPS repository catalogues, repository checksum verification, publisher-signed JVM JAR installation, explicit signer fingerprint trust, and extension-provided sources. |
 | Tracking/scrobbling | AniList, MyAnimeList, Kitsu, and Shikimori connection, manga search/linking, chapter-progress updates, and list status/score/comment editing. |
-| Phone sync and bookmarks | Optional encrypted Android-compatible vault snapshots, granular history/categories/favorites/bookmarks, a native GTK Bookmarks view with removal controls and remote-reader bookmark creation, pin metadata, deletion tombstones (including offline category deletion), and conflict handling. |
+| Phone sync and bookmarks | Optional encrypted Android-compatible vault snapshots, granular history/categories/favorites/bookmarks, native GTK Bookmarks with open and remove actions, remote-reader bookmark creation, pin metadata, deletion tombstones (including offline category deletion), and conflict handling. |
 
 The manga and novel queues use desktop-owned scheduling and persisted local state while Kon is running. The application does not use or depend on Android WorkManager. Downloaded files remain on the desktop and do not transfer through phone sync.
 
