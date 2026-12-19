@@ -25,6 +25,18 @@ class DesktopDeepLinksTest {
     }
 
     @Test
+    fun parsesLibraryItemIdsContainingAbsoluteLocalFilePaths() {
+        val path = Files.createTempDirectory("futon-library-link").resolve("vol 1").resolve("chapter 01.cbz")
+        val itemId = "local:" + path.toAbsolutePath().normalize()
+        val encodedItemId = java.net.URLEncoder.encode(itemId, Charsets.UTF_8)
+
+        assertEquals(
+            DesktopLaunchTarget.OpenLibraryItem(itemId),
+            DesktopDeepLinks.parse("futon://library?item=$encodedItemId"),
+        )
+    }
+
+    @Test
     fun rejectsRemoteUrlsAndUnsupportedFileTypes() {
         assertNull(DesktopDeepLinks.parse("https://example.com/book.cbz"))
         assertFailsWith<IllegalArgumentException> {

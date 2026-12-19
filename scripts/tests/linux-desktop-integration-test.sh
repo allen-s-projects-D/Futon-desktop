@@ -46,6 +46,7 @@ require_text "$BUILD" "com.github.hypfvieh:dbus-java-transport-native-unixsocket
 require_text "$BUILD" "io.github.gardencompose:gtk:1.0.1" "The Linux build includes native GTK4 widget bindings."
 require_text "$BUILD" "io.github.gardencompose:adw:1.0.1" "The Linux build includes Libadwaita widget bindings."
 require_text "$BUILD" "jvmToolchain(25)" "The native GTK runtime uses the required JDK 25 toolchain."
+require_text "$BUILD" "javaToolchains.launcherFor" "The Compose application and GTK smoke runner use the JDK 25 runtime."
 require_text "$BUILD" "--enable-native-access=ALL-UNNAMED" "Java-GI native access is enabled for the desktop runtime."
 require_text "$MAIN" "runGtkNativeApplication(args, launchRequest)" "Linux launches into the native GTK application by default."
 require_text "$MAIN" "--legacy-ui" "The previous reader remains available through an explicit compatibility launch flag."

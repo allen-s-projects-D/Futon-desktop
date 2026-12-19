@@ -67,6 +67,9 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "io.github.landwarderer.futon.desktop.MainKt"
+        javaHome = javaToolchains.launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(25))
+        }.get().metadata.installationPath.asFile.absolutePath
         jvmArgs("--enable-native-access=ALL-UNNAMED")
 
         nativeDistributions {
