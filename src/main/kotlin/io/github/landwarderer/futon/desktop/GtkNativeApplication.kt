@@ -25,6 +25,7 @@ import io.github.gardencompose.gtk.components.VerticalBox
 import io.github.gardencompose.modifier.Modifier
 import io.github.gardencompose.modifier.expand
 import io.github.gardencompose.modifier.margin
+import io.github.gardencompose.modifier.eventControllers
 import io.github.gardencompose.modifier.sensitive
 import io.github.gardencompose.gtk.ImageSource
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
@@ -84,6 +85,7 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
 import org.gnome.gdk.Texture
 import org.gnome.gtk.ContentFit
+import org.gnome.gtk.GestureClick
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.koitharu.kotatsu.parsers.MangaParser
@@ -256,6 +258,7 @@ private fun GtkNativeWorkspace(
     var nativeReaderSourceImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderText by remember { mutableStateOf<String?>(null) }
     var nativeReaderControlsVisible by remember { mutableStateOf(true) }
+    var nativeReaderZoomed by remember { mutableStateOf(false) }
     var nativeReaderLoading by remember { mutableStateOf(false) }
     var nativeReaderManga by remember { mutableStateOf<Manga?>(null) }
     var nativeReaderChapter by remember { mutableStateOf<MangaChapter?>(null) }
@@ -902,6 +905,7 @@ private fun GtkNativeWorkspace(
 
     fun changeNativeReaderPage(pageIndex: Int) {
         if (nativeReaderLoading || pageIndex !in 0 until nativeReaderTotalPages) return
+        nativeReaderZoomed = false
         val localItem = nativeReaderItem
         if (localItem == null && nativeReaderChapter == null) return
         scope.launch {
@@ -2281,13 +2285,11 @@ private fun GtkNativeWorkspace(
                                     wrap = true,
                                 )
                                 Button(
-                                    "Image fit: " + if (nativeReaderSettings.fitMode == "COVER") "Crop to fill" else "Fit to page",
+                                    "Image fit: ${nativeReaderSettings.fitMode} · Change",
                                     onClick = {
-                                        saveNativeReaderSettings(
-                                            nativeReaderSettings.copy(
-                                                fitMode = if (nativeReaderSettings.fitMode == "COVER") "CONTAIN" else "COVER",
-                                            ),
-                                        )
+                                        val values = listOf("CONTAIN", "COVER", "FILL_WIDTH", "FILL_HEIGHT")
+                                        val next = (values.indexOf(nativeReaderSettings.fitMode).coerceAtLeast(0) + 1) % values.size
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(fitMode = values[next]))
                                     },
                                     modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
                                 )
@@ -2309,27 +2311,68 @@ private fun GtkNativeWorkspace(
                                     if (currentImage != null) {
                                         Picture(
                                             image = currentImage,
-                                            modifier = Modifier.expand(),
+                                            modifier = Modifier.expand().eventControllers { widget ->
+                                                listOf(
+                                                    GestureClick.builder()
+                                                        .setButton(0)
+                                                        .onPressed { presses, x, _ ->
+                                                            if (presses >= 2) {
+                                                                nativeReaderZoomed = !nativeReaderZoomed
+                                                                val original = nativeReaderSourceImageBytes
+                                                                if (original != null) {
+                                                                    scope.launch {
+                                                                        nativeReaderImageBytes = withContext(Dispatchers.IO) {
+                                                                            renderReaderBytes(original, nativeReaderSettings, nativeReaderZoomed)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                val width = widget.width.coerceAtLeast(1).toDouble()
+                                                                val zone = (x / width * 3.0).toInt().coerceIn(0, 2)
+                                                                val action = when (zone) {
+                                                                    0 -> nativeReaderSettings.tapLeftAction
+                                                                    1 -> nativeReaderSettings.tapCenterAction
+                                                                    else -> nativeReaderSettings.tapRightAction
+                                                                }
+                                                                when (action) {
+                                                                    "PREVIOUS" -> changeNativeReaderPage(nativeReaderPageIndex - 1)
+                                                                    "NEXT" -> changeNativeReaderPage(nativeReaderPageIndex + 1)
+                                                                    "TOGGLE_CONTROLS" -> nativeReaderControlsVisible = !nativeReaderControlsVisible
+                                                                    else -> Unit
+                                                                }
+                                                            }
+                                                        }
+                                                        .build(),
+                                                )
+                                            },
                                             alternativeText = "Page " + (nativeReaderPageIndex + 1) + " of " +
                                                 (item?.title ?: remoteManga?.title.orEmpty()),
-                                            contentFit = if (nativeReaderSettings.fitMode == "COVER") {
-                                                ContentFit.COVER
-                                            } else {
-                                                ContentFit.CONTAIN
+                                            contentFit = when (nativeReaderSettings.fitMode) {
+                                                "COVER" -> ContentFit.COVER
+                                                "FILL_WIDTH" -> ContentFit.FILL_WIDTH
+                                                "FILL_HEIGHT" -> ContentFit.FILL_HEIGHT
+                                                else -> ContentFit.CONTAIN
                                             },
                                         )
                                     } else {
                                         Label(nativeReaderText ?: "This page has no displayable content.", wrap = true)
                                     }
                                 }
-                                Button(
-                                    "Previous page",
-                                    onClick = { changeNativeReaderPage(nativeReaderPageIndex - 1) },
-                                )
-                                Button(
-                                    "Next page",
-                                    onClick = { changeNativeReaderPage(nativeReaderPageIndex + 1) },
-                                )
+                                if (nativeReaderControlsVisible) {
+                                    Button(
+                                        "Previous page",
+                                        onClick = { changeNativeReaderPage(nativeReaderPageIndex - 1) },
+                                        modifier = Modifier.sensitive(nativeReaderPageIndex > 0 && !nativeReaderLoading),
+                                    )
+                                    Button(
+                                        "Next page",
+                                        onClick = { changeNativeReaderPage(nativeReaderPageIndex + 1) },
+                                        modifier = Modifier.sensitive(nativeReaderPageIndex < nativeReaderTotalPages - 1 && !nativeReaderLoading),
+                                    )
+                                }
+                                if (nativeReaderSettings.einkMode) {
+                                    Label("Software E-Ink mode · ${nativeReaderSettings.einkToneLevels} tones", wrap = true)
+                                }
                                 Button(
                                     if (remoteManga != null) "Back to manga details" else "Back to library",
                                     onClick = {
@@ -2339,7 +2382,10 @@ private fun GtkNativeWorkspace(
                                         nativeReaderParser = null
                                         nativeReaderPageUrls = emptyList()
                                         nativeReaderImageBytes = null
+                                        nativeReaderSourceImageBytes = null
                                         nativeReaderText = null
+                                        nativeReaderControlsVisible = true
+                                        nativeReaderZoomed = false
                                         section = if (remoteManga != null) NativeSection.DISCOVER else NativeSection.LIBRARY
                                     },
                                 )
@@ -2846,6 +2892,9 @@ private fun GtkNativeWorkspace(
                                 Button(
                                     "Install after verifying fingerprint",
                                     onClick = ::installInspectedExtension,
+                                    modifier = Modifier.sensitive(
+                                        !isBusy && signerFingerprintConfirmation.trim().equals(candidate.signerSha256, ignoreCase = true),
+                                    ),
                                 )
                                 Button(
                                     "Discard inspected JAR",
@@ -2880,7 +2929,59 @@ private fun GtkNativeWorkspace(
                                     }
                                 }
                             }
-                            Button("Open extension repositories and source management", onClick = { openLegacyWorkspace() })
+                            Label("HTTPS extension repositories", wrap = true)
+                            Entry(
+                                text = repositoryUrl,
+                                onTextChange = { repositoryUrl = it.take(2_048) },
+                                placeholderText = "https://example.org/futon/extensions.json",
+                            )
+                            Button(
+                                "Add repository",
+                                onClick = ::addExtensionRepository,
+                                modifier = Modifier.sensitive(repositoryUrl.isNotBlank()),
+                            )
+                            Button(
+                                if (extensionRepositoryState.refreshing) "Refreshing repositories…" else "Refresh all repositories",
+                                onClick = ::refreshExtensionRepositories,
+                                modifier = Modifier.sensitive(!extensionRepositoryState.refreshing),
+                            )
+                            extensionRepositoryState.repositories.forEach { repository ->
+                                VerticalBox(spacing = 3) {
+                                    Label("${repository.name} · ${repository.extensionCount} extensions", wrap = true)
+                                    Label(repository.url, wrap = true)
+                                    if (repository.lastRefreshedAt > 0L) {
+                                        Label(
+                                            "Last refreshed: " + java.time.Instant.ofEpochMilli(repository.lastRefreshedAt),
+                                            wrap = true,
+                                        )
+                                    }
+                                    repository.error?.let { Label("Repository error: " + it, wrap = true) }
+                                    Button(
+                                        "Remove repository",
+                                        onClick = {
+                                            runCatching { extensionRepositoryManager.removeRepository(repository.url) }
+                                                .onSuccess { message = "Repository removed." }
+                                                .onFailure { message = it.message ?: "Unable to remove repository." }
+                                        },
+                                    )
+                                }
+                            }
+                            Label("Available repository extensions", wrap = true)
+                            if (extensionRepositoryState.extensions.isEmpty()) {
+                                Label("No repository extensions are loaded. Add an HTTPS manifest and refresh it.", wrap = true)
+                            } else {
+                                extensionRepositoryState.extensions.forEach { entry ->
+                                    VerticalBox(spacing = 3) {
+                                        Label("${entry.name} · ${entry.version} · ${entry.repositoryName}", wrap = true)
+                                        Label("Signer SHA-256: " + entry.signerSha256, wrap = true)
+                                        Button(
+                                            "Inspect and verify " + entry.name,
+                                            onClick = { inspectRepositoryEntry(entry) },
+                                            modifier = Modifier.sensitive(!isBusy),
+                                        )
+                                    }
+                                }
+                            }
                         }
                         NativeSection.TRACKING -> {
                             val trackingManager = scrobblingManager
