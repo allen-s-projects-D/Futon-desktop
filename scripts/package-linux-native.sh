@@ -62,7 +62,7 @@ if [[ "$RPM_VARIANT" == "fedora" ]]; then
     fpm -s dir -t deb --name kon --version "$VERSION" --iteration 1 --architecture "$DEB_ARCH" \
         --license GPL-3.0-only --vendor "Kon Project" --maintainer "Kon Desktop maintainers" \
         --description "Kon Linux-native manga and light novel reader" \
-        --url "https://github.com/allen-s-projects-D/Futon-desktop" \
+        --url "https://github.com/allen-s-projects-D/Kon" \
         --replaces futon --conflicts futon \
         --after-install "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
         --after-remove "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
@@ -80,7 +80,7 @@ fi
 fpm -s dir -t rpm --name kon --version "$VERSION" --iteration "$RPM_ITERATION" --architecture "$RPM_ARCH" \
     --license GPL-3.0-only --vendor "Kon Project" --maintainer "Kon Desktop maintainers" \
     --description "Kon Linux-native manga and light novel reader" \
-    --url "https://github.com/allen-s-projects-D/Futon-desktop" \
+    --url "https://github.com/allen-s-projects-D/Kon" \
     --replaces futon --conflicts futon \
     --after-install "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
     --after-remove "$STAGE/usr/share/doc/kon/update-desktop-database.sh" \
