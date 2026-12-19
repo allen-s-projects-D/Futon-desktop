@@ -46,6 +46,8 @@ require_text "$MAIN" "DesktopFileDialogs.saveFile" "Recovery-kit export uses the
 require_text "$MAIN" "--import-file" "The desktop import action has an application entry point."
 reject_text "$MAIN" "import java.awt.FileDialog" "The application no longer imports Java AWT FileDialog directly."
 require_text "$PORTAL" "org.freedesktop.portal.FileChooser" "The XDG FileChooser portal is implemented."
+require_text "$PORTAL" "interface PortalRequest : DBusInterface" "The XDG Request interface owns the Response signal class."
+require_text "$PORTAL" "class Response(" "Portal Response is a typed D-Bus signal."
 require_text "$PORTAL" "OpenFile" "The XDG open-file request is implemented."
 require_text "$PORTAL" "SaveFile" "The XDG save-file request is implemented."
 require_text "$NOTIFICATIONS" "org.freedesktop.Notifications" "Freedesktop D-Bus notifications are implemented."

@@ -51,9 +51,9 @@ object LinuxXdgDesktopPortal {
                 ?: throw IllegalStateException("The session bus did not assign a unique sender name.")
             val senderToken = sender.removePrefix(":").replace('.', '_')
             val requestPath = "$DESKTOP_PATH/request/$senderToken/$requestToken"
-            val result = AtomicReference<PortalResponse?>()
+            val result = AtomicReference<PortalRequest.Response?>()
             val completed = CountDownLatch(1)
-            val handler = DBusSigHandler<PortalResponse> { signal ->
+            val handler = DBusSigHandler<PortalRequest.Response> { signal ->
                 // A portal request object is created by OpenFile/SaveFile itself. Subscribe
                 // by portal owner before making that call and filter on the predicted path.
                 if (signal.path == requestPath) {
@@ -62,7 +62,7 @@ object LinuxXdgDesktopPortal {
                 }
             }
             val registration = bus.addSigHandler(
-                PortalResponse::class.java,
+                PortalRequest.Response::class.java,
                 portalOwner,
                 handler,
             )
@@ -119,10 +119,12 @@ object LinuxXdgDesktopPortal {
     }
 
     @DBusInterfaceName("org.freedesktop.portal.Request")
-    @DBusMemberName("Response")
-    class PortalResponse(
-        objectPath: String,
-        val response: UInt32,
-        val results: Map<String, Variant<*>>,
-    ) : DBusSignal(objectPath, response, results)
+    interface PortalRequest : DBusInterface {
+        @DBusMemberName("Response")
+        class Response(
+            objectPath: String,
+            val response: UInt32,
+            val results: Map<String, Variant<*>>,
+        ) : DBusSignal(objectPath, response, results)
+    }
 }
