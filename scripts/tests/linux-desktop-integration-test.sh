@@ -4,6 +4,8 @@ set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD="$ROOT/build.gradle.kts"
 MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
+DEEPLINKS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopDeepLinks.kt"
+DEEPLINK_TEST="$ROOT/src/test/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopDeepLinksTest.kt"
 PORTAL="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxXdgDesktopPortal.kt"
 FILES="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopFileDialogs.kt"
 NOTIFICATIONS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/LinuxDesktopNotifications.kt"
@@ -30,7 +32,7 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$BUILD" "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
@@ -41,6 +43,9 @@ require_text "$BUILD" "fileAssociation(" "Native DEB/RPM packages define JPackag
 require_text "$BUILD" 'mimeType = "application/pdf"' "Native packages register PDF files."
 require_text "$BUILD" 'mimeType = "application/epub+zip"' "Native packages register EPUB files."
 require_text "$BUILD" 'mimeType = "application/vnd.comicbook+zip"' "Native packages register CBZ files."
+require_text "$MAIN" "DesktopDeepLinks.fromArguments(args)" "Application launch arguments are parsed by the validated Futon deep-link handler."
+require_text "$DEEPLINKS" "futon://open?path=" "The Futon local-file URL scheme is documented in code."
+require_text "$DEEPLINKS" "futon://library?item=" "The Futon local-library URL scheme is documented in code."
 require_text "$MAIN" "DesktopFileDialogs.openFile" "Application file selection uses the desktop dialog abstraction."
 require_text "$MAIN" "DesktopFileDialogs.saveFile" "Recovery-kit export uses the desktop save dialog abstraction."
 require_text "$MAIN" "--import-file" "The desktop import action has an application entry point."
@@ -60,13 +65,14 @@ require_text "$SECRET" "org.freedesktop.portal.Secret" "Flatpak keyring probing 
 reject_text "$FLATPAK" "--talk-name=org.freedesktop.secrets" "Flatpak does not request direct access to the host Secret Service."
 require_text "$SECRET" "org.freedesktop.secrets" "Unconfined Linux sessions use the Secret Service bus name."
 require_text "$SECRET" "secretToolAvailable" "Missing secret-tool CLI is detected before persistence is attempted."
-require_text "$DESKTOP" "MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;" "Native desktop entry registers supported reader MIME types."
-require_text "$NATIVE_TEMPLATE" "Exec=APPLICATION_LAUNCHER %F" "Native package launcher template receives files opened from the desktop."
-require_text "$DESKTOP" "Exec=futon %F" "Portable application launcher receives files opened from the desktop."
+require_text "$DESKTOP" "MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;x-scheme-handler/futon;" "Native desktop entry registers reader MIME types and the Futon URL scheme."
+require_text "$NATIVE_TEMPLATE" "Exec=APPLICATION_LAUNCHER %U" "Native package launcher template receives files opened from the desktop."
+require_text "$DESKTOP" "Exec=futon %U" "Portable application launcher receives files opened from the desktop."
 require_text "$DESKTOP" "Actions=NewWindow;ImportFile;" "Native desktop entry exposes launcher actions."
-require_text "$FLATPAK_DESKTOP" "Exec=futon %F" "Flatpak launcher receives files opened from the desktop."
+require_text "$FLATPAK_DESKTOP" "Exec=futon %U" "Flatpak launcher receives files opened from the desktop."
 require_text "$METAINFO" "<id>io.github.landwarderer.futon</id>" "AppStream metadata uses the application ID."
 require_text "$METAINFO" "<launchable type=\"desktop-id\">io.github.landwarderer.futon.desktop</launchable>" "AppStream metadata declares the desktop launcher."
+require_text "$METAINFO" "<mediatype>x-scheme-handler/futon</mediatype>" "AppStream metadata declares the Futon URL scheme."
 
 if command -v desktop-file-validate >/dev/null 2>&1; then
     desktop-file-validate "$DESKTOP" "$FLATPAK_DESKTOP" || fail "Desktop entry validation failed."

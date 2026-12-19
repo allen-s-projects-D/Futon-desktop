@@ -121,6 +121,7 @@ import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
 import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
 import io.github.landwarderer.futon.desktop.platform.LinuxXdgDesktopPortal
+import io.github.landwarderer.futon.desktop.platform.DesktopDeepLinks
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
 import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
@@ -250,27 +251,25 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--help") || args.contains("-h")) {
         println("Futon Desktop 10.0.0")
-        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--import-file] [FILE...]")
+        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--import-file] [FILE|file://URI|futon://LINK...]")
         return
     }
     if (args.contains("--background-download-worker")) {
         DesktopBackgroundDownloadWorker.run()
         return
     }
-    val initialFiles = args.asSequence()
-        .filterNot { it.startsWith("--") }
-        .mapNotNull { value -> runCatching { Path.of(value).toAbsolutePath().normalize() }.getOrNull() }
-        .filter { Files.isRegularFile(it) && Files.isReadable(it) }
-        .distinct()
-        .toList()
-    val openFileDialogOnLaunch = args.contains("--import-file")
+    val launchRequest = DesktopDeepLinks.fromArguments(args)
     application {
         Window(
             onCloseRequest = ::exitApplication,
             title = "Futon",
             state = rememberWindowState(width = 1440.dp, height = 940.dp),
         ) {
-            FutonDesktopApp(initialFiles, openFileDialogOnLaunch)
+            FutonDesktopApp(
+                initialFiles = launchRequest.filesToOpen,
+                openFileDialogOnLaunch = launchRequest.openFileDialog,
+                openLibraryItemId = launchRequest.libraryItemId,
+            )
         }
     }
 }
@@ -350,7 +349,11 @@ private fun runDiagnosticProcess(command: List<String>): String? = runCatching {
 }.getOrNull()
 
 @Composable
-private fun FutonDesktopApp(initialFiles: List<Path> = emptyList(), openFileDialogOnLaunch: Boolean = false) {
+private fun FutonDesktopApp(
+    initialFiles: List<Path> = emptyList(),
+    openFileDialogOnLaunch: Boolean = false,
+    openLibraryItemId: String? = null,
+) {
     val parserContext = remember { DesktopMangaLoaderContext() }
     val novelService = remember { DesktopNovelService(parserContext.httpClient, parserContext.sourceSessions) }
     val libraryStore = remember { DesktopLibraryStore() }
@@ -754,7 +757,7 @@ private fun FutonDesktopApp(initialFiles: List<Path> = emptyList(), openFileDial
         }
     }
 
-    LaunchedEffect(initialFiles, openFileDialogOnLaunch) {
+    LaunchedEffect(initialFiles, openFileDialogOnLaunch, openLibraryItemId) {
         try {
             val filesToOpen = when {
                 initialFiles.isNotEmpty() -> initialFiles
@@ -773,6 +776,14 @@ private fun FutonDesktopApp(initialFiles: List<Path> = emptyList(), openFileDial
                 libraryStore.save(existing.filterNot { old -> imported.any { it.id == old.id } } + imported)
                 refreshLibrary()
                 openLocalItem(imported.first())
+            } else if (openLibraryItemId != null) {
+                val item = withContext(Dispatchers.IO) {
+                    libraryStore.load().firstOrNull { it.id == openLibraryItemId }
+                } ?: throw IllegalArgumentException("The linked Futon library item no longer exists.")
+                require(item.filePath != null) {
+                    "This Futon library link does not identify an imported local document."
+                }
+                openLocalItem(item)
             }
         } catch (error: CancellationException) {
             throw error

@@ -15,6 +15,7 @@
     <mediatype>application/pdf</mediatype>
     <mediatype>application/epub+zip</mediatype>
     <mediatype>application/vnd.comicbook+zip</mediatype>
+    <mediatype>x-scheme-handler/futon</mediatype>
   </provides>
   <url type="homepage">https://github.com/allen-s-projects-D/Futon-desktop</url>
   <url type="bugtracker">https://github.com/allen-s-projects-D/Futon-desktop/issues</url>

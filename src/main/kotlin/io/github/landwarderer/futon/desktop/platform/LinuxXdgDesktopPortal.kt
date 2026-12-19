@@ -42,7 +42,7 @@ object LinuxXdgDesktopPortal {
     private fun chooseFile(title: String, suggestedName: String?, save: Boolean): Path? {
         require(title.isNotBlank()) { "A file-dialog title is required." }
         val connection = sessionConnection()
-        connection.use { bus ->
+        return connection.use { bus ->
             val portalOwner = bus.getDBusOwnerName(SERVICE)
                 ?: throw IllegalStateException("The XDG desktop portal is not running on this session bus.")
             val chooser = bus.getRemoteObject(SERVICE, FILE_CHOOSER_PATH, PortalFileChooser::class.java)

@@ -1,13 +1,13 @@
 [Desktop Entry]
 Name=Futon
 Comment=Futon manga and light novel reader
-Exec=futon %F
+Exec=futon %U
 TryExec=futon
 Icon=io.github.landwarderer.futon
 Terminal=false
 Type=Application
 Categories=Office;Viewer;
-MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;x-scheme-handler/futon;
 StartupNotify=true
 Actions=NewWindow;ImportFile;
 
