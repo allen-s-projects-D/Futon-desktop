@@ -36,7 +36,7 @@ command -v dbus-run-session >/dev/null 2>&1 || {
 
 run_and_check "GTK4/Libadwaita X11 startup at 2x scale with accessibility backend" \
     dbus-run-session -- xvfb-run -a env \
-    GDK_BACKEND=x11 GDK_SCALE=2 GSK_RENDERER=cairo GTK_A11Y=test \
+    GDK_BACKEND=x11 GDK_SCALE=2 GSK_RENDERER=cairo GTK_A11Y=atspi \
     ./gradlew --no-daemon --console=plain run --args=--gtk-smoke-test
 
 command -v weston >/dev/null 2>&1 || {
@@ -84,7 +84,7 @@ fi
 run_and_check "GTK4/Libadwaita Wayland startup with accessibility backend" \
     dbus-run-session -- env \
     XDG_RUNTIME_DIR="$RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_SOCKET" \
-    XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=test \
+    XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=atspi \
     ./gradlew --no-daemon --console=plain run --args=--gtk-smoke-test
 
 printf 'GTK native UI X11 and Wayland smoke tests passed.\n'
