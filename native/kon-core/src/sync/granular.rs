@@ -38,6 +38,7 @@ pub struct GranularSyncResult {
     /// Unknown payload types are retained verbatim so the caller can store their
     /// encrypted envelopes in the encrypted local database for future versions.
     pub opaque_items: Vec<SyncVaultItem>,
+    pub acknowledged_tombstones: BTreeSet<String>,
 }
 
 #[derive(Clone)]
@@ -148,6 +149,8 @@ impl SyncGranularRepository {
             push_start_timestamp,
         )?;
 
+        let tombstone_ids = tombstones.iter().map(|item| item.id.as_str()).collect::<BTreeSet<_>>();
+        let mut acknowledged_tombstones = BTreeSet::new();
         let mut items_pushed = 0_usize;
         for batch in chunk_upserts(outgoing)? {
             let response = self
@@ -174,6 +177,11 @@ impl SyncGranularRepository {
                     missing.len()
                 )));
             }
+            for id in &acknowledged {
+                if tombstone_ids.contains(id) {
+                    acknowledged_tombstones.insert((*id).to_owned());
+                }
+            }
             items_pushed += batch.len();
             server_timestamp = server_timestamp.max(response.server_timestamp);
         }
@@ -186,6 +194,7 @@ impl SyncGranularRepository {
             items_pulled,
             items_pushed,
             opaque_items,
+            acknowledged_tombstones,
         })
     }
 }

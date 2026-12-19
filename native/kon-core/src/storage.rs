@@ -9,10 +9,11 @@ use crate::library::{
 use crate::secrets::LinuxSecretStore;
 use crate::source::SourceDescriptor;
 use crate::sync::api::SyncVaultItem;
+use crate::sync::snapshot::VaultSnapshotDocument;
 use crate::{KonError, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ pub struct SyncCheckpoint {
     pub items_since_timestamp: i64,
     pub last_local_push_timestamp: i64,
     pub last_sync_timestamp: i64,
+    pub known_bookmark_ids: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -430,6 +432,7 @@ impl LibraryDatabase {
         server_url: String,
         user_id: String,
         checkpoint: SyncCheckpoint,
+        document: VaultSnapshotDocument,
         opaque_items: Vec<SyncVaultItem>,
         acknowledged_tombstones: Vec<String>,
     ) -> Result<()> {
@@ -466,6 +469,21 @@ impl LibraryDatabase {
                         checkpoint.vault_version,
                         checkpoint.items_since_timestamp,
                         checkpoint.last_local_push_timestamp,
+                        checkpoint.last_sync_timestamp,
+                        serde_json::to_string(&checkpoint.known_bookmark_ids)?
+                    ],
+                )?;
+
+                connection.execute(
+                    "INSERT INTO sync_snapshots (server_url, user_id, document_json, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(server_url, user_id) DO UPDATE SET
+                        document_json = excluded.document_json,
+                        updated_at = excluded.updated_at",
+                    params![
+                        server_url,
+                        user_id,
+                        serde_json::to_string(&document)?,
                         checkpoint.last_sync_timestamp
                     ],
                 )?;
@@ -514,6 +532,27 @@ impl LibraryDatabase {
         .await
     }
 
+    pub async fn load_sync_document(
+        &self,
+        server_url: String,
+        user_id: String,
+    ) -> Result<Option<VaultSnapshotDocument>> {
+        validate_sync_identity(&server_url, &user_id)?;
+        self.with_connection(move |connection| {
+            connection
+                .query_row(
+                    "SELECT document_json FROM sync_snapshots
+                     WHERE server_url = ?1 AND user_id = ?2",
+                    params![server_url, user_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .map(|document| serde_json::from_str(&document).map_err(Into::into))
+                .transpose()
+        })
+        .await
+    }
+
     pub async fn load_sync_checkpoint(
         &self,
         server_url: String,
@@ -524,7 +563,7 @@ impl LibraryDatabase {
             connection
                 .query_row(
                     "SELECT vault_version, items_since_timestamp,
-                            last_local_push_timestamp, last_sync_timestamp
+                            last_local_push_timestamp, last_sync_timestamp, known_bookmark_ids_json
                      FROM sync_state
                      WHERE server_url = ?1 AND user_id = ?2",
                     params![server_url, user_id],
@@ -534,6 +573,12 @@ impl LibraryDatabase {
                             items_since_timestamp: row.get(1)?,
                             last_local_push_timestamp: row.get(2)?,
                             last_sync_timestamp: row.get(3)?,
+                            known_bookmark_ids: serde_json::from_str(&row.get::<_, String>(4)?)
+                                .map_err(|error| rusqlite::Error::FromSqlConversionFailure(
+                                    4,
+                                    rusqlite::types::Type::Text,
+                                    Box::new(error),
+                                ))?,
                         })
                     },
                 )
@@ -1074,6 +1119,15 @@ fn migrate(connection: &mut Connection) -> Result<()> {
              items_since_timestamp INTEGER NOT NULL DEFAULT 0,
              last_local_push_timestamp INTEGER NOT NULL DEFAULT 0,
              last_sync_timestamp INTEGER NOT NULL DEFAULT 0,
+             known_bookmark_ids_json TEXT NOT NULL DEFAULT '[]',
+             PRIMARY KEY (server_url, user_id)
+         );
+
+         CREATE TABLE sync_snapshots (
+             server_url TEXT NOT NULL,
+             user_id TEXT NOT NULL,
+             document_json TEXT NOT NULL,
+             updated_at INTEGER NOT NULL,
              PRIMARY KEY (server_url, user_id)
          );
 
@@ -1286,12 +1340,14 @@ mod tests {
             items_since_timestamp: 450,
             last_local_push_timestamp: 425,
             last_sync_timestamp: 475,
+            known_bookmark_ids: ["bookmark:42:9001".to_owned()].into(),
         };
         database
             .persist_sync_result(
                 "https://sync.example.test".into(),
                 "phone-user".into(),
                 checkpoint,
+                VaultSnapshotDocument::default(),
                 vec![opaque],
                 vec!["future-record:17".into()],
             )
@@ -1341,6 +1397,12 @@ mod tests {
         assert_eq!(saved.vault_version, Some(8));
         assert_eq!(saved.items_since_timestamp, 450);
         assert_eq!(saved.last_local_push_timestamp, 425);
+        assert!(saved.known_bookmark_ids.contains("bookmark:42:9001"));
+        assert!(database
+            .load_sync_document("https://sync.example.test".into(), "phone-user".into())
+            .await
+            .unwrap()
+            .is_some());
 
         // The caller's acknowledged deletion must be removed in the same commit.
         assert!(database.load_tombstones().await.unwrap().is_empty());
@@ -1364,6 +1426,7 @@ mod tests {
                     items_since_timestamp: -1,
                     last_local_push_timestamp: 0,
                     last_sync_timestamp: 0,
+                    known_bookmark_ids: BTreeSet::new(),
                 },
                 Vec::new(),
                 Vec::new(),
