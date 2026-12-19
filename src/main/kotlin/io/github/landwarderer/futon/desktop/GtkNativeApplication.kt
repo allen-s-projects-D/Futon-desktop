@@ -1,7 +1,9 @@
 package io.github.landwarderer.futon.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +16,7 @@ import io.github.gardencompose.adw.components.NavigationPage
 import io.github.gardencompose.adw.components.NavigationSplitView
 import io.github.gardencompose.adw.components.rememberNavigationSplitViewState
 import io.github.gardencompose.gtk.components.Button
+import io.github.gardencompose.gtk.components.Entry
 import io.github.gardencompose.gtk.components.Label
 import io.github.gardencompose.gtk.components.ScrolledWindow
 import io.github.gardencompose.gtk.components.VerticalBox
@@ -21,7 +24,12 @@ import io.github.gardencompose.modifier.Modifier
 import io.github.gardencompose.modifier.expand
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
+import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
+import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate
+import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
+import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest
 import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
 import kotlinx.coroutines.CancellationException
@@ -73,6 +81,11 @@ private fun GtkNativeWorkspace(
     onExit: () -> Unit,
 ) {
     val libraryStore = remember { DesktopLibraryStore() }
+    val parserContext = remember { DesktopMangaLoaderContext() }
+    val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
+    val extensionManager = remember { DesktopExtensionManager() }
+    val downloadQueue by downloadManager.state.collectAsState()
+    val installedExtensions by extensionManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     val splitState = rememberNavigationSplitViewState()
 
@@ -80,6 +93,8 @@ private fun GtkNativeWorkspace(
     var libraryItems by remember { mutableStateOf<List<DesktopLibraryItem>>(emptyList()) }
     var message by remember { mutableStateOf("Native GTK4 and Libadwaita interface") }
     var isBusy by remember { mutableStateOf(false) }
+    var inspectedExtension by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
+    var signerFingerprintConfirmation by remember { mutableStateOf("") }
 
     fun reloadLibrary() {
         scope.launch {
@@ -140,6 +155,99 @@ private fun GtkNativeWorkspace(
                 throw failure
             } catch (failure: Exception) {
                 message = failure.message ?: "Unable to import the selected document."
+            } finally {
+                isBusy = false
+            }
+        }
+    }
+
+    DisposableEffect(downloadManager, extensionManager) {
+        onDispose {
+            downloadManager.close()
+            extensionManager.close()
+        }
+    }
+
+    fun addCompletedDownloadToLibrary(outputPath: String) {
+        if (isBusy) return
+        scope.launch {
+            isBusy = true
+            try {
+                libraryItems = withContext(Dispatchers.IO) {
+                    val imported = DesktopMediaService.inspect(Path.of(outputPath))
+                    libraryStore.save(libraryStore.load().filterNot { it.id == imported.id } + imported)
+                    libraryStore.load()
+                }
+                section = NativeSection.LIBRARY
+                message = "Added the completed download to your library."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to add the completed download to your library."
+            } finally {
+                isBusy = false
+            }
+        }
+    }
+
+    fun inspectExtensionJar() {
+        if (isBusy) return
+        scope.launch {
+            isBusy = true
+            try {
+                val selected = withContext(Dispatchers.IO) {
+                    DesktopFileDialogs.openFile("Inspect a signed Futon extension")
+                } ?: return@launch
+                inspectedExtension = withContext(Dispatchers.IO) { extensionManager.inspect(selected) }
+                signerFingerprintConfirmation = ""
+                message = "Review the details and verify the publisher fingerprint before installing."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to inspect the selected extension."
+            } finally {
+                isBusy = false
+            }
+        }
+    }
+
+    fun installInspectedExtension() {
+        val candidate = inspectedExtension ?: return
+        if (!signerFingerprintConfirmation.trim().equals(candidate.signerSha256, ignoreCase = true)) {
+            message = "The fingerprint confirmation does not match the inspected signer."
+            return
+        }
+        if (isBusy) return
+        scope.launch {
+            isBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    extensionManager.install(candidate, signerFingerprintConfirmation.trim())
+                }
+                inspectedExtension = null
+                signerFingerprintConfirmation = ""
+                message = "Installed " + candidate.name + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to install the extension."
+            } finally {
+                isBusy = false
+            }
+        }
+    }
+
+    fun uninstallExtension(id: String) {
+        if (isBusy) return
+        scope.launch {
+            isBusy = true
+            try {
+                withContext(Dispatchers.IO) { extensionManager.uninstall(id) }
+                message = "Extension removed."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to remove the extension."
             } finally {
                 isBusy = false
             }
@@ -243,6 +351,120 @@ private fun GtkNativeWorkspace(
                             }
                             Button("Refresh library", onClick = ::reloadLibrary)
                         }
+                        NativeSection.DOWNLOADS -> {
+                            Label("Persistent chapter download queue", wrap = true)
+                            Button(
+                                "Clear completed",
+                                onClick = {
+                                    downloadManager.clearCompleted()
+                                    message = "Completed downloads cleared."
+                                },
+                            )
+                            if (downloadQueue.isEmpty()) {
+                                Label("The download queue is empty.", wrap = true)
+                            } else {
+                                ScrolledWindow(modifier = Modifier.expand()) {
+                                    VerticalBox(spacing = 8) {
+                                        downloadQueue.forEach { item ->
+                                            VerticalBox(spacing = 4) {
+                                                Label(item.mangaTitle, wrap = true)
+                                                Label(item.chapterTitle, wrap = true)
+                                                Label(
+                                                    item.sourceName + " · " + item.status.label +
+                                                        " · " + item.downloadedPages + "/" + item.totalPages + " pages",
+                                                    wrap = true,
+                                                )
+                                                item.error?.let { Label(it, wrap = true) }
+                                                when (item.status) {
+                                                    DesktopDownloadStatus.QUEUED,
+                                                    DesktopDownloadStatus.DOWNLOADING -> Button(
+                                                        "Pause",
+                                                        onClick = { downloadManager.pause(item.id) },
+                                                    )
+                                                    DesktopDownloadStatus.PAUSED -> Button(
+                                                        "Resume",
+                                                        onClick = { downloadManager.resume(item.id) },
+                                                    )
+                                                    DesktopDownloadStatus.FAILED -> Button(
+                                                        "Retry",
+                                                        onClick = { downloadManager.retry(item.id) },
+                                                    )
+                                                    DesktopDownloadStatus.COMPLETED -> {
+                                                        item.outputPath?.let { path ->
+                                                            Button(
+                                                                "Add to library",
+                                                                onClick = { addCompletedDownloadToLibrary(path) },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Button(
+                                                    "Remove from queue",
+                                                    onClick = { downloadManager.remove(item.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button("Open advanced download settings", onClick = { openLegacyWorkspace() })
+                        }
+                        NativeSection.EXTENSIONS -> {
+                            Label("Signed JVM extensions", wrap = true)
+                            Label(
+                                "Extensions execute with Futon's user permissions and are not sandboxed. " +
+                                    "Install only publishers you trust, and compare the signing SHA-256 fingerprint out of band.",
+                                wrap = true,
+                            )
+                            Button("Inspect extension JAR", onClick = ::inspectExtensionJar)
+                            inspectedExtension?.let { candidate ->
+                                Label(candidate.name + " · " + candidate.version, wrap = true)
+                                Label("ID: " + candidate.id + " · API " + candidate.apiVersion, wrap = true)
+                                Label("Signer SHA-256: " + candidate.signerSha256, wrap = true)
+                                Entry(
+                                    text = signerFingerprintConfirmation,
+                                    onTextChange = { signerFingerprintConfirmation = it },
+                                    placeholderText = "Retype the complete signer fingerprint",
+                                )
+                                Button(
+                                    "Install after verifying fingerprint",
+                                    onClick = ::installInspectedExtension,
+                                )
+                                Button(
+                                    "Discard inspected JAR",
+                                    onClick = {
+                                        extensionManager.discard(candidate)
+                                        inspectedExtension = null
+                                        signerFingerprintConfirmation = ""
+                                        message = "Inspected JAR discarded."
+                                    },
+                                )
+                            }
+                            if (installedExtensions.isEmpty()) {
+                                Label("No signed extensions are installed.", wrap = true)
+                            } else {
+                                ScrolledWindow(modifier = Modifier.expand()) {
+                                    VerticalBox(spacing = 8) {
+                                        installedExtensions.forEach { extension ->
+                                            VerticalBox(spacing = 4) {
+                                                Label(extension.name + " · " + extension.version, wrap = true)
+                                                Label(
+                                                    "ID: " + extension.id + " · " + extension.sourceCount + " sources",
+                                                    wrap = true,
+                                                )
+                                                Label("Signer SHA-256: " + extension.signerSha256, wrap = true)
+                                                extension.error?.let { Label(it, wrap = true) }
+                                                Button(
+                                                    "Uninstall",
+                                                    onClick = { uninstallExtension(extension.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Button("Open extension repositories and source management", onClick = { openLegacyWorkspace() })
+                        }
                         else -> {
                             Label(section.description, wrap = true)
                             Label(
@@ -251,7 +473,7 @@ private fun GtkNativeWorkspace(
                                 wrap = true,
                             )
                             Button(
-                                label = "Open ${section.title} in the full workspace",
+                                label = "Open " + section.title + " in the full workspace",
                                 onClick = { openLegacyWorkspace() },
                             )
                         }
