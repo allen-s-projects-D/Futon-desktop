@@ -130,6 +130,8 @@ private fun escapePangoMarkup(value: String): String = value
     .replace("'", "&apos;")
 
 private const val MAX_DROPPED_BOOKS = 20
+private const val MAX_NATIVE_READER_BATCH_PIXELS = 40_000_000L
+private const val MAX_NATIVE_READER_BATCH_ENCODED_BYTES = 128L * 1024L * 1024L
 
 private fun createLocalBookDropTarget(onDrop: (List<Path>) -> Boolean): DropTarget {
     val fileListType = requireNotNull(GdkFileList.getType()) {
@@ -875,9 +877,14 @@ private fun GtkNativeWorkspace(
         nativeReaderRenderedPageImages = emptyList()
         nativeReaderText = null
         val results = withContext(Dispatchers.IO) {
+            var batchPixels = 0L
             pageIndices.map { pageIndex ->
                 val mediaPage = DesktopMediaService.loadPage(item, pageIndex)
                 val imageBytes = mediaPage.image?.let { image ->
+                    batchPixels += image.width.toLong() * image.height.toLong()
+                    require(batchPixels <= MAX_NATIVE_READER_BATCH_PIXELS) {
+                        "The selected reader batch exceeds the desktop pixel-memory limit. Choose single-page mode or reduce the page size."
+                    }
                     val output = ByteArrayOutputStream()
                     check(ImageIO.write(image, "png", output)) {
                         "Unable to encode the document page for the GTK reader."
@@ -931,6 +938,8 @@ private fun GtkNativeWorkspace(
         }
         val pageIndices = (pageIndex until minOf(pageIndex + pagesToLoad, pageUrls.size)).toList()
         val encodedPages = withContext(Dispatchers.IO) {
+            var batchEncodedBytes = 0L
+            var batchPixels = 0L
             pageIndices.map { index ->
                 val request = Request.Builder().url(pageUrls[index]).get()
                 request.tag(MangaSource::class.java, parser.source)
@@ -952,6 +961,10 @@ private fun GtkNativeWorkspace(
                     require(bytes.size <= DesktopImageDecoder.MAX_ENCODED_BYTES) {
                         "Remote page exceeds the desktop image download limit."
                     }
+                    batchEncodedBytes += bytes.size
+                    require(batchEncodedBytes <= MAX_NATIVE_READER_BATCH_ENCODED_BYTES) {
+                        "The requested reader batch exceeds the desktop download-memory limit. Reduce the batch size or use single-page mode."
+                    }
                     DesktopSourceChallengeDetector.message(
                         parser.source.name,
                         response.code,
@@ -959,6 +972,10 @@ private fun GtkNativeWorkspace(
                     )?.let { throw IOException(it) }
                     val decoded = DesktopImageDecoder.decode(bytes)
                         ?: throw IOException("The source returned an unsupported image format.")
+                    batchPixels += decoded.width.toLong() * decoded.height.toLong()
+                    require(batchPixels <= MAX_NATIVE_READER_BATCH_PIXELS) {
+                        "The requested reader batch exceeds the desktop pixel-memory limit. Reduce the batch size or use single-page mode."
+                    }
                     val output = ByteArrayOutputStream()
                     check(ImageIO.write(decoded, "png", output)) {
                         "Unable to convert the manga page for the native GTK reader."
@@ -1881,10 +1898,15 @@ private fun GtkNativeWorkspace(
                 withContext(Dispatchers.IO) { readerSettingsStore.save(updated) }
                 nativeReaderSettings = updated
                 if (previousLayout != nativeReaderDisplayMode(updated)) {
-                    val localItem = nativeReaderItem
-                    when {
-                        localItem != null -> loadNativeReaderPage(localItem, nativeReaderPageIndex)
-                        nativeReaderChapter != null -> loadNativeRemoteReaderPage(nativeReaderPageIndex)
+                    nativeReaderLoading = true
+                    try {
+                        val localItem = nativeReaderItem
+                        when {
+                            localItem != null -> loadNativeReaderPage(localItem, nativeReaderPageIndex)
+                            nativeReaderChapter != null -> loadNativeRemoteReaderPage(nativeReaderPageIndex)
+                        }
+                    } finally {
+                        nativeReaderLoading = false
                     }
                 } else if (nativeReaderSourcePageImages.isNotEmpty()) {
                     nativeReaderRenderedPageImages = withContext(Dispatchers.IO) {
