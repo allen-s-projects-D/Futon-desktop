@@ -23,6 +23,7 @@ import io.github.gardencompose.gtk.components.ScrolledWindow
 import io.github.gardencompose.gtk.components.VerticalBox
 import io.github.gardencompose.modifier.Modifier
 import io.github.gardencompose.modifier.expand
+import io.github.gardencompose.modifier.sensitive
 import io.github.gardencompose.gtk.ImageSource
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
@@ -34,11 +35,19 @@ import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
 import io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest
 import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
+import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
+import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
+import io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager
+import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingManga
+import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService
+import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.Desktop as AwtDesktop
+import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -95,8 +104,12 @@ private fun GtkNativeWorkspace(
     val parserContext = remember { DesktopMangaLoaderContext() }
     val downloadManager = remember { DesktopDownloadManager(parserContext, libraryStore) }
     val extensionManager = remember { DesktopExtensionManager() }
+    val syncRepository = remember { DesktopSyncRepository() }
+    val scrobblingManager = remember { DesktopScrobblingManager() }
     val downloadQueue by downloadManager.state.collectAsState()
     val installedExtensions by extensionManager.state.collectAsState()
+    val syncState by syncRepository.state.collectAsState()
+    val trackingUsers by scrobblingManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     val splitState = rememberNavigationSplitViewState()
 
@@ -120,6 +133,45 @@ private fun GtkNativeWorkspace(
     var nativeReaderImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderText by remember { mutableStateOf<String?>(null) }
     var nativeReaderLoading by remember { mutableStateOf(false) }
+
+    var syncServerUrl by remember(syncState.serverUrl) { mutableStateOf(syncState.serverUrl) }
+    var syncEmail by remember(syncState.email) { mutableStateOf(syncState.email.orEmpty()) }
+    var syncMasterPassword by remember { mutableStateOf("") }
+    var createSyncAccount by remember { mutableStateOf(false) }
+    var syncOperationBusy by remember { mutableStateOf(false) }
+    var oldSyncPassword by remember { mutableStateOf("") }
+    var newSyncPassword by remember { mutableStateOf("") }
+    var confirmSyncPassword by remember { mutableStateOf("") }
+    var showSyncPasswordChange by remember { mutableStateOf(false) }
+    var syncRecoveryKit by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var trackingServiceIndex by remember { mutableStateOf(0) }
+    val trackingServices = remember { DesktopTrackingService.entries }
+    val trackingService = trackingServices[trackingServiceIndex.coerceIn(trackingServices.indices)]
+    val trackableLibraryItems = remember(libraryItems) {
+        libraryItems.filter { it.sourceName != null && it.url != null && it.filePath == null }
+    }
+    var trackingLocalId by remember(trackableLibraryItems) {
+        mutableStateOf(trackableLibraryItems.firstOrNull()?.id.orEmpty())
+    }
+    val trackingLocalItem = trackableLibraryItems.firstOrNull { it.id == trackingLocalId }
+        ?: trackableLibraryItems.firstOrNull()
+    var trackingClientId by remember(trackingService) { mutableStateOf("") }
+    var trackingClientSecret by remember(trackingService) { mutableStateOf("") }
+    var trackingRedirectUri by remember(trackingService) {
+        mutableStateOf("http://localhost:43817/futon-auth")
+    }
+    var trackingCallbackUrl by remember(trackingService) { mutableStateOf("") }
+    var trackingUsername by remember(trackingService) { mutableStateOf("") }
+    var trackingPassword by remember(trackingService) { mutableStateOf("") }
+    var trackingAuthorizationUrl by remember(trackingService) { mutableStateOf<String?>(null) }
+    var trackingSearchQuery by remember { mutableStateOf("") }
+    var trackingSearchResults by remember { mutableStateOf<List<DesktopTrackingManga>>(emptyList()) }
+    var trackingStatusIndex by remember(trackingService) { mutableStateOf(0) }
+    var trackingScore by remember(trackingService, trackingLocalId) { mutableStateOf("") }
+    var trackingComment by remember(trackingService, trackingLocalId) { mutableStateOf("") }
+    var trackingBusy by remember { mutableStateOf(false) }
+    var trackingMessage by remember { mutableStateOf<String?>(null) }
+    var trackingError by remember { mutableStateOf<String?>(null) }
 
     fun reloadLibrary() {
         scope.launch {
@@ -400,6 +452,483 @@ private fun GtkNativeWorkspace(
                 message = failure.message ?: "Unable to remove the extension."
             } finally {
                 isBusy = false
+            }
+        }
+    }
+
+    fun setPhoneSyncEnabled(enabled: Boolean) {
+        if (syncOperationBusy || syncState.isSyncing) return
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) { syncRepository.setEnabled(enabled) }
+                message = if (enabled) {
+                    "Phone sync enabled. Sign in or create an account."
+                } else {
+                    syncRecoveryKit = null
+                    "Phone sync disabled and the current account signed out."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to update the phone-sync setting."
+            } finally {
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun setPhoneSyncAutoSync(enabled: Boolean) {
+        if (syncOperationBusy || syncState.isSyncing) return
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) { syncRepository.setAutoSyncEnabled(enabled) }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to update automatic phone sync."
+            } finally {
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun signOutPhoneSync() {
+        if (syncOperationBusy || syncState.isSyncing) return
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) { syncRepository.signOut() }
+                syncRecoveryKit = null
+                message = "Signed out of phone sync."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to sign out of phone sync."
+            } finally {
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun disconnectTrackingProvider() {
+        if (trackingBusy) return
+        scope.launch {
+            trackingBusy = true
+            try {
+                withContext(Dispatchers.IO) { scrobblingManager.disconnect(trackingService) }
+                trackingSearchResults = emptyList()
+                trackingMessage = "Disconnected from " + trackingService.label + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Unable to disconnect the tracking provider."
+            } finally {
+                trackingBusy = false
+            }
+        }
+    }
+
+    fun unlinkTrackingTitle() {
+        val item = trackingLocalItem ?: return
+        if (trackingBusy) return
+        scope.launch {
+            trackingBusy = true
+            try {
+                val removed = withContext(Dispatchers.IO) {
+                    scrobblingManager.unlink(trackingService, item.id)
+                }
+                trackingMessage = if (removed) {
+                    "Removed the local tracking link. The provider list entry was not changed."
+                } else {
+                    "The local tracking link was already removed."
+                }
+                trackingSearchResults = emptyList()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Unable to unlink this manga."
+            } finally {
+                trackingBusy = false
+            }
+        }
+    }
+
+    fun connectPhoneSync() {
+        if (syncOperationBusy || syncMasterPassword.isEmpty()) return
+        val password = syncMasterPassword.toCharArray()
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    if (createSyncAccount) {
+                        syncRepository.register(syncServerUrl.trim(), syncEmail.trim(), password)
+                    } else {
+                        syncRepository.signIn(syncServerUrl.trim(), syncEmail.trim(), password)
+                    }
+                    syncRepository.mergeLocalLibrary(
+                        libraryStore.load(),
+                        libraryStore.categories(),
+                        libraryStore.deletedCategorySyncIds(),
+                    )
+                }
+                syncMasterPassword = ""
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                message = if (createSyncAccount) {
+                    "Phone-sync account created. Run Sync now to initialize the vault."
+                } else {
+                    "Connected to your encrypted phone vault."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to connect the phone-sync account."
+            } finally {
+                password.fill('\u0000')
+                syncMasterPassword = ""
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun runPhoneSync() {
+        if (syncOperationBusy || syncState.isSyncing || !syncState.signedIn) return
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val pendingDeletes = libraryStore.deletedCategorySyncIds()
+                    syncRepository.syncNow(
+                        libraryStore.load(),
+                        libraryStore.categories(),
+                        pendingDeletes,
+                    )
+                    libraryStore.clearDeletedCategorySyncIds(pendingDeletes)
+                    libraryStore.replaceCategories(syncRepository.syncedCategories())
+                }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                message = "Phone sync completed."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Phone synchronization failed."
+            } finally {
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun resolvePhoneSyncConflict(resolution: DesktopConflictResolution) {
+        if (syncOperationBusy || syncState.isSyncing) return
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    syncRepository.resolveConflict(resolution)
+                    libraryStore.replaceCategories(syncRepository.syncedCategories())
+                }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                message = "Phone-sync conflict resolved."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to resolve the phone-sync conflict."
+            } finally {
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun rotatePhoneSyncPassword() {
+        if (syncOperationBusy || oldSyncPassword.isEmpty() || newSyncPassword.isEmpty() ||
+            newSyncPassword != confirmSyncPassword
+        ) return
+        val oldPassword = oldSyncPassword.toCharArray()
+        val newPassword = newSyncPassword.toCharArray()
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    syncRepository.rotateMasterPassword(oldPassword, newPassword)
+                }
+                message = "Phone-sync master password changed."
+                showSyncPasswordChange = false
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to change the phone-sync master password."
+            } finally {
+                oldPassword.fill('\u0000')
+                newPassword.fill('\u0000')
+                oldSyncPassword = ""
+                newSyncPassword = ""
+                confirmSyncPassword = ""
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun exportPhoneSyncRecoveryKit() {
+        if (syncOperationBusy) return
+        scope.launch {
+            syncOperationBusy = true
+            try {
+                syncRecoveryKit = withContext(Dispatchers.IO) { syncRepository.generateRecoveryKit() }
+                message = "Recovery kit generated. Save the JSON file and store its recovery code separately."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to generate the phone-sync recovery kit."
+            } finally {
+                syncOperationBusy = false
+            }
+        }
+    }
+
+    fun savePhoneSyncRecoveryFile() {
+        val kit = syncRecoveryKit ?: return
+        scope.launch {
+            try {
+                val destination = withContext(Dispatchers.IO) {
+                    DesktopFileDialogs.saveFile("Save Futon recovery kit", "futon-recovery-kit.json")
+                } ?: return@launch
+                withContext(Dispatchers.IO) {
+                    Files.writeString(
+                        destination,
+                        kit.second,
+                        StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                        java.nio.file.StandardOpenOption.WRITE,
+                    )
+                    runCatching {
+                        Files.setPosixFilePermissions(
+                            destination,
+                            setOf(
+                                java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                                java.nio.file.attribute.PosixFilePermission.OWNER_WRITE,
+                            ),
+                        )
+                    }
+                }
+                syncRecoveryKit = null
+                message = "Recovery JSON saved. Keep the displayed recovery code separately."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Unable to save the recovery JSON file."
+            }
+        }
+    }
+
+    fun searchTrackingProvider() {
+        if (trackingBusy || trackingSearchQuery.isBlank() || trackingLocalItem == null) return
+        scope.launch {
+            trackingBusy = true
+            trackingError = null
+            try {
+                trackingSearchResults = withContext(Dispatchers.IO) {
+                    scrobblingManager.search(trackingService, trackingSearchQuery.trim())
+                }
+                trackingMessage = if (trackingSearchResults.isEmpty()) {
+                    "No provider titles matched the search."
+                } else {
+                    "Found " + trackingSearchResults.size + " provider results."
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Tracking-provider search failed."
+            } finally {
+                trackingBusy = false
+            }
+        }
+    }
+
+    fun startTrackingAuthorization() {
+        if (trackingBusy || trackingClientId.isBlank() || trackingRedirectUri.isBlank()) return
+        trackingBusy = true
+        trackingError = null
+        try {
+            val url = scrobblingManager.createAuthorizationUrl(
+                trackingService,
+                trackingClientId.trim(),
+                trackingClientSecret,
+                trackingRedirectUri.trim(),
+            )
+            trackingAuthorizationUrl = url
+            trackingClientSecret = ""
+            trackingMessage = "Copy the authorization URL into a browser, approve Futon, then paste the complete callback URL below."
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (AwtDesktop.isDesktopSupported() && AwtDesktop.getDesktop().isSupported(AwtDesktop.Action.BROWSE)) {
+                            AwtDesktop.getDesktop().browse(URI(url))
+                        }
+                    }
+                    trackingMessage = "Browser opened when supported. After approval, paste the complete callback URL below."
+                } catch (failure: Exception) {
+                    trackingMessage = "Authorization URL is ready. Copy it into a browser, then paste the callback URL below."
+                } finally {
+                    trackingBusy = false
+                }
+            }
+        } catch (failure: Exception) {
+            trackingError = failure.message ?: "Unable to start provider authorization."
+            trackingBusy = false
+        }
+    }
+
+    fun completeTrackingAuthorization() {
+        if (trackingBusy || trackingAuthorizationUrl == null || trackingCallbackUrl.isBlank()) return
+        scope.launch {
+            trackingBusy = true
+            trackingError = null
+            try {
+                val connected = withContext(Dispatchers.IO) {
+                    scrobblingManager.completeOAuth(trackingService, trackingCallbackUrl.trim())
+                }
+                trackingCallbackUrl = ""
+                trackingAuthorizationUrl = null
+                trackingMessage = "Connected as " + connected.name + ". " +
+                    scrobblingManager.connectionMessage(trackingService)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Provider authorization failed."
+            } finally {
+                trackingBusy = false
+            }
+        }
+    }
+
+    fun connectKitsuAccount() {
+        if (trackingBusy || trackingUsername.isBlank() || trackingPassword.isEmpty()) return
+        val password = trackingPassword.toCharArray()
+        scope.launch {
+            trackingBusy = true
+            trackingError = null
+            try {
+                val user = withContext(Dispatchers.IO) {
+                    scrobblingManager.connectKitsu(trackingUsername.trim(), password)
+                }
+                trackingPassword = ""
+                trackingMessage = "Connected as " + user.name + ". " +
+                    scrobblingManager.connectionMessage(DesktopTrackingService.KITSU)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Kitsu sign-in failed."
+            } finally {
+                password.fill('\u0000')
+                trackingPassword = ""
+                trackingBusy = false
+            }
+        }
+    }
+
+    fun linkTrackingTitle(result: DesktopTrackingManga) {
+        val item = trackingLocalItem ?: return
+        if (trackingBusy) return
+        scope.launch {
+            trackingBusy = true
+            trackingError = null
+            try {
+                withContext(Dispatchers.IO) {
+                    scrobblingManager.link(trackingService, item.id, result)
+                }
+                trackingMessage = "Linked " + item.title + " to " + result.title + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Unable to create the tracking link."
+            } finally {
+                trackingBusy = false
+            }
+        }
+    }
+
+    fun updateTrackingEntry() {
+        val item = trackingLocalItem ?: return
+        val statuses = scrobblingManager.supportedStatuses(trackingService)
+        val selectedStatus = statuses.getOrNull(trackingStatusIndex) ?: statuses.firstOrNull() ?: return
+        val score = trackingScore.toIntOrNull()
+        if (trackingScore.isNotBlank() && score?.let { it !in 0..10 } != false) {
+            trackingError = "Tracking score must be between 0 and 10."
+            return
+        }
+        if (trackingBusy) return
+        scope.launch {
+            trackingBusy = true
+            trackingError = null
+            try {
+                withContext(Dispatchers.IO) {
+                    scrobblingManager.updateEntry(
+                        trackingService,
+                        item.id,
+                        selectedStatus,
+                        score,
+                        trackingComment,
+                    )
+                }
+                trackingMessage = "Updated " +
+                    (scrobblingManager.linkedTitle(trackingService, item.id) ?: item.title) +
+                    " on " + trackingService.label + "."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trackingError = failure.message ?: "Unable to update the tracking entry."
+            } finally {
+                trackingBusy = false
+            }
+        }
+    }
+
+    LaunchedEffect(syncState.enabled, syncState.signedIn) {
+        if (!syncState.enabled || syncState.signedIn) return@LaunchedEffect
+        try {
+            val restored = withContext(Dispatchers.IO) { syncRepository.restoreRememberedSession() }
+            if (restored) {
+                withContext(Dispatchers.IO) {
+                    syncRepository.mergeLocalLibrary(
+                        libraryStore.load(),
+                        libraryStore.categories(),
+                        libraryStore.deletedCategorySyncIds(),
+                    )
+                }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                message = "Restored the saved phone-sync session."
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            message = failure.message ?: "Unable to restore the saved phone-sync session."
+        }
+    }
+
+    LaunchedEffect(syncState.signedIn, syncState.autoSyncEnabled) {
+        if (!syncState.signedIn || !syncState.autoSyncEnabled) return@LaunchedEffect
+        while (true) {
+            delay(15L * 60L * 1000L)
+            if (syncRepository.state.value.isSyncing) continue
+            try {
+                withContext(Dispatchers.IO) {
+                    val pendingDeletes = libraryStore.deletedCategorySyncIds()
+                    syncRepository.syncNow(
+                        libraryStore.load(),
+                        libraryStore.categories(),
+                        pendingDeletes,
+                    )
+                    libraryStore.clearDeletedCategorySyncIds(pendingDeletes)
+                    libraryStore.replaceCategories(syncRepository.syncedCategories())
+                }
+                libraryItems = withContext(Dispatchers.IO) { libraryStore.load() }
+                message = "Automatic phone sync completed."
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = failure.message ?: "Automatic phone sync failed."
             }
         }
     }
@@ -752,6 +1281,324 @@ private fun GtkNativeWorkspace(
                                 }
                             }
                             Button("Open extension repositories and source management", onClick = { openLegacyWorkspace() })
+                        }
+                        NativeSection.TRACKING -> {
+                            val trackingUser = trackingUsers[trackingService]
+                            val linkedTitle = trackingLocalItem?.let {
+                                scrobblingManager.linkedTitle(trackingService, it.id)
+                            }
+                            val linkedEntries = scrobblingManager.linkedEntries(trackingService)
+                            val availableStatuses = scrobblingManager.supportedStatuses(trackingService)
+                            val selectedStatus = availableStatuses.getOrNull(trackingStatusIndex)
+                                ?: availableStatuses.firstOrNull()
+                            Label("Tracking and scrobbling", wrap = true)
+                            Label(
+                                "Connect AniList, MyAnimeList, Kitsu, or Shikimori. Provider credentials are stored through Linux Secret Service when available.",
+                                wrap = true,
+                            )
+                            Button(
+                                "Provider: " + trackingService.label + " · Change provider",
+                                onClick = {
+                                    trackingServiceIndex = (trackingServiceIndex + 1) % trackingServices.size
+                                    trackingSearchResults = emptyList()
+                                    trackingAuthorizationUrl = null
+                                    trackingCallbackUrl = ""
+                                    trackingMessage = null
+                                    trackingError = null
+                                },
+                            )
+                            if (trackingUser == null) {
+                                if (trackingService == DesktopTrackingService.KITSU) {
+                                    Entry(
+                                        text = trackingUsername,
+                                        onTextChange = { trackingUsername = it },
+                                        placeholderText = "Kitsu username or email",
+                                    )
+                                    Entry(
+                                        text = trackingPassword,
+                                        onTextChange = { trackingPassword = it },
+                                        placeholderText = "Kitsu password",
+                                        invisibleChar = '•',
+                                    )
+                                    Button(
+                                        "Connect Kitsu",
+                                        onClick = ::connectKitsuAccount,
+                                        modifier = Modifier.sensitive(!trackingBusy && trackingUsername.isNotBlank() && trackingPassword.isNotEmpty()),
+                                    )
+                                } else {
+                                    Entry(
+                                        text = trackingClientId,
+                                        onTextChange = { trackingClientId = it },
+                                        placeholderText = "OAuth client ID",
+                                    )
+                                    if (trackingService != DesktopTrackingService.MYANIMELIST) {
+                                        Entry(
+                                            text = trackingClientSecret,
+                                            onTextChange = { trackingClientSecret = it },
+                                            placeholderText = "OAuth client secret",
+                                            invisibleChar = '•',
+                                        )
+                                    }
+                                    Entry(
+                                        text = trackingRedirectUri,
+                                        onTextChange = { trackingRedirectUri = it },
+                                        placeholderText = "Registered redirect URI",
+                                    )
+                                    Button(
+                                        "Authorize in browser",
+                                        onClick = ::startTrackingAuthorization,
+                                        modifier = Modifier.sensitive(!trackingBusy && trackingClientId.isNotBlank() && trackingRedirectUri.isNotBlank()),
+                                    )
+                                    trackingAuthorizationUrl?.let { url ->
+                                        Label("Authorization URL: " + url, wrap = true)
+                                        Entry(
+                                            text = trackingCallbackUrl,
+                                            onTextChange = { trackingCallbackUrl = it },
+                                            placeholderText = "Paste the complete callback URL from your browser",
+                                        )
+                                        Button(
+                                            "Complete sign-in",
+                                            onClick = ::completeTrackingAuthorization,
+                                            modifier = Modifier.sensitive(!trackingBusy && trackingCallbackUrl.isNotBlank()),
+                                        )
+                                    }
+                                }
+                                Label(
+                                    "Create your own OAuth application in the provider's developer settings. Futon does not ship private OAuth secrets.",
+                                    wrap = true,
+                                )
+                            } else {
+                                Label("Connected as " + trackingUser.name, wrap = true)
+                                Label(scrobblingManager.connectionMessage(trackingService), wrap = true)
+                                Label(
+                                    if (scrobblingManager.usesKeyring()) {
+                                        "Credentials can be persisted through the OS keyring."
+                                    } else {
+                                        "The OS keyring is unavailable; credentials remain in memory until Futon exits."
+                                    },
+                                    wrap = true,
+                                )
+                                Button(
+                                    "Disconnect " + trackingService.label,
+                                    onClick = ::disconnectTrackingProvider,
+                                    modifier = Modifier.sensitive(!trackingBusy),
+                                )
+                                if (trackableLibraryItems.isEmpty()) {
+                                    Label("Add or discover a manga before linking a tracking entry.", wrap = true)
+                                } else {
+                                    Button(
+                                        "Local manga: " + (trackingLocalItem?.title ?: "Select a title") + " · Next",
+                                        onClick = {
+                                            val index = trackableLibraryItems.indexOfFirst { it.id == trackingLocalItem?.id }
+                                            trackingLocalId = trackableLibraryItems[(index + 1).mod(trackableLibraryItems.size)].id
+                                            trackingSearchResults = emptyList()
+                                            trackingScore = ""
+                                            trackingComment = ""
+                                            trackingStatusIndex = 0
+                                        },
+                                    )
+                                    Entry(
+                                        text = trackingSearchQuery,
+                                        onTextChange = { trackingSearchQuery = it },
+                                        placeholderText = "Search " + trackingService.label,
+                                        onActivate = ::searchTrackingProvider,
+                                    )
+                                    Button(
+                                        "Search provider",
+                                        onClick = ::searchTrackingProvider,
+                                        modifier = Modifier.sensitive(!trackingBusy && trackingSearchQuery.isNotBlank()),
+                                    )
+                                    if (trackingSearchResults.isNotEmpty()) {
+                                        ScrolledWindow(modifier = Modifier.expand(), maxContentHeight = 260) {
+                                            VerticalBox(spacing = 8) {
+                                                trackingSearchResults.forEach { result ->
+                                                    VerticalBox(spacing = 4) {
+                                                        Label(result.title, wrap = true)
+                                                        Label(result.url, wrap = true)
+                                                        Button(
+                                                            "Link to local manga",
+                                                            onClick = { linkTrackingTitle(result) },
+                                                            modifier = Modifier.sensitive(!trackingBusy),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (linkedTitle != null) {
+                                        Label("Linked provider title: " + linkedTitle, wrap = true)
+                                        Button(
+                                            "Tracking status: " + (selectedStatus?.label ?: "Unavailable") + " · Change",
+                                            onClick = {
+                                                if (availableStatuses.isNotEmpty()) {
+                                                    trackingStatusIndex = (trackingStatusIndex + 1) % availableStatuses.size
+                                                }
+                                            },
+                                            modifier = Modifier.sensitive(availableStatuses.isNotEmpty()),
+                                        )
+                                        Entry(
+                                            text = trackingScore,
+                                            onTextChange = { value ->
+                                                if (value.isEmpty() || value.all(Char::isDigit)) trackingScore = value
+                                            },
+                                            placeholderText = "Score 0–10 (optional)",
+                                        )
+                                        Entry(
+                                            text = trackingComment,
+                                            onTextChange = { trackingComment = it.take(2_000) },
+                                            placeholderText = "Comment / notes (optional, 2,000 characters)",
+                                        )
+                                        Button(
+                                            "Update provider entry",
+                                            onClick = ::updateTrackingEntry,
+                                            modifier = Modifier.sensitive(!trackingBusy && selectedStatus != null &&
+                                                (trackingScore.isBlank() || trackingScore.toIntOrNull()?.let { it in 0..10 } == true)),
+                                        )
+                                        Button(
+                                            "Unlink this local manga",
+                                            onClick = ::unlinkTrackingTitle,
+                                            modifier = Modifier.sensitive(!trackingBusy),
+                                        )
+                                    }
+                                    if (linkedEntries.isNotEmpty()) {
+                                        Label("Linked titles", wrap = true)
+                                        linkedEntries.forEach { entry ->
+                                            Button(
+                                                "Open " + entry.title,
+                                                onClick = {
+                                                    trackingLocalId = entry.sourceKey
+                                                    trackingSearchResults = emptyList()
+                                                    trackingScore = ""
+                                                    trackingComment = ""
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            trackingMessage?.let { Label(it, wrap = true) }
+                            trackingError?.let { Label(it, wrap = true) }
+                        }
+                        NativeSection.SYNC -> {
+                            Label("Encrypted phone synchronization", wrap = true)
+                            Label(
+                                "Optional encrypted vault sync. The master password is never stored. Downloaded manga and novel files remain on this desktop.",
+                                wrap = true,
+                            )
+                            Button(
+                                if (syncState.enabled) "Disable phone sync" else "Enable phone sync",
+                                onClick = {
+                                    setPhoneSyncEnabled(!syncState.enabled)
+                                },
+                                modifier = Modifier.sensitive(!syncState.isSyncing && !syncOperationBusy),
+                            )
+                            if (!syncState.enabled) {
+                                Label("Phone sync is off. Local reading and downloads work without an account.", wrap = true)
+                            } else if (syncState.signedIn) {
+                                Label("Connected account: " + syncState.email.orEmpty(), wrap = true)
+                                Label(syncState.serverUrl + " · Vault version " + syncState.remoteVersion, wrap = true)
+                                if (syncState.lastSyncedAt > 0L) {
+                                    Label(
+                                        "Last sync: " + java.time.Instant.ofEpochMilli(syncState.lastSyncedAt),
+                                        wrap = true,
+                                    )
+                                }
+                                Button(
+                                    "Automatic sync: " + if (syncState.autoSyncEnabled) "ON" else "OFF",
+                                    onClick = { setPhoneSyncAutoSync(!syncState.autoSyncEnabled) },
+                                    modifier = Modifier.sensitive(!syncState.isSyncing),
+                                )
+                                Button(
+                                    if (syncState.isSyncing || syncOperationBusy) "Syncing…" else "Sync now",
+                                    onClick = ::runPhoneSync,
+                                    modifier = Modifier.sensitive(!syncState.isSyncing && !syncOperationBusy),
+                                )
+                                syncState.conflict?.let { conflict ->
+                                    Label("Sync conflict · phone vault version " + conflict.remoteVersion, wrap = true)
+                                    Label(conflict.message, wrap = true)
+                                    Button("Keep desktop version", onClick = {
+                                        resolvePhoneSyncConflict(DesktopConflictResolution.KEEP_DESKTOP)
+                                    }, modifier = Modifier.sensitive(!syncOperationBusy && !syncState.isSyncing))
+                                    Button("Use phone version", onClick = {
+                                        resolvePhoneSyncConflict(DesktopConflictResolution.USE_PHONE)
+                                    }, modifier = Modifier.sensitive(!syncOperationBusy && !syncState.isSyncing))
+                                    Button("Merge both", onClick = {
+                                        resolvePhoneSyncConflict(DesktopConflictResolution.MERGE_BOTH)
+                                    }, modifier = Modifier.sensitive(!syncOperationBusy && !syncState.isSyncing))
+                                }
+                                Button(
+                                    if (showSyncPasswordChange) "Hide password change" else "Change master password",
+                                    onClick = { showSyncPasswordChange = !showSyncPasswordChange },
+                                    modifier = Modifier.sensitive(!syncState.isSyncing),
+                                )
+                                if (showSyncPasswordChange) {
+                                    Entry(
+                                        text = oldSyncPassword,
+                                        onTextChange = { oldSyncPassword = it },
+                                        placeholderText = "Current master password",
+                                        invisibleChar = '•',
+                                    )
+                                    Entry(
+                                        text = newSyncPassword,
+                                        onTextChange = { newSyncPassword = it },
+                                        placeholderText = "New master password",
+                                        invisibleChar = '•',
+                                    )
+                                    Entry(
+                                        text = confirmSyncPassword,
+                                        onTextChange = { confirmSyncPassword = it },
+                                        placeholderText = "Confirm new master password",
+                                        invisibleChar = '•',
+                                    )
+                                    Button(
+                                        "Change password",
+                                        onClick = ::rotatePhoneSyncPassword,
+                                        modifier = Modifier.sensitive(!syncOperationBusy && oldSyncPassword.isNotEmpty() &&
+                                            newSyncPassword.isNotEmpty() && newSyncPassword == confirmSyncPassword &&
+                                            oldSyncPassword != newSyncPassword),
+                                    )
+                                }
+                                Button("Generate recovery kit", onClick = ::exportPhoneSyncRecoveryKit)
+                                syncRecoveryKit?.let { kit ->
+                                    Label("Recovery code (store separately): " + kit.first, wrap = true)
+                                    Button("Save recovery JSON", onClick = ::savePhoneSyncRecoveryFile)
+                                    Button("Close recovery kit", onClick = { syncRecoveryKit = null })
+                                }
+                                Button(
+                                    "Sign out",
+                                    onClick = ::signOutPhoneSync,
+                                    modifier = Modifier.sensitive(!syncState.isSyncing && !syncOperationBusy),
+                                )
+                            } else {
+                                Entry(
+                                    text = syncServerUrl,
+                                    onTextChange = { syncServerUrl = it },
+                                    placeholderText = "Sync server URL (HTTPS)",
+                                )
+                                Entry(
+                                    text = syncEmail,
+                                    onTextChange = { syncEmail = it },
+                                    placeholderText = "Email",
+                                )
+                                Entry(
+                                    text = syncMasterPassword,
+                                    onTextChange = { syncMasterPassword = it },
+                                    placeholderText = "Master password",
+                                    invisibleChar = '•',
+                                )
+                                Button(
+                                    if (createSyncAccount) "Mode: create account · Switch to sign-in" else "Mode: sign in · Switch to create account",
+                                    onClick = { createSyncAccount = !createSyncAccount },
+                                )
+                                Button(
+                                    if (syncOperationBusy) "Connecting…" else if (createSyncAccount) "Create account" else "Connect account",
+                                    onClick = ::connectPhoneSync,
+                                    modifier = Modifier.sensitive(!syncOperationBusy && !syncState.isSyncing &&
+                                        syncServerUrl.isNotBlank() && syncEmail.isNotBlank() && syncMasterPassword.isNotEmpty()),
+                                )
+                            }
+                            syncState.message?.let { Label(it, wrap = true) }
+                            syncState.error?.let { Label(it, wrap = true) }
                         }
                         else -> {
                             Label(section.description, wrap = true)

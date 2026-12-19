@@ -6,7 +6,7 @@ Futon Desktop is a standalone PC application. The repository root is the applica
 
 - Application: Kotlin/JVM with a GTK4/Libadwaita-native Linux shell and a Compose Desktop compatibility workspace.
 - Current packaging target: Linux x86-64 and ARM64.
-- Build/runtime JDK: 25. Kotlin bytecode is configured for the project's selected JVM toolchain. Compose Desktop native image packaging also requires the JDK `jmods/` directory. For Temurin 25, use the `jdk+jmods` package; the default JEP 493 runtime image does not meet the current `createDistributable` pipeline's JMOD requirement.
+- Build/runtime JDK: 25. Kotlin bytecode is configured for the project's selected JVM toolchain. Compose Desktop native image packaging uses JEP 493 runtime-image linking. Keep `includeAllModules` disabled so the linked application image does not request `jdk.jlink`.
 - There is no Android app module, Android SDK, Android framework dependency, Android manifest, Android lifecycle, or Android Gradle plugin in this repository. `androidx.compose.*` imports are permitted because Compose Multiplatform uses that namespace; Android-only AndroidX libraries are not.
 - Do not copy Android Activities, Fragments, Services, ViewModels, Hilt modules, Room DAOs, WorkManager workers, Android resources, Android-only AndroidX components, or Android build configuration into this project. Compose Multiplatform UI/runtime artifacts under `androidx.compose.*` are allowed.
 - Keep desktop implementations under `src/main/kotlin/io/github/landwarderer/futon/desktop/`.

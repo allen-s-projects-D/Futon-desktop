@@ -96,7 +96,7 @@ compose.desktop {
             packageVersion = "10.0.0"
             description = "Futon manga and light novel reader"
             vendor = "Futon"
-            includeAllModules = true
+            includeAllModules = false
             // Include the custom Freedesktop launcher template and bundled Linux assets.
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             linux {

@@ -47,20 +47,20 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java 25 with JMODs
+      - name: Set up Java 25 for JEP 493 runtime-image linking
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
-          java-package: jdk+jmods
+          java-package: jdk
           cache: gradle
 
-      - name: Verify JDK 25 packaging modules
+      - name: Verify JDK 25 runtime-image linking
         run: |
-          test -d "$JAVA_HOME/jmods"
-          test -s "$JAVA_HOME/jmods/java.base.jmod"
           "$JAVA_HOME/bin/jlink" --version
           "$JAVA_HOME/bin/jlink" --list-plugins >/dev/null
+          JLINK_HELP="$("$JAVA_HOME/bin/jlink" --help 2>&1)"
+          grep -F "Linking from run-time image enabled" <<<"$JLINK_HELP"
 
       - name: Install Linux package tools
         run: |
