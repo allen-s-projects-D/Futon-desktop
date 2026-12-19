@@ -1,6 +1,8 @@
 package io.github.landwarderer.futon.desktop.extensions
 
 import io.github.landwarderer.kon.desktop.extensions.SuwayomiServerClient
+import io.github.landwarderer.kon.desktop.extensions.parseSuwayomiServerUrl
+import io.github.landwarderer.kon.desktop.extensions.resolveSuwayomiMediaUrl
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
