@@ -35,6 +35,8 @@ for file in "$BUILD" "$MAIN" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLA
     require_file "$file"
 done
 
+require_text "$BUILD" "com.github.hypfvieh:dbus-java-core:5.2.2" "Linux D-Bus client API is included at compile time."
+require_text "$BUILD" "com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2" "Linux D-Bus native Unix transport is included at runtime."
 require_text "$BUILD" "fileAssociation(" "Native DEB/RPM packages define JPackage file associations."
 require_text "$BUILD" 'mimeType = "application/pdf"' "Native packages register PDF files."
 require_text "$BUILD" 'mimeType = "application/epub+zip"' "Native packages register EPUB files."

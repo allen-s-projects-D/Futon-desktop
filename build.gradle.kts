@@ -18,6 +18,10 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
 
+    // D-Bus for XDG portals, desktop notifications, and Linux keyring discovery.
+    implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
+    runtimeOnly("com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2")
+
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
