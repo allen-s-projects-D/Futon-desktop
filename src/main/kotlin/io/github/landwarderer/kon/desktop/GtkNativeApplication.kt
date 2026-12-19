@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop
+package io.github.landwarderer.kon.desktop
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,47 +28,47 @@ import io.github.gardencompose.modifier.margin
 import io.github.gardencompose.modifier.eventControllers
 import io.github.gardencompose.modifier.sensitive
 import io.github.gardencompose.gtk.ImageSource
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicy
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
-import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate
-import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager
-import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryEntry
-import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager
-import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
-import io.github.landwarderer.futon.desktop.media.DesktopMediaService
-import io.github.landwarderer.futon.desktop.novel.DesktopNovel
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelSearchOptions
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelFilterOptions
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelSortOrder
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
-import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
-import io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest
-import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
-import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
-import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
-import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
-import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
-import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
-import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
-import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
-import io.github.landwarderer.futon.desktop.reader.DesktopSpeechService
-import io.github.landwarderer.futon.desktop.reader.DesktopEInkHardwareController
-import io.github.landwarderer.futon.desktop.reader.DesktopReaderImageRenderer
-import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
-import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
-import io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager
-import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingManga
-import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService
-import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus
-import io.github.landwarderer.futon.desktop.tracking.DesktopTrackingUser
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadManager
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadPolicy
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadPolicyStore
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadStatus
+import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionCandidate
+import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionManager
+import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionRepositoryEntry
+import io.github.landwarderer.kon.desktop.extensions.DesktopExtensionRepositoryManager
+import io.github.landwarderer.kon.desktop.media.DesktopImageDecoder
+import io.github.landwarderer.kon.desktop.media.DesktopMediaService
+import io.github.landwarderer.kon.desktop.novel.DesktopNovel
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelDetails
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelSearchOptions
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelFilterOptions
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelService
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelSortOrder
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadManager
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadStatus
+import io.github.landwarderer.kon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.kon.desktop.platform.DesktopLaunchRequest
+import io.github.landwarderer.kon.desktop.platform.DesktopFileDialogs
+import io.github.landwarderer.kon.desktop.source.DesktopSourceChallengeDetector
+import io.github.landwarderer.kon.desktop.source.NetscapeCookieImporter
+import io.github.landwarderer.kon.desktop.platform.LinuxDesktopDisplayDiagnostics
+import io.github.landwarderer.kon.desktop.reader.DesktopReaderSettings
+import io.github.landwarderer.kon.desktop.reader.DesktopReaderSettingsStore
+import io.github.landwarderer.kon.desktop.reader.DesktopNovelReaderSettings
+import io.github.landwarderer.kon.desktop.reader.DesktopNovelReaderSettingsStore
+import io.github.landwarderer.kon.desktop.reader.DesktopSpeechService
+import io.github.landwarderer.kon.desktop.reader.DesktopEInkHardwareController
+import io.github.landwarderer.kon.desktop.reader.DesktopReaderImageRenderer
+import io.github.landwarderer.kon.desktop.sync.DesktopConflictResolution
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncRepository
+import io.github.landwarderer.kon.desktop.tracking.DesktopScrobblingManager
+import io.github.landwarderer.kon.desktop.tracking.DesktopTrackingManga
+import io.github.landwarderer.kon.desktop.tracking.DesktopTrackingService
+import io.github.landwarderer.kon.desktop.tracking.DesktopTrackingStatus
+import io.github.landwarderer.kon.desktop.tracking.DesktopTrackingUser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -162,10 +162,10 @@ fun runGtkNativeApplication(
     args: Array<String>,
     launchRequest: DesktopLaunchRequest,
 ) {
-    adwApplication("io.github.landwarderer.futon", emptyArray()) {
+    adwApplication("io.github.landwarderer.kon", emptyArray()) {
         val exit = { exitApplication() }
         ApplicationWindow(
-            title = "Futon",
+            title = "Kon",
             onClose = exit,
             defaultWidth = 1120,
             defaultHeight = 780,
@@ -314,7 +314,7 @@ private fun GtkNativeWorkspace(
     var trackingClientId by remember(trackingService) { mutableStateOf("") }
     var trackingClientSecret by remember(trackingService) { mutableStateOf("") }
     var trackingRedirectUri by remember(trackingService) {
-        mutableStateOf("http://localhost:43817/futon-auth")
+        mutableStateOf("http://localhost:43817/kon-auth")
     }
     var trackingCallbackUrl by remember(trackingService) { mutableStateOf("") }
     var trackingUsername by remember(trackingService) { mutableStateOf("") }
@@ -1043,7 +1043,7 @@ private fun GtkNativeWorkspace(
             return
         }
         openLegacyWorkspace(
-            "futon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
+            "kon://library?item=" + URLEncoder.encode(item.id, StandardCharsets.UTF_8),
         )
     }
 
@@ -1223,7 +1223,7 @@ private fun GtkNativeWorkspace(
             isBusy = true
             try {
                 val selected = withContext(Dispatchers.IO) {
-                    DesktopFileDialogs.openFile("Inspect a signed Futon extension")
+                    DesktopFileDialogs.openFile("Inspect a signed Kon extension")
                 } ?: return@launch
                 inspectedExtension = withContext(Dispatchers.IO) { extensionManager.inspect(selected) }
                 signerFingerprintConfirmation = ""
@@ -1518,7 +1518,7 @@ private fun GtkNativeWorkspace(
         scope.launch {
             try {
                 val destination = withContext(Dispatchers.IO) {
-                    DesktopFileDialogs.saveFile("Save Futon recovery kit", "futon-recovery-kit.json")
+                    DesktopFileDialogs.saveFile("Save Kon recovery kit", "kon-recovery-kit.json")
                 } ?: return@launch
                 withContext(Dispatchers.IO) {
                     Files.writeString(
@@ -1588,7 +1588,7 @@ private fun GtkNativeWorkspace(
             )
             trackingAuthorizationUrl = url
             trackingClientSecret = ""
-            trackingMessage = "Copy the authorization URL into a browser, approve Futon, then paste the complete callback URL below."
+            trackingMessage = "Copy the authorization URL into a browser, approve Kon, then paste the complete callback URL below."
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
@@ -2104,12 +2104,12 @@ private fun GtkNativeWorkspace(
                 launchRequest.libraryItemId != null -> {
                     val item = withContext(Dispatchers.IO) {
                         libraryStore.load().firstOrNull { it.id == launchRequest.libraryItemId }
-                    } ?: throw IllegalArgumentException("The linked Futon library item no longer exists.")
+                    } ?: throw IllegalArgumentException("The linked Kon library item no longer exists.")
                     if (!item.filePath.isNullOrBlank()) {
                         openNativeReader(item)
                         println("GTK_LAUNCH_REQUEST_HANDLED")
                     } else {
-                        val link = "futon://library?item=" +
+                        val link = "kon://library?item=" +
                             URLEncoder.encode(item.id, StandardCharsets.UTF_8)
                         withContext(Dispatchers.IO) { startLegacyWorkspace(link) }
                         onExit()
@@ -2121,16 +2121,16 @@ private fun GtkNativeWorkspace(
             throw failure
         } catch (failure: Exception) {
             println("GTK_LAUNCH_REQUEST_FAILED: " + (failure.message ?: failure.javaClass.simpleName))
-            message = failure.message ?: "Unable to open the requested Futon content."
+            message = failure.message ?: "Unable to open the requested Kon content."
         }
     }
 
     NavigationSplitView(
         state = splitState,
         sidebar = {
-            NavigationPage(title = "Futon") {
+            NavigationPage(title = "Kon") {
                 VerticalBox(spacing = 8) {
-                    Label("Futon", wrap = true)
+                    Label("Kon", wrap = true)
                     NativeSection.entries.filterNot { it == NativeSection.READER || it == NativeSection.NOVEL_READER }.forEach { item ->
                         Button(
                             label = item.title,
@@ -3024,7 +3024,7 @@ private fun GtkNativeWorkspace(
                         NativeSection.EXTENSIONS -> {
                             Label("Signed JVM extensions", wrap = true)
                             Label(
-                                "Extensions execute with Futon's user permissions and are not sandboxed. " +
+                                "Extensions execute with Kon's user permissions and are not sandboxed. " +
                                     "Install only publishers you trust, and compare the signing SHA-256 fingerprint out of band.",
                                 wrap = true,
                             )
@@ -3082,7 +3082,7 @@ private fun GtkNativeWorkspace(
                             Entry(
                                 text = repositoryUrl,
                                 onTextChange = { repositoryUrl = it.take(2_048) },
-                                placeholderText = "https://example.org/futon/extensions.json",
+                                placeholderText = "https://example.org/kon/extensions.json",
                             )
                             Button(
                                 "Add repository",
@@ -3228,7 +3228,7 @@ private fun GtkNativeWorkspace(
                                     }
                                 }
                                 Label(
-                                    "Create your own OAuth application in the provider's developer settings. Futon does not ship private OAuth secrets.",
+                                    "Create your own OAuth application in the provider's developer settings. Kon does not ship private OAuth secrets.",
                                     wrap = true,
                                 )
                             } else {
@@ -3238,7 +3238,7 @@ private fun GtkNativeWorkspace(
                                     if (trackingKeyringAvailable) {
                                         "Credentials can be persisted through the OS keyring."
                                     } else {
-                                        "The OS keyring is unavailable; credentials remain in memory until Futon exits."
+                                        "The OS keyring is unavailable; credentials remain in memory until Kon exits."
                                     },
                                     wrap = true,
                                 )
@@ -3467,7 +3467,7 @@ private fun GtkNativeWorkspace(
                         }
                         NativeSection.SETTINGS -> {
                             Label("Application", wrap = true)
-                            Label("Futon Desktop 10.0.0", wrap = true)
+                            Label("Kon Desktop 10.0.0", wrap = true)
                             Label("Manga parser sources: ${mangaSources.size}", wrap = true)
                             Label("Light-novel sources: ${novelService.sources.size}", wrap = true)
                             Label("Local data directory: " + DesktopDownloadPolicyStore.defaultDataDirectory(), wrap = true)
@@ -3758,7 +3758,7 @@ private fun GtkNativeWorkspace(
                         NativeSection.SOURCE_AUTH -> {
                             Label("Source authentication", wrap = true)
                             Label(
-                                "Configure cookies, custom HTTP headers, and parser settings for sources you are permitted to access. Futon does not solve CAPTCHAs or browser challenges automatically.",
+                                "Configure cookies, custom HTTP headers, and parser settings for sources you are permitted to access. Kon does not solve CAPTCHAs or browser challenges automatically.",
                                 wrap = true,
                             )
                             Button(
@@ -3927,7 +3927,7 @@ private fun GtkNativeWorkspace(
                                         } else if (name.equals("Cookie", ignoreCase = true) ||
                                             name.equals("Host", ignoreCase = true)
                                         ) {
-                                            sourceAuthError = "Cookies have a dedicated field; the Host header is managed by Futon."
+                                            sourceAuthError = "Cookies have a dedicated field; the Host header is managed by Kon."
                                         } else {
                                             sourceAuthHeaderValues = sourceAuthHeaderValues
                                                 .filterKeys { !it.equals(name, ignoreCase = true) } + (name to value)
@@ -3993,9 +3993,9 @@ private fun startLegacyWorkspace(vararg arguments: String) {
             val java = Path.of(System.getProperty("java.home"), "bin", "java")
             val classPath = System.getProperty("java.class.path").orEmpty()
             require(Files.isExecutable(java) && classPath.isNotBlank()) {
-                "Could not locate Futon's launcher or the current JVM classpath."
+                "Could not locate Kon's launcher or the current JVM classpath."
             }
-            listOf(java.toString(), "-cp", classPath, "io.github.landwarderer.futon.desktop.MainKt")
+            listOf(java.toString(), "-cp", classPath, "io.github.landwarderer.kon.desktop.MainKt")
         }
     }
     ProcessBuilder(command + listOf("--legacy-ui") + arguments)
@@ -4008,14 +4008,14 @@ private fun findFutonLauncher(): Path? {
         System.getenv("APPIMAGE")?.takeIf(String::isNotBlank)?.let { add(Path.of(it)) }
         System.getenv("APPDIR")?.takeIf(String::isNotBlank)?.let { add(Path.of(it).resolve("AppRun")) }
         System.getProperty("jpackage.app-path")?.takeIf(String::isNotBlank)?.let { add(Path.of(it)) }
-        Path.of(System.getProperty("java.home")).parent?.parent?.resolve("bin/futon")?.let(::add)
-        add(Path.of("/opt/futon/bin/futon"))
+        Path.of(System.getProperty("java.home")).parent?.parent?.resolve("bin/kon")?.let(::add)
+        add(Path.of("/opt/kon/bin/kon"))
     }
     candidates.firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }?.let {
         return it.toAbsolutePath().normalize()
     }
     return runCatching {
-        val process = ProcessBuilder("sh", "-lc", "command -v futon")
+        val process = ProcessBuilder("sh", "-lc", "command -v kon")
             .redirectErrorStream(true)
             .start()
         if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() != 0) {

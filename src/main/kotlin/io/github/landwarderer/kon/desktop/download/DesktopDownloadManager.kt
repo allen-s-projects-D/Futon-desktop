@@ -1,8 +1,8 @@
-package io.github.landwarderer.futon.desktop.download
+package io.github.landwarderer.kon.desktop.download
 
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
-import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.kon.desktop.platform.DesktopMangaLoaderContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +78,7 @@ internal class DesktopDownloadQueueStore(dataDirectory: Path) {
         val saved = try {
             json.decodeFromString<List<DesktopDownloadItem>>(Files.readString(file))
         } catch (error: Exception) {
-            throw IOException("The Futon download queue is invalid. It was not overwritten.", error)
+            throw IOException("The Kon download queue is invalid. It was not overwritten.", error)
         }
         return saved.map { item ->
             if (item.status == DesktopDownloadStatus.DOWNLOADING) {
@@ -480,7 +480,7 @@ class DesktopDownloadManager(
         fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
 
         fun safeFileName(value: String): String = value

@@ -1,10 +1,10 @@
-package io.github.landwarderer.futon.desktop.download
+package io.github.landwarderer.kon.desktop.download
 
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
-import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelService
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadManager
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadStatus
+import io.github.landwarderer.kon.desktop.platform.DesktopMangaLoaderContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 

@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop.data
+package io.github.landwarderer.kon.desktop.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -6,7 +6,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import org.koitharu.kotatsu.parsers.model.Manga
-import io.github.landwarderer.futon.desktop.novel.DesktopNovel
+import io.github.landwarderer.kon.desktop.novel.DesktopNovel
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -243,7 +243,7 @@ class DesktopLibraryStore(
         return try {
             json.decodeFromString<DesktopLibraryDocument>(Files.readString(file))
         } catch (error: SerializationException) {
-            throw IOException("The Futon desktop library file is invalid. It was not overwritten.", error)
+            throw IOException("The Kon desktop library file is invalid. It was not overwritten.", error)
         }
     }
 
@@ -444,7 +444,7 @@ class DesktopLibraryStore(
         private fun defaultDataDirectory(): Path {
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
 
         private fun restrictPermissions(path: Path, permissions: Set<PosixFilePermission>) {

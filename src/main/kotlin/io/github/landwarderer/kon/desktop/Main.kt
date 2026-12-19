@@ -1,4 +1,4 @@
-package io.github.landwarderer.futon.desktop
+package io.github.landwarderer.kon.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -95,44 +95,44 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryCategory
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadManager
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadItem
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicy
-import io.github.landwarderer.futon.desktop.download.DesktopBackgroundServiceStatus
-import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
-import io.github.landwarderer.futon.desktop.download.DesktopBackgroundServiceInstaller
-import io.github.landwarderer.futon.desktop.download.DesktopBackgroundDownloadWorker
-import io.github.landwarderer.futon.desktop.data.DesktopLibraryStore
-import io.github.landwarderer.futon.desktop.media.DesktopMediaService
-import io.github.landwarderer.futon.desktop.novel.DesktopNovel
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelFilterOptions
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelSearchOptions
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelSortOrder
-import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadItem
-import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadStatus
-import io.github.landwarderer.futon.desktop.platform.DesktopMangaLoaderContext
-import io.github.landwarderer.futon.desktop.platform.DesktopFileDialogs
-import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
-import io.github.landwarderer.futon.desktop.platform.LinuxXdgDesktopPortal
-import io.github.landwarderer.futon.desktop.platform.DesktopDeepLinks
-import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
-import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
-import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
-import io.github.landwarderer.futon.desktop.reader.DesktopEInkHardwareController
-import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
-import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
-import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
-import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
-import io.github.landwarderer.futon.desktop.sync.DesktopSyncState
-import io.github.landwarderer.futon.desktop.sync.DesktopSyncedManga
-import io.github.landwarderer.futon.desktop.sync.DesktopSyncedBookmark
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryCategory
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryItem
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadManager
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadItem
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadStatus
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadPolicy
+import io.github.landwarderer.kon.desktop.download.DesktopBackgroundServiceStatus
+import io.github.landwarderer.kon.desktop.download.DesktopDownloadPolicyStore
+import io.github.landwarderer.kon.desktop.download.DesktopBackgroundServiceInstaller
+import io.github.landwarderer.kon.desktop.download.DesktopBackgroundDownloadWorker
+import io.github.landwarderer.kon.desktop.data.DesktopLibraryStore
+import io.github.landwarderer.kon.desktop.media.DesktopMediaService
+import io.github.landwarderer.kon.desktop.novel.DesktopNovel
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelChapter
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelDetails
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelFilterOptions
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelSearchOptions
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelSortOrder
+import io.github.landwarderer.kon.desktop.novel.DesktopNovelService
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadManager
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadItem
+import io.github.landwarderer.kon.desktop.novel.download.DesktopNovelDownloadStatus
+import io.github.landwarderer.kon.desktop.platform.DesktopMangaLoaderContext
+import io.github.landwarderer.kon.desktop.platform.DesktopFileDialogs
+import io.github.landwarderer.kon.desktop.platform.LinuxDesktopDisplayDiagnostics
+import io.github.landwarderer.kon.desktop.platform.LinuxXdgDesktopPortal
+import io.github.landwarderer.kon.desktop.platform.DesktopDeepLinks
+import io.github.landwarderer.kon.desktop.reader.DesktopReaderSettings
+import io.github.landwarderer.kon.desktop.reader.DesktopReaderSettingsStore
+import io.github.landwarderer.kon.desktop.reader.DesktopEInkRenderer
+import io.github.landwarderer.kon.desktop.reader.DesktopEInkHardwareController
+import io.github.landwarderer.kon.desktop.reader.DesktopNovelReaderSettings
+import io.github.landwarderer.kon.desktop.reader.DesktopNovelReaderSettingsStore
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncRepository
+import io.github.landwarderer.kon.desktop.sync.DesktopConflictResolution
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncState
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncedManga
+import io.github.landwarderer.kon.desktop.sync.DesktopSyncedBookmark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -150,13 +150,13 @@ import org.koitharu.kotatsu.parsers.model.SortOrder
 import org.koitharu.kotatsu.parsers.config.ConfigKey
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import io.github.landwarderer.futon.desktop.source.FirefoxCookieImporter
-import io.github.landwarderer.futon.desktop.source.FirefoxCookieProfile
-import io.github.landwarderer.futon.desktop.source.ChromiumCookieImporter
-import io.github.landwarderer.futon.desktop.source.ChromiumCookieProfile
-import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
-import io.github.landwarderer.futon.desktop.source.SafariCookieImporter
-import io.github.landwarderer.futon.desktop.source.DesktopSourceChallengeDetector
+import io.github.landwarderer.kon.desktop.source.FirefoxCookieImporter
+import io.github.landwarderer.kon.desktop.source.FirefoxCookieProfile
+import io.github.landwarderer.kon.desktop.source.ChromiumCookieImporter
+import io.github.landwarderer.kon.desktop.source.ChromiumCookieProfile
+import io.github.landwarderer.kon.desktop.source.NetscapeCookieImporter
+import io.github.landwarderer.kon.desktop.source.SafariCookieImporter
+import io.github.landwarderer.kon.desktop.source.DesktopSourceChallengeDetector
 import java.io.IOException
 import java.awt.Desktop
 import java.io.ByteArrayInputStream
@@ -169,7 +169,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import javax.imageio.ImageIO
-import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
+import io.github.landwarderer.kon.desktop.media.DesktopImageDecoder
 
 private val Onyx = Color(0xFF171716)
 private val Panel = Color(0xFF22211F)
@@ -246,12 +246,12 @@ fun main(args: Array<String>) {
         return
     }
     if (args.contains("--version") || args.contains("-V")) {
-        println("Futon Desktop 10.0.0")
+        println("Kon Desktop 10.0.0")
         return
     }
     if (args.contains("--help") || args.contains("-h")) {
-        println("Futon Desktop 10.0.0")
-        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--legacy-ui] [--gtk-smoke-test] [--gtk-url-smoke-test] [--import-file] [FILE|file://URI|futon://LINK...]")
+        println("Kon Desktop 10.0.0")
+        println("Usage: kon [--version] [--help] [--diagnostics] [--background-download-worker] [--legacy-ui] [--gtk-smoke-test] [--gtk-url-smoke-test] [--import-file] [FILE|file://URI|kon://LINK...]")
         return
     }
     if (args.contains("--background-download-worker")) {
@@ -266,14 +266,14 @@ fun main(args: Array<String>) {
     }
 }
 
-private fun runLegacyComposeDesktop(launchRequest: io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest) {
+private fun runLegacyComposeDesktop(launchRequest: io.github.landwarderer.kon.desktop.platform.DesktopLaunchRequest) {
     application {
         Window(
             onCloseRequest = ::exitApplication,
-            title = "Futon",
+            title = "Kon",
             state = rememberWindowState(width = 1440.dp, height = 940.dp),
         ) {
-            FutonDesktopApp(
+            KonDesktopApp(
                 initialFiles = launchRequest.filesToOpen,
                 openFileDialogOnLaunch = launchRequest.openFileDialog,
                 openLibraryItemId = launchRequest.libraryItemId,
@@ -288,7 +288,7 @@ private fun printDesktopDiagnostics() {
         ?.takeIf { it.isNotBlank() }
         ?.let(Path::of)
         ?: home.resolve(".local/share")
-    val dataDirectory = dataHome.resolve("futon")
+    val dataDirectory = dataHome.resolve("kon")
     val javaVersion = System.getProperty("java.version")
     val architecture = System.getProperty("os.arch")
     val osName = System.getProperty("os.name")
@@ -303,7 +303,7 @@ private fun printDesktopDiagnostics() {
     }.getOrDefault(emptyList())
     val writable = runCatching {
         Files.createDirectories(dataDirectory)
-        val probe = Files.createTempFile(dataDirectory, ".futon-diagnostics-", ".tmp")
+        val probe = Files.createTempFile(dataDirectory, ".kon-diagnostics-", ".tmp")
         Files.deleteIfExists(probe)
         true
     }.getOrDefault(false)
@@ -314,7 +314,7 @@ private fun printDesktopDiagnostics() {
     } else {
         false
     }
-    println("Futon Desktop diagnostics")
+    println("Kon Desktop diagnostics")
     println("Operating system: $osName")
     println("Architecture: $architecture")
     println("Java runtime: $javaVersion")
@@ -357,7 +357,7 @@ private fun runDiagnosticProcess(command: List<String>): String? = runCatching {
 }.getOrNull()
 
 @Composable
-private fun FutonDesktopApp(
+private fun KonDesktopApp(
     initialFiles: List<Path> = emptyList(),
     openFileDialogOnLaunch: Boolean = false,
     openLibraryItemId: String? = null,
@@ -378,18 +378,18 @@ private fun FutonDesktopApp(
         DesktopNovelDownloadManager(novelService, libraryStore, policyStore = downloadPolicyStore)
     }
     val novelDownloadTasks by novelDownloadManager.state.collectAsState()
-    val speechService = remember { io.github.landwarderer.futon.desktop.reader.DesktopSpeechService() }
+    val speechService = remember { io.github.landwarderer.kon.desktop.reader.DesktopSpeechService() }
     val speechAvailable = remember { speechService.availableEngine() != null }
     val syncRepository = remember { DesktopSyncRepository() }
-    val scrobblingManager = remember { io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager(httpClient = parserContext.httpClient) }
+    val scrobblingManager = remember { io.github.landwarderer.kon.desktop.tracking.DesktopScrobblingManager(httpClient = parserContext.httpClient) }
     val trackingUsers by scrobblingManager.state.collectAsState()
     val downloadManager = remember {
         DesktopDownloadManager(parserContext, libraryStore, policyStore = downloadPolicyStore)
     }
-    val extensionManager = remember { io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager() }
+    val extensionManager = remember { io.github.landwarderer.kon.desktop.extensions.DesktopExtensionManager() }
     val installedExtensions by extensionManager.state.collectAsState()
     val extensionRepositoryManager = remember {
-        io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager()
+        io.github.landwarderer.kon.desktop.extensions.DesktopExtensionRepositoryManager()
     }
     val extensionRepositoryState by extensionRepositoryManager.state.collectAsState()
     val downloadQueue by downloadManager.state.collectAsState()
@@ -787,9 +787,9 @@ private fun FutonDesktopApp(
             } else if (openLibraryItemId != null) {
                 val item = withContext(Dispatchers.IO) {
                     libraryStore.load().firstOrNull { it.id == openLibraryItemId }
-                } ?: throw IllegalArgumentException("The linked Futon library item no longer exists.")
+                } ?: throw IllegalArgumentException("The linked Kon library item no longer exists.")
                 require(item.filePath != null) {
-                    "This Futon library link does not identify an imported local document."
+                    "This Kon library link does not identify an imported local document."
                 }
                 openLocalItem(item)
             }
@@ -1495,7 +1495,7 @@ private fun Sidebar(destination: Destination, onNavigate: (Destination) -> Unit)
         Modifier.width(224.dp).fillMaxHeight().background(Panel).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Futon", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Gold)
+        Text("Kon", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Gold)
         Text("READ WITHOUT LIMITS", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(18.dp))
         listOf(
@@ -2115,8 +2115,8 @@ private fun DownloadsScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Run when Futon is closed", fontWeight = FontWeight.Medium)
-                            Text("A five-minute systemd timer resumes queued work. After-logout and post-reboot runs require systemd lingering, which Futon will request when you enable this option.", color = Muted, fontSize = 11.sp)
+                            Text("Run when Kon is closed", fontWeight = FontWeight.Medium)
+                            Text("A five-minute systemd timer resumes queued work. After-logout and post-reboot runs require systemd lingering, which Kon will request when you enable this option.", color = Muted, fontSize = 11.sp)
                         }
                         if (backgroundServiceInstalled) OutlinedButton(onClick = onRemoveBackgroundService) { Text("Disable") }
                         else Button(onClick = onInstallBackgroundService) { Text("Enable") }
@@ -2778,7 +2778,7 @@ private fun NovelWorkspace(
     libraryStore: DesktopLibraryStore,
     downloadManager: DesktopNovelDownloadManager,
     downloadToOpen: DesktopNovelDownloadItem?,
-    speechService: io.github.landwarderer.futon.desktop.reader.DesktopSpeechService,
+    speechService: io.github.landwarderer.kon.desktop.reader.DesktopSpeechService,
     speechAvailable: Boolean,
     readerSettings: DesktopNovelReaderSettings,
     onReaderSettingsChange: (DesktopNovelReaderSettings) -> Unit,
@@ -3058,7 +3058,7 @@ private fun NovelWorkspace(
 
 @Composable
 private fun NovelBrowseScreen(
-    sources: List<io.github.landwarderer.futon.desktop.novel.DesktopNovelSource>,
+    sources: List<io.github.landwarderer.kon.desktop.novel.DesktopNovelSource>,
     selectedSourceId: String,
     query: String,
     results: List<DesktopNovel>,
@@ -3372,7 +3372,7 @@ private fun NovelReaderScreen(
     loading: Boolean,
     hasPrevious: Boolean,
     hasNext: Boolean,
-    speechService: io.github.landwarderer.futon.desktop.reader.DesktopSpeechService,
+    speechService: io.github.landwarderer.kon.desktop.reader.DesktopSpeechService,
     speechAvailable: Boolean,
     settings: DesktopNovelReaderSettings,
     onSettingsChange: (DesktopNovelReaderSettings) -> Unit,
@@ -3667,7 +3667,7 @@ private fun SyncScreen(
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Sync with Futon on Android", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Sync with Kon on Android", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                         Text("Optional. It remains disabled until you turn it on.", color = Muted, fontSize = 12.sp)
                     }
                     Switch(checked = state.enabled, onCheckedChange = onToggleEnabled, enabled = !state.isSyncing)
@@ -3695,7 +3695,7 @@ private fun SyncScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Automatic sync", fontWeight = FontWeight.Medium)
-                            Text("Sync every 15 minutes while Futon is running.", color = Muted, fontSize = 11.sp)
+                            Text("Sync every 15 minutes while Kon is running.", color = Muted, fontSize = 11.sp)
                         }
                         Switch(checked = state.autoSyncEnabled, onCheckedChange = onToggleAutoSync, enabled = !state.isSyncing)
                     }
@@ -3789,7 +3789,7 @@ private fun SyncScreen(
         if (showPasswordChangeDialog) {
         AlertDialog(
             onDismissRequest = { showPasswordChangeDialog = false },
-            title = { Text("Change Futon master password") },
+            title = { Text("Change Kon master password") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Your existing vault key is rewrapped with the new password. The encrypted phone vault itself is not re-encrypted.", color = Muted, fontSize = 12.sp)
@@ -3849,10 +3849,10 @@ private fun SyncScreen(
     recoveryKit?.let { (recoveryCode, recoveryJson) ->
         AlertDialog(
             onDismissRequest = { recoveryKit = null },
-            title = { Text("Futon recovery kit") },
+            title = { Text("Kon recovery kit") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Save the JSON recovery file, then store this recovery code separately (for example, offline). Anyone with both can unlock your encrypted Futon vault.", color = Muted, fontSize = 12.sp)
+                    Text("Save the JSON recovery file, then store this recovery code separately (for example, offline). Anyone with both can unlock your encrypted Kon vault.", color = Muted, fontSize = 12.sp)
                     Text("Recovery code", fontWeight = FontWeight.SemiBold)
                     SelectionContainer {
                         Text(recoveryCode, color = Gold, fontWeight = FontWeight.Bold)
@@ -3865,7 +3865,7 @@ private fun SyncScreen(
                     scope.launch {
                         try {
                             val selected = withContext(Dispatchers.IO) {
-                                DesktopFileDialogs.saveFile("Save Futon recovery kit", "futon-recovery-kit.json")
+                                DesktopFileDialogs.saveFile("Save Kon recovery kit", "kon-recovery-kit.json")
                             }
                             if (selected != null) {
                                 withContext(Dispatchers.IO) { saveRecoveryKit(selected, recoveryJson) }
@@ -3909,7 +3909,7 @@ private fun SettingsScreen(
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Application", fontWeight = FontWeight.SemiBold)
-                Text("Futon desktop 10.0.0")
+                Text("Kon desktop 10.0.0")
                 Text("Parser sources available: " + sourceCount, color = Muted, fontSize = 12.sp)
                 Text("Local library data: " + libraryPath, color = Muted, fontSize = 12.sp)
             }
@@ -3920,7 +3920,7 @@ private fun SettingsScreen(
                     Text("Reader preferences could not be loaded", color = Color(0xFFFFB4A9), fontWeight = FontWeight.SemiBold)
                     Text(readerSettingsError, color = Muted, fontSize = 12.sp)
                     Text(
-                        "Futon has started with default reader settings and has not overwritten the damaged file.",
+                        "Kon has started with default reader settings and has not overwritten the damaged file.",
                         color = Muted,
                         fontSize = 12.sp,
                     )
@@ -4029,7 +4029,7 @@ private suspend fun loadRemoteImage(
 private fun libraryPathDescription(): String {
     val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
     return (xdg?.let { Path.of(it) } ?: Path.of(System.getProperty("user.home"), ".local", "share"))
-        .resolve("futon")
+        .resolve("kon")
         .toString()
 }
 
@@ -4042,7 +4042,7 @@ private fun BookmarksScreen(
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Bookmarks shared with your phone", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        Text("These encrypted bookmark records are synchronized with Futon on Android.", color = Muted, fontSize = 12.sp)
+        Text("These encrypted bookmark records are synchronized with Kon on Android.", color = Muted, fontSize = 12.sp)
         if (bookmarks.isEmpty()) {
             EmptyState("No synchronized bookmarks. Use Bookmark page while reading a remote chapter.")
         } else {
@@ -4081,7 +4081,7 @@ private fun saveRecoveryKit(destination: Path, contents: String) {
     val directory = destination.toAbsolutePath().parent
         ?: throw IllegalArgumentException("Choose a valid recovery-file destination.")
     require(Files.isDirectory(directory)) { "The selected recovery-file directory does not exist." }
-    val temporary = Files.createTempFile(directory, ".futon-recovery-", ".tmp")
+    val temporary = Files.createTempFile(directory, ".kon-recovery-", ".tmp")
     val ownerOnly = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
     try {
         Files.writeString(
@@ -4114,9 +4114,9 @@ private const val AUTO_SYNC_INTERVAL_MS = 15L * 60L * 1000L
 @Composable
 private fun SourceAuthenticationScreen(
     sources: List<ParserMangaSource>,
-    novelSources: List<io.github.landwarderer.futon.desktop.novel.DesktopNovelSource>,
+    novelSources: List<io.github.landwarderer.kon.desktop.novel.DesktopNovelSource>,
     parserContext: DesktopMangaLoaderContext,
-    sessionManager: io.github.landwarderer.futon.desktop.source.DesktopSourceSessionManager,
+    sessionManager: io.github.landwarderer.kon.desktop.source.DesktopSourceSessionManager,
     onTest: (ParserMangaSource) -> Unit,
     testing: Boolean,
     testMessage: String?,
@@ -4344,8 +4344,8 @@ private fun SourceAuthenticationScreen(
                         Column(Modifier.weight(1f)) {
                             Text(if (persisted) "Saved in Linux Secret Service" else "Not saved to the keyring")
                             Text(
-                                "Futon does not write these secrets to JSON files. Without an unlocked Secret Service, " +
-                                    "the session remains in memory until Futon closes.",
+                                "Kon does not write these secrets to JSON files. Without an unlocked Secret Service, " +
+                                    "the session remains in memory until Kon closes.",
                                 color = Muted,
                                 fontSize = 11.sp,
                             )
@@ -4666,16 +4666,16 @@ private fun SourceAuthenticationScreen(
 
 @Composable
 private fun ExtensionManagementScreen(
-    manager: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager,
-    installed: List<io.github.landwarderer.futon.desktop.extensions.DesktopInstalledExtension>,
-    repositoryManager: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager,
-    repositoryState: io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryState,
+    manager: io.github.landwarderer.kon.desktop.extensions.DesktopExtensionManager,
+    installed: List<io.github.landwarderer.kon.desktop.extensions.DesktopInstalledExtension>,
+    repositoryManager: io.github.landwarderer.kon.desktop.extensions.DesktopExtensionRepositoryManager,
+    repositoryState: io.github.landwarderer.kon.desktop.extensions.DesktopExtensionRepositoryState,
     context: DesktopMangaLoaderContext,
 ) {
     val scope = rememberCoroutineScope()
     val nativeSources = remember(installed) { manager.sources() }
     var suwayomiSources by remember {
-        mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource>>(emptyList())
+        mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.SuwayomiDesktopSource>>(emptyList())
     }
     val sources = nativeSources + suwayomiSources
     var suwayomiBaseUrl by remember { mutableStateOf("http://127.0.0.1:4567") }
@@ -4683,23 +4683,23 @@ private fun ExtensionManagementScreen(
     var suwayomiPassword by remember { mutableStateOf("") }
     var suwayomiCookie by remember { mutableStateOf("") }
     var suwayomiClient by remember {
-        mutableStateOf<io.github.landwarderer.futon.desktop.extensions.SuwayomiServerClient?>(null)
+        mutableStateOf<io.github.landwarderer.kon.desktop.extensions.SuwayomiServerClient?>(null)
     }
     var connectingSuwayomi by remember { mutableStateOf(false) }
     var extensionPageUrls by remember { mutableStateOf<List<String>>(emptyList()) }
     var extensionPageIndex by remember { mutableStateOf(0) }
     var extensionPageImage by remember { mutableStateOf<ImageBitmap?>(null) }
     var extensionPageHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var candidate by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate?>(null) }
+    var candidate by remember { mutableStateOf<io.github.landwarderer.kon.desktop.extensions.DesktopExtensionCandidate?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var downloadUrl by remember { mutableStateOf("") }
     var repositoryUrl by remember { mutableStateOf("") }
     var checkingDownload by remember { mutableStateOf(false) }
     var selectedSourceId by remember(nativeSources) { mutableStateOf(nativeSources.firstOrNull()?.id.orEmpty()) }
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopManga>>(emptyList()) }
-    var chapters by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopChapter>>(emptyList()) }
-    var selectedManga by remember { mutableStateOf<io.github.landwarderer.futon.desktop.extensions.FutonDesktopManga?>(null) }
+    var results by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.FutonDesktopManga>>(emptyList()) }
+    var chapters by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.FutonDesktopChapter>>(emptyList()) }
+    var selectedManga by remember { mutableStateOf<io.github.landwarderer.kon.desktop.extensions.FutonDesktopManga?>(null) }
     var readingTitle by remember { mutableStateOf<String?>(null) }
     var readingContent by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -4707,7 +4707,7 @@ private fun ExtensionManagementScreen(
     var catalogMode by remember(selectedSourceId) { mutableStateOf("POPULAR") }
     var catalogPage by remember(selectedSourceId) { mutableStateOf(1) }
     var searchFilters by remember(selectedSourceId) {
-        mutableStateOf<List<io.github.landwarderer.futon.desktop.extensions.FutonDesktopFilter>>(emptyList())
+        mutableStateOf<List<io.github.landwarderer.kon.desktop.extensions.FutonDesktopFilter>>(emptyList())
     }
     var filterMenus by remember { mutableStateOf(emptySet<String>()) }
     val selectedSource = sources.firstOrNull { it.id == selectedSourceId }
@@ -4765,7 +4765,7 @@ private fun ExtensionManagementScreen(
             error = null
             extensionPageImage = null
             try {
-                val suwayomiSource = selectedSource as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource
+                val suwayomiSource = selectedSource as? io.github.landwarderer.kon.desktop.extensions.SuwayomiDesktopSource
                 val refreshedHeaders = suwayomiSource?.imageRequestHeadersForPage().orEmpty()
                 val pageHeaders = buildMap {
                     putAll(refreshedHeaders)
@@ -4798,7 +4798,7 @@ private fun ExtensionManagementScreen(
                 val client = if (refresh) {
                     suwayomiClient ?: throw IllegalStateException("Connect a Suwayomi server first.")
                 } else {
-                    io.github.landwarderer.futon.desktop.extensions.SuwayomiServerClient(
+                    io.github.landwarderer.kon.desktop.extensions.SuwayomiServerClient(
                         baseUrl = suwayomiBaseUrl,
                         username = suwayomiUsername,
                         password = suwayomiPassword,
@@ -4838,7 +4838,7 @@ private fun ExtensionManagementScreen(
             error = null
             try {
                 val selected = withContext(Dispatchers.IO) {
-                    DesktopFileDialogs.openFile("Install signed Futon Desktop extension", "extension.jar")
+                    DesktopFileDialogs.openFile("Install signed Kon Desktop extension", "extension.jar")
                 } ?: return@launch
                 candidate = withContext(Dispatchers.IO) { manager.inspect(selected) }
             } catch (failure: CancellationException) {
@@ -4862,7 +4862,7 @@ private fun ExtensionManagementScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Extension trust", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Extensions execute with the same permissions as Futon and can access files and network resources " +
+                    "Extensions execute with the same permissions as Kon and can access files and network resources " +
                         "available to your user account. There is no Java in-process sandbox. Install only code from " +
                         "publishers you trust and verify the displayed SHA-256 signing fingerprint.",
                     color = Muted,
@@ -4911,7 +4911,7 @@ private fun ExtensionManagementScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Mihon/Tachiyomi compatibility (Suwayomi)", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Run Suwayomi-Server separately from Futon and configure that server with its own Java 21+ runtime. Suwayomi executes Mihon/Tachiyomi APK/DEX extensions; Futon only connects to its GraphQL API and image endpoint. Android code is never loaded into the Futon process.",
+                    "Run Suwayomi-Server separately from Kon and configure that server with its own Java 21+ runtime. Suwayomi executes Mihon/Tachiyomi APK/DEX extensions; Kon only connects to its GraphQL API and image endpoint. Android code is never loaded into the Kon process.",
                     color = Muted,
                     fontSize = 11.sp,
                 )
@@ -5357,7 +5357,7 @@ private fun ExtensionManagementScreen(
                                         if (imagePages.isNotEmpty()) {
                                             extensionPageUrls = imagePages
                                             extensionPageIndex = 0
-                                            val suwayomiHeaders = (source as? io.github.landwarderer.futon.desktop.extensions.SuwayomiDesktopSource)
+                                            val suwayomiHeaders = (source as? io.github.landwarderer.kon.desktop.extensions.SuwayomiDesktopSource)
                                                 ?.imageRequestHeadersForPage().orEmpty()
                                             val pageHeaders = buildMap {
                                                 putAll(suwayomiHeaders)
@@ -5440,7 +5440,7 @@ private fun ExtensionManagementScreen(
                         Text(inspected.signerSha256, color = Gold)
                     }
                     Text(
-                        "This publisher's code will run with Futon's user-level permissions. Continue only when " +
+                        "This publisher's code will run with Kon's user-level permissions. Continue only when " +
                             "you have independently verified this fingerprint and trust the extension.",
                         color = Muted,
                         fontSize = 12.sp,
@@ -5465,24 +5465,24 @@ private fun ExtensionManagementScreen(
 
 @Composable
 private fun TrackingScreen(
-    manager: io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager,
-    users: Map<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService, io.github.landwarderer.futon.desktop.tracking.DesktopTrackingUser?>,
+    manager: io.github.landwarderer.kon.desktop.tracking.DesktopScrobblingManager,
+    users: Map<io.github.landwarderer.kon.desktop.tracking.DesktopTrackingService, io.github.landwarderer.kon.desktop.tracking.DesktopTrackingUser?>,
     library: List<DesktopLibraryItem>,
 ) {
     val scope = rememberCoroutineScope()
-    val services = io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService.entries
+    val services = io.github.landwarderer.kon.desktop.tracking.DesktopTrackingService.entries
     var selectedService by remember { mutableStateOf(services.first()) }
     var selectedLocalId by remember(library) { mutableStateOf(library.firstOrNull()?.id.orEmpty()) }
     var clientId by remember(selectedService) { mutableStateOf("") }
     var clientSecret by remember(selectedService) { mutableStateOf("") }
-    var redirectUri by remember(selectedService) { mutableStateOf("http://localhost:43817/futon-auth") }
+    var redirectUri by remember(selectedService) { mutableStateOf("http://localhost:43817/kon-auth") }
     var callbackUrl by remember(selectedService) { mutableStateOf("") }
     var username by remember(selectedService) { mutableStateOf("") }
     var password by remember(selectedService) { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingManga>>(emptyList()) }
+    var results by remember { mutableStateOf<List<io.github.landwarderer.kon.desktop.tracking.DesktopTrackingManga>>(emptyList()) }
     var trackingStatus by remember(selectedService) {
-        mutableStateOf(io.github.landwarderer.futon.desktop.tracking.DesktopTrackingStatus.READING)
+        mutableStateOf(io.github.landwarderer.kon.desktop.tracking.DesktopTrackingStatus.READING)
     }
     var trackingScore by remember(selectedService, selectedLocalId) { mutableStateOf("") }
     var trackingComment by remember(selectedService, selectedLocalId) { mutableStateOf("") }
@@ -5494,7 +5494,7 @@ private fun TrackingScreen(
     var serviceMenu by remember { mutableStateOf(false) }
     var trackingStatusMenu by remember { mutableStateOf(false) }
     var providerMetadata by remember(selectedService, selectedLocalId) {
-        mutableStateOf<io.github.landwarderer.futon.desktop.tracking.DesktopTrackingMetadata?>(null)
+        mutableStateOf<io.github.landwarderer.kon.desktop.tracking.DesktopTrackingMetadata?>(null)
     }
 
     val user = users[selectedService]
@@ -5529,7 +5529,7 @@ private fun TrackingScreen(
                     }
                 }
                 if (user == null) {
-                    if (selectedService == io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService.KITSU) {
+                    if (selectedService == io.github.landwarderer.kon.desktop.tracking.DesktopTrackingService.KITSU) {
                         OutlinedTextField(value = username, onValueChange = { username = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Kitsu username or email") }, singleLine = true)
                         OutlinedTextField(
                             value = password,
@@ -5562,7 +5562,7 @@ private fun TrackingScreen(
                         ) { Text("Connect Kitsu") }
                     } else {
                         OutlinedTextField(value = clientId, onValueChange = { clientId = it }, modifier = Modifier.fillMaxWidth(), label = { Text("OAuth client ID") }, singleLine = true)
-                        if (selectedService != io.github.landwarderer.futon.desktop.tracking.DesktopTrackingService.MYANIMELIST) {
+                        if (selectedService != io.github.landwarderer.kon.desktop.tracking.DesktopTrackingService.MYANIMELIST) {
                             OutlinedTextField(
                                 value = clientSecret,
                                 onValueChange = { clientSecret = it },
@@ -5579,7 +5579,7 @@ private fun TrackingScreen(
                                     val url = manager.createAuthorizationUrl(selectedService, clientId, clientSecret, redirectUri)
                                     authUrl = url
                                     java.awt.Desktop.getDesktop().browse(java.net.URI(url))
-                                    message = "Browser opened. Authorize Futon, then paste the complete callback URL below."
+                                    message = "Browser opened. Authorize Kon, then paste the complete callback URL below."
                                 }.onFailure { failure = it.message ?: "Unable to start provider authorization." }
                             },
                             enabled = !busy && clientId.isNotBlank() && redirectUri.isNotBlank(),
@@ -5616,7 +5616,7 @@ private fun TrackingScreen(
                         }
                     }
                     Text(
-                        "Create your own OAuth application in the provider's developer settings. Futon does not ship private client secrets.",
+                        "Create your own OAuth application in the provider's developer settings. Kon does not ship private client secrets.",
                         color = Muted,
                         fontSize = 11.sp,
                     )

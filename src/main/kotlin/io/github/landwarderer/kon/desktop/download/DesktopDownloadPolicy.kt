@@ -1,7 +1,7 @@
-package io.github.landwarderer.futon.desktop.download
+package io.github.landwarderer.kon.desktop.download
 
 import kotlinx.serialization.Serializable
-import io.github.landwarderer.futon.desktop.platform.LinuxDesktopNotifications
+import io.github.landwarderer.kon.desktop.platform.LinuxDesktopNotifications
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -61,7 +61,7 @@ class DesktopDownloadPolicyStore(
         return try {
             json.decodeFromString<DesktopDownloadPolicy>(Files.readString(file)).validated()
         } catch (error: Exception) {
-            throw IOException("The Futon download policy is invalid. It was not overwritten.", error)
+            throw IOException("The Kon download policy is invalid. It was not overwritten.", error)
         }
     }
 
@@ -100,7 +100,7 @@ class DesktopDownloadPolicyStore(
             val xdg = System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }
             val base = xdg?.let { Path.of(it) }
                 ?: Path.of(System.getProperty("user.home"), ".local", "share")
-            return base.resolve("futon")
+            return base.resolve("kon")
         }
 
         private val DIRECTORY_PERMISSIONS = setOf(
@@ -292,7 +292,7 @@ internal fun selectExecutableLauncher(candidates: Iterable<Path>): Path? =
     candidates.firstOrNull { Files.isRegularFile(it) && Files.isExecutable(it) }
 
 object DesktopBackgroundServiceInstaller {
-    private const val UNIT_NAME = "futon-download-worker"
+    private const val UNIT_NAME = "kon-download-worker"
     private val userUnitDirectory: Path
         get() {
             val configHome = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }?.let(Path::of)
@@ -375,7 +375,7 @@ object DesktopBackgroundServiceInstaller {
         Files.createDirectories(userUnitDirectory)
         val service = """
             [Unit]
-            Description=Futon background manga and novel downloads
+            Description=Kon background manga and novel downloads
             After=network-online.target
             Wants=network-online.target
 
@@ -387,7 +387,7 @@ object DesktopBackgroundServiceInstaller {
         """.trimIndent() + "\n"
         val timer = """
             [Unit]
-            Description=Resume queued Futon downloads periodically
+            Description=Resume queued Kon downloads periodically
 
             [Timer]
             OnCalendar=*:0/5
@@ -418,7 +418,7 @@ object DesktopBackgroundServiceInstaller {
         } == true
         return if (lingeringEnabled) {
             "Background downloads are scheduled every five minutes and can continue after logout and resume after reboot. " +
-                "Systemd user lingering is enabled for this account; remove the scheduler to stop Futon jobs."
+                "Systemd user lingering is enabled for this account; remove the scheduler to stop Kon jobs."
         } else {
             "Background downloads are scheduled every five minutes while your login session is active. " +
                 "This system could not enable systemd lingering; run 'loginctl enable-linger' to allow work after logout."
@@ -447,13 +447,13 @@ object DesktopBackgroundServiceInstaller {
         }
 
         // jpackage places the launcher beside lib/runtime in both native packages
-        // (/opt/futon) and portable application images.
+        // (/opt/kon) and portable application images.
         val javaHome = runCatching { Path.of(System.getProperty("java.home")) }.getOrNull()
-        javaHome?.parent?.parent?.resolve("bin")?.resolve("futon")?.let { candidates.add(it) }
-        candidates.add(Path.of("/opt/futon/bin/futon"))
+        javaHome?.parent?.parent?.resolve("bin")?.resolve("kon")?.let { candidates.add(it) }
+        candidates.add(Path.of("/opt/kon/bin/kon"))
 
         val fromPath = runCatching {
-            val process = ProcessBuilder("sh", "-lc", "command -v futon").start()
+            val process = ProcessBuilder("sh", "-lc", "command -v kon").start()
             if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) null
             else process.inputStream.bufferedReader().use { it.readText().trim() }
                 .takeIf { it.isNotBlank() }
@@ -463,7 +463,7 @@ object DesktopBackgroundServiceInstaller {
 
         val launcher = selectExecutableLauncher(candidates)
             ?: throw IllegalStateException(
-                "Could not locate Futon's launcher. Reinstall the native package or run its bundled bin/futon launcher before enabling background downloads.",
+                "Could not locate Kon's launcher. Reinstall the native package or run its bundled bin/kon launcher before enabling background downloads.",
             )
         return quoteSystemd(launcher.toAbsolutePath().normalize().toString())
     }
@@ -528,7 +528,7 @@ object DesktopBackgroundServiceInstaller {
     }
 
     private fun writeAtomic(destination: Path, contents: String) {
-        val temporary = Files.createTempFile(userUnitDirectory, ".futon-unit-", ".tmp")
+        val temporary = Files.createTempFile(userUnitDirectory, ".kon-unit-", ".tmp")
         try {
             Files.writeString(temporary, contents, Charsets.UTF_8)
             try {
