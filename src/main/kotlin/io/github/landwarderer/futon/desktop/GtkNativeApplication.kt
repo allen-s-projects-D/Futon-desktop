@@ -2031,7 +2031,9 @@ private fun GtkNativeWorkspace(
                                 wrap = true,
                             )
                             Button("Import a local book", onClick = ::importLocalBook)
-                            Button("Open the full reading workspace", onClick = { openLegacyWorkspace() })
+                            Button("Browse manga", onClick = { section = NativeSection.DISCOVER })
+                            Button("Browse light novels", onClick = { section = NativeSection.NOVELS })
+                            Button("Open settings", onClick = { section = NativeSection.SETTINGS })
                         }
                         NativeSection.LIBRARY -> {
                             Label("Imported local books", wrap = true)
@@ -2071,6 +2073,7 @@ private fun GtkNativeWorkspace(
                                         if (mangaSources.isNotEmpty()) {
                                             selectedMangaSourceIndex = (selectedMangaSourceIndex + 1) % mangaSources.size
                                             mangaSearchResults = emptyList()
+                                            selectedMangaDetails = null
                                         }
                                     },
                                 )
@@ -2080,13 +2083,128 @@ private fun GtkNativeWorkspace(
                                     placeholderText = "Search manga by title",
                                     onActivate = ::searchMangaSources,
                                 )
-                                Button("Search", onClick = ::searchMangaSources)
-                                if (mangaSearchResults.isEmpty()) {
-                                    Label(
-                                        "Enter a title or search the selected source catalog. " +
-                                            "Open advanced filters and light-novel discovery in the compatibility workspace.",
-                                        wrap = true,
+                                Button(
+                                    "Search",
+                                    onClick = ::searchMangaSources,
+                                    modifier = Modifier.sensitive(!isDiscoverBusy),
+                                )
+                                Label(
+                                    if (mangaFilterLoading) "Loading this parser's supported filter options…"
+                                    else "Advanced filters · Only options advertised by the selected parser are enabled.",
+                                    wrap = true,
+                                )
+                                val parserCapabilities = mangaFilterCapabilities
+                                val parserFilters = mangaFilterOptions
+                                if (parserCapabilities != null && parserFilters != null) {
+                                    if (parserFilters.availableTags.isNotEmpty()) {
+                                        Label("Genres", wrap = true)
+                                        ScrolledWindow(modifier = Modifier.expand(), maxContentHeight = 190) {
+                                            VerticalBox(spacing = 4) {
+                                                parserFilters.availableTags.sortedBy { it.title.lowercase() }.forEach { tag ->
+                                                    VerticalBox(spacing = 2) {
+                                                        Label(tag.title, wrap = true)
+                                                        Button(
+                                                            (if (tag in mangaIncludedTags) "Included · " else "Include · ") + tag.title,
+                                                            onClick = { toggleMangaTag(tag, true) },
+                                                            modifier = Modifier.sensitive(
+                                                                parserCapabilities.isMultipleTagsSupported ||
+                                                                    mangaIncludedTags.isEmpty() || tag in mangaIncludedTags,
+                                                            ),
+                                                        )
+                                                        if (parserCapabilities.isTagsExclusionSupported) {
+                                                            Button(
+                                                                (if (tag in mangaExcludedTags) "Excluded · " else "Exclude · ") + tag.title,
+                                                                onClick = { toggleMangaTag(tag, false) },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (parserFilters.availableStates.isNotEmpty()) {
+                                        Label("Publication state", wrap = true)
+                                        parserFilters.availableStates.sortedBy { it.name }.forEach { option ->
+                                            Button(
+                                                (if (option in mangaStates) "✓ " else "") + option.name.lowercase().replaceFirstChar { it.uppercase() },
+                                                onClick = { mangaStates = if (option in mangaStates) mangaStates - option else mangaStates + option },
+                                            )
+                                        }
+                                    }
+                                    if (parserFilters.availableContentRating.isNotEmpty()) {
+                                        Label("Content rating", wrap = true)
+                                        parserFilters.availableContentRating.sortedBy { it.name }.forEach { option ->
+                                            Button(
+                                                (if (option in mangaRatings) "✓ " else "") + option.name.lowercase().replaceFirstChar { it.uppercase() },
+                                                onClick = { mangaRatings = if (option in mangaRatings) mangaRatings - option else mangaRatings + option },
+                                            )
+                                        }
+                                    }
+                                    if (parserFilters.availableContentTypes.isNotEmpty()) {
+                                        Label("Content type", wrap = true)
+                                        parserFilters.availableContentTypes.sortedBy { it.name }.forEach { option ->
+                                            Button(
+                                                (if (option in mangaTypes) "✓ " else "") + option.name.lowercase().replaceFirstChar { it.uppercase() },
+                                                onClick = { mangaTypes = if (option in mangaTypes) mangaTypes - option else mangaTypes + option },
+                                            )
+                                        }
+                                    }
+                                    if (parserFilters.availableDemographics.isNotEmpty()) {
+                                        Label("Demographic", wrap = true)
+                                        parserFilters.availableDemographics.sortedBy { it.name }.forEach { option ->
+                                            Button(
+                                                (if (option in mangaDemographics) "✓ " else "") + option.name.lowercase().replaceFirstChar { it.uppercase() },
+                                                onClick = { mangaDemographics = if (option in mangaDemographics) mangaDemographics - option else mangaDemographics + option },
+                                            )
+                                        }
+                                    }
+                                    if (parserCapabilities.isYearRangeSupported) {
+                                        Entry(
+                                            text = mangaYearFrom,
+                                            onTextChange = { mangaYearFrom = it.filter(Char::isDigit).take(4) },
+                                            placeholderText = "Year from (1900–2099)",
+                                            maxLength = 4,
+                                        )
+                                        Entry(
+                                            text = mangaYearTo,
+                                            onTextChange = { mangaYearTo = it.filter(Char::isDigit).take(4) },
+                                            placeholderText = "Year to (1900–2099)",
+                                            maxLength = 4,
+                                        )
+                                    } else if (parserCapabilities.isYearSupported) {
+                                        Entry(
+                                            text = mangaYearFrom,
+                                            onTextChange = { mangaYearFrom = it.filter(Char::isDigit).take(4) },
+                                            placeholderText = "Year (1900–2099)",
+                                            maxLength = 4,
+                                        )
+                                    }
+                                    if (parserCapabilities.isAuthorSearchSupported) {
+                                        Entry(
+                                            text = mangaAuthor,
+                                            onTextChange = { mangaAuthor = it.take(160) },
+                                            placeholderText = "Author name",
+                                        )
+                                    }
+                                    Button(
+                                        "Clear manga filters",
+                                        onClick = {
+                                            mangaIncludedTags = emptySet()
+                                            mangaExcludedTags = emptySet()
+                                            mangaStates = emptySet()
+                                            mangaRatings = emptySet()
+                                            mangaTypes = emptySet()
+                                            mangaDemographics = emptySet()
+                                            mangaAuthor = ""
+                                            mangaYearFrom = ""
+                                            mangaYearTo = ""
+                                        },
                                     )
+                                } else {
+                                    Label("This parser has not supplied filter metadata. Title search remains available.", wrap = true)
+                                }
+                                if (mangaSearchResults.isEmpty()) {
+                                    Label("Enter a title or search the selected source catalogue.", wrap = true)
                                 } else {
                                     ScrolledWindow(modifier = Modifier.expand()) {
                                         VerticalBox(spacing = 8) {
@@ -2149,7 +2267,6 @@ private fun GtkNativeWorkspace(
                                     }
                                 }
                             }
-                            Button("Open advanced discovery and light novels", onClick = { openLegacyWorkspace() })
                         }
                         NativeSection.READER -> {
                             val item = nativeReaderItem
@@ -2256,7 +2373,55 @@ private fun GtkNativeWorkspace(
                                     novelSearchOptions = novelSearchOptions.copy(sortOrder = orders[next])
                                 },
                             )
-                            Button("Search / browse catalogue", onClick = ::searchLightNovels, modifier = Modifier.sensitive(!isNovelBusy))
+                            if (novelFilterLoading) {
+                                Label("Loading this source's genre filters…", wrap = true)
+                            } else if (novelFilterOptions.availableTags.isNotEmpty()) {
+                                Label("Genre filters", wrap = true)
+                                ScrolledWindow(modifier = Modifier.expand(), maxContentHeight = 190) {
+                                    VerticalBox(spacing = 4) {
+                                        novelFilterOptions.availableTags.sorted().forEach { tag ->
+                                            VerticalBox(spacing = 2) {
+                                                Label(tag, wrap = true)
+                                                Button(
+                                                    (if (tag in novelSearchOptions.includeTags) "Included · " else "Include · ") + tag,
+                                                    onClick = {
+                                                        novelSearchOptions = novelSearchOptions.copy(
+                                                            includeTags = if (tag in novelSearchOptions.includeTags) {
+                                                                novelSearchOptions.includeTags - tag
+                                                            } else novelSearchOptions.includeTags + tag,
+                                                            excludeTags = novelSearchOptions.excludeTags - tag,
+                                                        )
+                                                    },
+                                                )
+                                                Button(
+                                                    (if (tag in novelSearchOptions.excludeTags) "Excluded · " else "Exclude · ") + tag,
+                                                    onClick = {
+                                                        novelSearchOptions = novelSearchOptions.copy(
+                                                            excludeTags = if (tag in novelSearchOptions.excludeTags) {
+                                                                novelSearchOptions.excludeTags - tag
+                                                            } else novelSearchOptions.excludeTags + tag,
+                                                            includeTags = novelSearchOptions.includeTags - tag,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Label("This source does not currently expose genre filters.", wrap = true)
+                            }
+                            Button(
+                                "Clear filters",
+                                onClick = {
+                                    novelSearchOptions = DesktopNovelSearchOptions(sortOrder = novelSearchOptions.sortOrder)
+                                },
+                            )
+                            Button(
+                                "Search / browse catalogue",
+                                onClick = ::searchLightNovels,
+                                modifier = Modifier.sensitive(!isNovelBusy),
+                            )
                             if (isNovelBusy) Label("Loading light-novel source…", wrap = true)
                             novelError?.let { Label(it, wrap = true) }
                             selectedNovelDetails?.let { details ->
@@ -2348,7 +2513,6 @@ private fun GtkNativeWorkspace(
                                     }
                                 }
                             }
-                            Button("Open advanced novel filters and reader settings", onClick = { openLegacyWorkspace() })
                         }
                         NativeSection.NOVEL_READER -> {
                             val details = selectedNovelDetails
@@ -2452,7 +2616,7 @@ private fun GtkNativeWorkspace(
                                     }
                                 }
                             }
-                            Button("Open advanced download settings", onClick = { openLegacyWorkspace() })
+                            Button("Edit download policy in Settings", onClick = { section = NativeSection.SETTINGS })
                             Label("Persistent light-novel EPUB queue", wrap = true)
                             Button(
                                 "Clear completed novel downloads",
