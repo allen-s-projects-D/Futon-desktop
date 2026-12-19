@@ -20,6 +20,10 @@ const TAG_BYTES: usize = 16;
 const SNAPSHOT_MAGIC: &[u8; 4] = b"FSK1";
 const MAX_SNAPSHOT_PLAINTEXT: usize = 64 * 1024 * 1024;
 
+pub const DEFAULT_KDF_MEMORY_KIB: u32 = 65_536;
+pub const DEFAULT_KDF_ITERATIONS: u32 = 3;
+pub const DEFAULT_KDF_PARALLELISM: u32 = 1;
+
 #[derive(Zeroize)]
 #[zeroize(drop)]
 pub struct DerivedKeys {
@@ -32,6 +36,18 @@ pub struct SyncCrypto;
 impl SyncCrypto {
     pub fn normalize_email(email: &str) -> String {
         email.trim().to_lowercase()
+    }
+
+    pub fn generate_kdf_salt_base64() -> Result<String> {
+        let mut salt = [0_u8; 16];
+        getrandom::fill(&mut salt).map_err(|_| KonError::Crypto)?;
+        Ok(STANDARD.encode(salt))
+    }
+
+    pub fn generate_vault_key() -> Result<Zeroizing<[u8; KEY_BYTES]>> {
+        let mut key = Zeroizing::new([0_u8; KEY_BYTES]);
+        getrandom::fill(&mut *key).map_err(|_| KonError::Crypto)?;
+        Ok(key)
     }
 
     pub fn derive_keys(
