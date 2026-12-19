@@ -447,8 +447,8 @@ impl LibraryDatabase {
                 connection.execute(
                     "INSERT INTO sync_state (
                         server_url, user_id, vault_version, items_since_timestamp,
-                        last_local_push_timestamp, last_sync_timestamp
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                        last_local_push_timestamp, last_sync_timestamp, known_bookmark_ids_json
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                      ON CONFLICT(server_url, user_id) DO UPDATE SET
                         vault_version = MAX(COALESCE(excluded.vault_version, sync_state.vault_version), sync_state.vault_version),
                         items_since_timestamp = MAX(
@@ -462,7 +462,8 @@ impl LibraryDatabase {
                         last_sync_timestamp = MAX(
                             sync_state.last_sync_timestamp,
                             excluded.last_sync_timestamp
-                        )",
+                        ),
+                        known_bookmark_ids_json = excluded.known_bookmark_ids_json",
                     params![
                         server_url,
                         user_id,
