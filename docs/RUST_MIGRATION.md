@@ -127,3 +127,16 @@ bookmark baseline, opaque encrypted records and acknowledged tombstone removals 
 SQLCipher transaction after the remote snapshot upload succeeds. This gives the client an
 idempotent retry boundary after process interruption. Shared Android fixtures and a live
 test-account round trip remain mandatory before removing Kotlin sync.
+
+
+## Source networking and parser registry
+
+The source registry now supports bounded parallel discovery across independent parsers,
+retains partial results when one source fails, rejects records returned under the wrong
+source identity, and validates parser capabilities and descriptors. A shared transport
+uses each source's configured proxy/Tor route, securely retrieves source headers and
+cookies from Secret Service, restricts destinations and redirects to explicitly allowed
+hosts, refuses HTTPS downgrade redirects, strips credentials on cross-origin redirects,
+bounds response bodies and paces requests per source. Concrete parser adapters, login
+workflows, source-specific CDN allowlists, retry/circuit-breaker behavior, and an
+authenticated-proxy credential UI remain to be implemented.

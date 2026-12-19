@@ -14,6 +14,7 @@ use reqwest::header::{
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Semaphore};
@@ -197,7 +198,7 @@ impl SourceHttpTransport {
                 .headers(if may_send_credentials { headers.clone() } else { HeaderMap::new() })
                 .send()
                 .await
-                .map_err(|error| SourceError::Request(error.to_string()))?;
+                .map_err(sanitize_network_error)?;
 
             if is_redirect(response.status()) {
                 if redirect_count >= redirects {
@@ -251,7 +252,7 @@ impl SourceHttpTransport {
             let mut response = response;
             let mut body = Vec::with_capacity(content_length.unwrap_or(0).min(policy.max_response_bytes));
             while let Some(chunk) = response.chunk().await
-                .map_err(|error| SourceError::Request(error.to_string()))?
+                .map_err(sanitize_network_error)?
             {
                 if body.len().saturating_add(chunk.len()) > policy.max_response_bytes {
                     return Err(SourceError::InvalidData(
@@ -295,6 +296,12 @@ impl SourceHttpTransport {
         }
         last_requests.insert(source_id.clone(), Instant::now());
     }
+}
+
+fn sanitize_network_error(error: reqwest::Error) -> SourceError {
+    // reqwest errors may include the full request URL. Source URLs can contain
+    // access tokens or other sensitive query parameters, so remove the URL.
+    SourceError::Request(error.without_url().to_string())
 }
 
 fn validate_credentials(credentials: &SourceCredentials) -> Result<()> {
