@@ -1,22 +1,16 @@
 # Kon for Linux
 
-Kon is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell and core manga workflows use native GTK4 and Libadwaita widgets through Garden Compose. The Compose Desktop compatibility workspace remains available for source-specific parser configuration and advanced page-layout/orientation controls not yet migrated. It does not compile or embed Kon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
+Kon is an independent, Linux-native PC fork and desktop port of **[AppFuton/Futon](https://github.com/AppFuton/Futon)**, itself derived from **[Kotatsu](https://github.com/KotatsuApp/Kotatsu)**. Kon carries that manga and light-novel reader lineage onto the Linux desktop with a Kotlin/JVM application, GTK4, Libadwaita, GDK, XDG portals, Linux Secret Service, and native Linux packaging.
 
-> **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
+This is a desktop application, not an Android build. It does not embed either the Futon or Kotatsu Android application module or Android framework components. The aim is to preserve and adapt the core manga/novel workflows for PC while replacing mobile-only infrastructure with native Linux desktop services. Feature parity is tracked explicitly below; not every Android feature has been ported yet.
 
-# Kon for Linux
-
-Kon is an independent, Linux-native PC fork and desktop port of AppFuton/Futon. Futon is itself derived from the Kotatsu project. Kon adapts that manga and light-novel reader lineage to a Linux desktop application using Kotlin/JVM, GTK4, Libadwaita, XDG portals, Linux Secret Service, and native desktop packaging.
-
-Kon is not an Android build and does not embed the Android application module. Its goal is to preserve and adapt the core manga/novel workflows for PC while replacing mobile-only infrastructure with native Linux desktop services. Feature parity is tracked explicitly below; this project does not claim every Android feature is already ported.
+> **Development build — not complete Android-client feature parity.** The current port implements the core behavior in the parity areas listed below, while advanced Android reader layouts and some platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
 ## Project origin, credits, and license
 
-Kon builds on the work and ideas of the **[AppFuton/Futon project](https://github.com/AppFuton/Futon)** and its maintainers and contributors. Futon is a fork of **[Kotatsu](https://github.com/KotatsuApp/Kotatsu)**; Kon also acknowledges the original Kotatsu developers, community contributors, translators, and the **[Kotatsu-Redo parser project](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo)** whose source adapters are used by this desktop port.
+Kon builds on the work and ideas of the AppFuton/Futon maintainers and [contributors](https://github.com/AppFuton/Futon/graphs/contributors). Futon is a fork of the original Kotatsu project; Kon also acknowledges the Kotatsu developers and [contributors](https://github.com/KotatsuApp/Kotatsu/graphs/contributors), community contributors, translators, and the [Kotatsu-Redo parser project](https://github.com/Kotatsu-Redo/kotatsu-parsers-redo) whose source adapters are used by this desktop port.
 
-Contributor histories: [Futon contributors](https://github.com/AppFuton/Futon/graphs/contributors) · [Kotatsu contributors](https://github.com/KotatsuApp/Kotatsu/graphs/contributors).
-
-This is an independently maintained Linux fork/port. Kon is not published by, affiliated with, or endorsed by AppFuton or Kotatsu. Upstream copyright and license notices are retained. This modified desktop distribution is licensed under **GNU GPL-3.0-only**; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+Kon is independently maintained. It is not published by, affiliated with, sponsored by, or endorsed by AppFuton or Kotatsu. Upstream copyright and license notices are retained. This modified desktop distribution is licensed under **GNU GPL-3.0-only**; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
 
 ## Current desktop features
 
@@ -24,7 +18,7 @@ This is an independently maintained Linux fork/port. Kon is not published by, af
 | --- | --- |
 | Manga discovery | Kon's JVM-compatible parser bundle for source selection, search, details, chapter lists, and remote pages; the GTK shell exposes parser-advertised genre, state, rating, type, demographic, year, and author filters where supported. |
 | Background downloads | Persistent manga and novel chapter queues, page progress, pause, resume, retry, removal, interrupted-task recovery, manga CBZ output, and novel EPUB output. |
-| Manga reader | Paged, double-page, and Webtoon layouts; LTR/RTL; keyboard and tap navigation; pinch/double-tap zoom; light, sepia, dark, and AMOLED palettes. |
+| Manga reader | GTK reader with keyboard/page navigation, configurable tap zones, crop/rotation/fit, light/sepia/dark/AMOLED palettes, software E-Ink tones, and double-click zoom. Advanced paged/double-page/Webtoon layout and orientation behavior remain in the Compose compatibility workspace. |
 | Local library and history | Desktop favorites, progress, custom categories, pinned favorites, category filters, imported files, and offline reading. |
 | Local reader formats | CBZ, PDF, and EPUB. |
 | Light novels | Thirteen built-in source adapters, catalogue/search, details, chapter lists, GTK-native include/exclude genre filters where supplied by the source, Pango typography, local eSpeak TTS controls, and offline EPUB downloads. |
@@ -63,7 +57,7 @@ The Gradle wrapper is included. Android Studio and the Android SDK are not requi
 
 ~~~bash
 git clone https://github.com/allen-s-projects-D/Futon-desktop.git
-cd Kon-desktop
+cd Futon-desktop
 
 # Unit tests and static checks
 ./gradlew --no-daemon test check
@@ -141,7 +135,7 @@ On ARM64, install `kon-linux-aarch64.flatpak` instead. Remove it with:
 flatpak uninstall --user io.github.landwarderer.kon
 ~~~
 
-The Flatpak uses the GNOME 50 platform runtime, does not request blanket home-directory access, and selects files through XDG document-portal grants. Kon stores application data in its Flatpak-specific XDG data directory and uses the XDG Secret portal for optional keyring persistence.
+The Flatpak uses the GNOME 50 platform runtime, does not request blanket home-directory access, and selects files through XDG document-portal grants. It receives read-only access to the old Futon Flatpak data directory for one-time migration. Kon stores new application data in its own Flatpak-specific XDG data directory and uses the XDG Secret portal for optional keyring persistence.
 
 ### Run the portable tar archive
 
@@ -231,7 +225,7 @@ Kon now starts in a GTK4/Libadwaita-native shell while retaining the existing Co
 - **Notifications:** host sessions use the Freedesktop notification D-Bus service; Flatpak uses the notification portal. `notify-send` is a compatibility fallback.
 - **Credentials:** host sessions use Secret Service through `secret-tool`; Flatpak uses the XDG Secret portal through the GNOME 50 runtime. Availability checks inspect the relevant D-Bus service/interface rather than looking for an existing Kon item, so a new empty keyring can still be used. When the portal/keyring is unavailable or locked, persistence fails safely and Kon keeps credentials only for the running process; no plaintext credential file is written.
 - **Background downloads:** optional systemd user timer/service installation supports persistent timers, service status, next-run information, last result, and logout lingering where permitted. Flatpak cannot install a host systemd user service.
-- **Desktop launch:** supported PDF, EPUB, and CBZ MIME types, file-open arguments, an import action, launcher actions, application icon, and AppStream metadata are included in the Linux assets. Kon registers the `kon://` URL scheme. Version 1 supports `kon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz` for a local CBZ/PDF/EPUB and `kon://library?item=ITEM_ID` for an existing imported local-library item. Links cannot fetch remote URLs or execute commands.
+- **Desktop launch:** supported PDF, EPUB, and CBZ MIME types, file-open arguments, an import action, launcher actions, application icon, and AppStream metadata are included in the Linux assets. Kon registers the `kon://` URL scheme and retains the old `futon://` scheme as a compatibility alias. Version 1 supports `kon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz` for a local CBZ/PDF/EPUB and `kon://library?item=ITEM_ID` for an existing imported local-library item. Links cannot fetch remote URLs or execute commands.
 
 The following are still not complete and must not be mistaken for native integration:
 
