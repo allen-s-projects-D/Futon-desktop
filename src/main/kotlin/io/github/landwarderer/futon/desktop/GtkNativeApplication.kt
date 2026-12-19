@@ -24,6 +24,7 @@ import io.github.gardencompose.gtk.components.Switch
 import io.github.gardencompose.gtk.components.VerticalBox
 import io.github.gardencompose.modifier.Modifier
 import io.github.gardencompose.modifier.expand
+import io.github.gardencompose.modifier.margin
 import io.github.gardencompose.modifier.sensitive
 import io.github.gardencompose.gtk.ImageSource
 import io.github.landwarderer.futon.desktop.data.DesktopLibraryItem
@@ -34,12 +35,15 @@ import io.github.landwarderer.futon.desktop.download.DesktopDownloadPolicyStore
 import io.github.landwarderer.futon.desktop.download.DesktopDownloadStatus
 import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionCandidate
 import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionManager
+import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryEntry
+import io.github.landwarderer.futon.desktop.extensions.DesktopExtensionRepositoryManager
 import io.github.landwarderer.futon.desktop.media.DesktopImageDecoder
 import io.github.landwarderer.futon.desktop.media.DesktopMediaService
 import io.github.landwarderer.futon.desktop.novel.DesktopNovel
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelChapter
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelDetails
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelSearchOptions
+import io.github.landwarderer.futon.desktop.novel.DesktopNovelFilterOptions
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelService
 import io.github.landwarderer.futon.desktop.novel.DesktopNovelSortOrder
 import io.github.landwarderer.futon.desktop.novel.download.DesktopNovelDownloadManager
@@ -52,6 +56,11 @@ import io.github.landwarderer.futon.desktop.source.NetscapeCookieImporter
 import io.github.landwarderer.futon.desktop.platform.LinuxDesktopDisplayDiagnostics
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettings
 import io.github.landwarderer.futon.desktop.reader.DesktopReaderSettingsStore
+import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettings
+import io.github.landwarderer.futon.desktop.reader.DesktopNovelReaderSettingsStore
+import io.github.landwarderer.futon.desktop.reader.DesktopSpeechService
+import io.github.landwarderer.futon.desktop.reader.DesktopEInkRenderer
+import io.github.landwarderer.futon.desktop.reader.DesktopEInkHardwareController
 import io.github.landwarderer.futon.desktop.sync.DesktopConflictResolution
 import io.github.landwarderer.futon.desktop.sync.DesktopSyncRepository
 import io.github.landwarderer.futon.desktop.tracking.DesktopScrobblingManager
@@ -81,9 +90,33 @@ import org.koitharu.kotatsu.parsers.MangaParser
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaChapter
 import org.koitharu.kotatsu.parsers.model.MangaListFilter
+import org.koitharu.kotatsu.parsers.model.MangaListFilterCapabilities
+import org.koitharu.kotatsu.parsers.model.MangaListFilterOptions
+import org.koitharu.kotatsu.parsers.model.MangaTag
+import org.koitharu.kotatsu.parsers.model.ContentRating
+import org.koitharu.kotatsu.parsers.model.ContentType
+import org.koitharu.kotatsu.parsers.model.Demographic
+import org.koitharu.kotatsu.parsers.model.MangaState
 import org.koitharu.kotatsu.parsers.model.MangaSource
 import org.koitharu.kotatsu.parsers.model.ParserMangaSource
 import org.koitharu.kotatsu.parsers.model.SortOrder
+
+private fun escapePangoMarkup(value: String): String = value
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+    .replace("'", "&apos;")
+
+private fun renderReaderBytes(bytes: ByteArray?, settings: DesktopReaderSettings): ByteArray? {
+    if (bytes == null) return null
+    if (!settings.einkMode) return bytes
+    val decoded = DesktopImageDecoder.decode(bytes) ?: return bytes
+    val rendered = DesktopEInkRenderer.render(decoded, settings.einkToneLevels)
+    val output = ByteArrayOutputStream()
+    check(ImageIO.write(rendered, "png", output)) { "Unable to encode the software E-Ink page." }
+    return output.toByteArray()
+}
 
 private enum class NativeSection(val title: String, val description: String) {
     HOME("Home", "Your reading workspace"),
@@ -137,9 +170,13 @@ private fun GtkNativeWorkspace(
         DesktopNovelDownloadManager(novelService, libraryStore)
     }
     val extensionManager = remember { DesktopExtensionManager() }
+    val extensionRepositoryManager = remember { DesktopExtensionRepositoryManager() }
+    val extensionRepositoryState by extensionRepositoryManager.state.collectAsState()
     val syncRepository = remember { DesktopSyncRepository() }
     val downloadPolicyStore = remember { DesktopDownloadPolicyStore() }
     val readerSettingsStore = remember { DesktopReaderSettingsStore() }
+    val novelReaderSettingsStore = remember { DesktopNovelReaderSettingsStore() }
+    val speechService = remember { DesktopSpeechService() }
     var scrobblingManager by remember { mutableStateOf<DesktopScrobblingManager?>(null) }
     val downloadQueue by downloadManager.state.collectAsState()
     val novelDownloadQueue by novelDownloadManager.state.collectAsState()
@@ -189,9 +226,23 @@ private fun GtkNativeWorkspace(
     var mangaSearchResults by remember { mutableStateOf<List<Manga>>(emptyList()) }
     var selectedMangaDetails by remember { mutableStateOf<Manga?>(null) }
     var isDiscoverBusy by remember { mutableStateOf(false) }
+    var mangaFilterOptions by remember { mutableStateOf<MangaListFilterOptions?>(null) }
+    var mangaFilterCapabilities by remember { mutableStateOf<MangaListFilterCapabilities?>(null) }
+    var mangaFilterLoading by remember { mutableStateOf(false) }
+    var mangaIncludedTags by remember { mutableStateOf<Set<MangaTag>>(emptySet()) }
+    var mangaExcludedTags by remember { mutableStateOf<Set<MangaTag>>(emptySet()) }
+    var mangaStates by remember { mutableStateOf<Set<MangaState>>(emptySet()) }
+    var mangaRatings by remember { mutableStateOf<Set<ContentRating>>(emptySet()) }
+    var mangaTypes by remember { mutableStateOf<Set<ContentType>>(emptySet()) }
+    var mangaDemographics by remember { mutableStateOf<Set<Demographic>>(emptySet()) }
+    var mangaAuthor by remember { mutableStateOf("") }
+    var mangaYearFrom by remember { mutableStateOf("") }
+    var mangaYearTo by remember { mutableStateOf("") }
     var selectedNovelSourceIndex by remember { mutableStateOf(0) }
     var novelSearchQuery by remember { mutableStateOf("") }
     var novelSearchOptions by remember { mutableStateOf(DesktopNovelSearchOptions()) }
+    var novelFilterOptions by remember { mutableStateOf(DesktopNovelFilterOptions()) }
+    var novelFilterLoading by remember { mutableStateOf(false) }
     var novelSearchResults by remember { mutableStateOf<List<DesktopNovel>>(emptyList()) }
     var selectedNovelDetails by remember { mutableStateOf<DesktopNovelDetails?>(null) }
     var nativeNovelChapterIndex by remember { mutableStateOf<Int?>(null) }
@@ -202,7 +253,9 @@ private fun GtkNativeWorkspace(
     var nativeReaderPageIndex by remember { mutableStateOf(0) }
     var nativeReaderTotalPages by remember { mutableStateOf(0) }
     var nativeReaderImageBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var nativeReaderSourceImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderText by remember { mutableStateOf<String?>(null) }
+    var nativeReaderControlsVisible by remember { mutableStateOf(true) }
     var nativeReaderLoading by remember { mutableStateOf(false) }
     var nativeReaderManga by remember { mutableStateOf<Manga?>(null) }
     var nativeReaderChapter by remember { mutableStateOf<MangaChapter?>(null) }
@@ -249,6 +302,13 @@ private fun GtkNativeWorkspace(
     var trackingError by remember { mutableStateOf<String?>(null) }
     var downloadPolicy by remember { mutableStateOf(DesktopDownloadPolicy()) }
     var nativeReaderSettings by remember { mutableStateOf(DesktopReaderSettings()) }
+    var nativeNovelReaderSettings by remember { mutableStateOf(DesktopNovelReaderSettings()) }
+    var novelSettingsBusy by remember { mutableStateOf(false) }
+    var speechAvailable by remember { mutableStateOf(false) }
+    var speechSpeed by remember { mutableStateOf(DesktopSpeechService.DEFAULT_SPEED) }
+    var einkHardwareAvailable by remember { mutableStateOf(false) }
+    var repositoryUrl by remember { mutableStateOf("") }
+    var repositoryCandidate by remember { mutableStateOf<DesktopExtensionCandidate?>(null) }
     var displayDiagnostics by remember { mutableStateOf<List<String>>(emptyList()) }
     var settingsLoaded by remember { mutableStateOf(false) }
     var settingsBusy by remember { mutableStateOf(false) }
