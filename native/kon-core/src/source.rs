@@ -105,10 +105,16 @@ pub struct MultiSourceSearchResult {
     pub failures: Vec<SourceSearchFailure>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct SourceRegistry {
     sources: Arc<RwLock<BTreeMap<SourceId, Arc<dyn MangaSource>>>>,
     concurrency_limit: usize,
+}
+
+impl Default for SourceRegistry {
+    fn default() -> Self {
+        Self::new(4)
+    }
 }
 
 impl SourceRegistry {
@@ -300,7 +306,7 @@ fn validate_source_results(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::{ContentRating, MetadataOrigin};
+    use crate::library::ContentRating;
     use std::collections::BTreeMap;
 
     struct FakeSource {
@@ -371,6 +377,12 @@ mod tests {
             },
             failing,
         })
+    }
+
+    #[test]
+    fn default_registry_has_a_nonzero_bounded_concurrency_limit() {
+        let registry = SourceRegistry::default();
+        assert_eq!(registry.concurrency_limit, 4);
     }
 
     #[tokio::test]
