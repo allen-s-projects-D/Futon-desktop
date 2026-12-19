@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to Futon Desktop
+description: Suggest an improvement to Kon Desktop
 labels: [enhancement]
 body:
   - type: textarea
