@@ -98,7 +98,7 @@ private fun GtkNativeWorkspace(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    startLegacyWorkspace(arguments.toList())
+                    startLegacyWorkspace(*arguments)
                 }
             } catch (failure: CancellationException) {
                 throw failure
