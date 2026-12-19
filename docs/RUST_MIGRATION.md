@@ -116,3 +116,14 @@ updates, opaque item upserts and acknowledged tombstone removal execute in one i
 SQLite transaction. This allows a repeated pull after a process crash to remain idempotent.
 The sync coordinator still needs to commit the merged recognized snapshot and its checkpoint
 as a single higher-level operation before full sync parity is complete.
+
+
+## Full sync orchestration
+
+The Rust sync coordinator serializes sync attempts, restores an account-scoped encrypted
+snapshot/checkpoint, downloads a changed remote snapshot, applies granular item deltas,
+and retries optimistic snapshot-version conflicts. It writes the merged snapshot, cursor,
+bookmark baseline, opaque encrypted records and acknowledged tombstone removals in one
+SQLCipher transaction after the remote snapshot upload succeeds. This gives the client an
+idempotent retry boundary after process interruption. Shared Android fixtures and a live
+test-account round trip remain mandatory before removing Kotlin sync.

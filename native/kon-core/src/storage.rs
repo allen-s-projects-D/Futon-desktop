@@ -548,7 +548,7 @@ impl LibraryDatabase {
                     |row| row.get::<_, String>(0),
                 )
                 .optional()?
-                .map(|document| serde_json::from_str(&document).map_err(Into::into))
+                .map(|document| serde_json::from_str(&document).map_err(KonError::from))
                 .transpose()
         })
         .await
@@ -1429,6 +1429,7 @@ mod tests {
                     last_sync_timestamp: 0,
                     known_bookmark_ids: BTreeSet::new(),
                 },
+                VaultSnapshotDocument::default(),
                 Vec::new(),
                 Vec::new(),
             )

@@ -8,7 +8,9 @@ use crate::sync::account::{SyncAccountService, SyncSession, SyncSnapshotDownload
 use crate::sync::granular::{SyncGranularRepository, SyncTombstone, merge_snapshots};
 use crate::sync::snapshot::VaultSnapshotDocument;
 use crate::{KonError, Result};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::Mutex;
 
 const MAX_SNAPSHOT_CONFLICT_RETRIES: usize = 3;
 
@@ -27,6 +29,7 @@ pub struct SyncCoordinator {
     accounts: SyncAccountService,
     granular: SyncGranularRepository,
     database: LibraryDatabase,
+    sync_lock: Arc<Mutex<()>>,
 }
 
 impl SyncCoordinator {
@@ -35,10 +38,16 @@ impl SyncCoordinator {
         granular: SyncGranularRepository,
         database: LibraryDatabase,
     ) -> Self {
-        Self { accounts, granular, database }
+        Self {
+            accounts,
+            granular,
+            database,
+            sync_lock: Arc::new(Mutex::new(())),
+        }
     }
 
     pub async fn synchronize(&self, session: &SyncSession) -> Result<SyncReport> {
+        let _sync_guard = self.sync_lock.lock().await;
         let server_url = session.server_url.clone();
         let user_id = session.user_id.clone();
 
