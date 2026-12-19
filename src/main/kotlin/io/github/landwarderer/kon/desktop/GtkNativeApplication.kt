@@ -1102,8 +1102,9 @@ private fun GtkNativeWorkspace(
     }
 
     fun changeNativeReaderPage(pageIndex: Int) {
+        if (nativeReaderLoading || pageIndex !in 0 until nativeReaderTotalPages) return
         val normalizedPage = DesktopReaderLayout.normalizePageIndex(pageIndex, nativeReaderSettings)
-        if (nativeReaderLoading || normalizedPage !in 0 until nativeReaderTotalPages) return
+        if (normalizedPage !in 0 until nativeReaderTotalPages) return
         nativeReaderZoomed = false
         val localItem = nativeReaderItem
         if (localItem == null && nativeReaderChapter == null) return
