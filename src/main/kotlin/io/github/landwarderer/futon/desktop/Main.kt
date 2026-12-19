@@ -251,7 +251,7 @@ fun main(args: Array<String>) {
     }
     if (args.contains("--help") || args.contains("-h")) {
         println("Futon Desktop 10.0.0")
-        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--import-file] [FILE|file://URI|futon://LINK...]")
+        println("Usage: futon [--version] [--help] [--diagnostics] [--background-download-worker] [--legacy-ui] [--gtk-smoke-test] [--import-file] [FILE|file://URI|futon://LINK...]")
         return
     }
     if (args.contains("--background-download-worker")) {
@@ -259,6 +259,14 @@ fun main(args: Array<String>) {
         return
     }
     val launchRequest = DesktopDeepLinks.fromArguments(args)
+    if (args.contains("--legacy-ui") || !System.getProperty("os.name", "").contains("linux", ignoreCase = true)) {
+        runLegacyComposeDesktop(launchRequest)
+    } else {
+        runGtkNativeApplication(args, launchRequest)
+    }
+}
+
+private fun runLegacyComposeDesktop(launchRequest: io.github.landwarderer.futon.desktop.platform.DesktopLaunchRequest) {
     application {
         Window(
             onCloseRequest = ::exitApplication,

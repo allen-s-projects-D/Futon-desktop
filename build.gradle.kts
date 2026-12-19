@@ -1,22 +1,27 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
-    kotlin("jvm") version "2.2.10"
-    kotlin("plugin.compose") version "2.2.10"
-    kotlin("plugin.serialization") version "2.2.10"
-    id("org.jetbrains.compose") version "1.13.0"
+    kotlin("jvm") version "2.3.0"
+    kotlin("plugin.compose") version "2.3.0"
+    kotlin("plugin.serialization") version "2.3.0"
+    id("org.jetbrains.compose") version "1.10.0"
 }
 
 group = "io.github.landwarderer"
 version = "10.0.0"
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
 }
 
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+
+    // Native GTK4 and Libadwaita widget toolkit.
+    implementation("io.github.gardencompose:core:1.0.1")
+    implementation("io.github.gardencompose:gtk:1.0.1")
+    implementation("io.github.gardencompose:adw:1.0.1")
 
     // D-Bus for XDG portals, desktop notifications, and Linux keyring discovery.
     implementation("com.github.hypfvieh:dbus-java-core:5.2.2")
@@ -55,13 +60,14 @@ dependencies {
     implementation("com.twelvemonkeys.imageio:imageio-xwd:3.15.3")
     implementation("org.adelheid:leblon-imageio-avif:0.3.0")
 
-    testImplementation("org.jetbrains.kotlin:kotlin-test:2.2.10")
+    testImplementation("org.jetbrains.kotlin:kotlin-test:2.3.0")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
 }
 
 compose.desktop {
     application {
         mainClass = "io.github.landwarderer.futon.desktop.MainKt"
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
 
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm)
@@ -98,6 +104,10 @@ compose.desktop {
     }
 }
 
+
+tasks.withType<JavaExec>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnitPlatform()

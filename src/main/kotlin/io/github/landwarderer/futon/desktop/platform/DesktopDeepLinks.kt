@@ -93,7 +93,7 @@ object DesktopDeepLinks {
                 argument == "--import-file" -> openFileDialog = true
                 argument.startsWith("--") -> Unit
                 argument.startsWith("$SCHEME:", ignoreCase = true) -> when (val target = parse(argument)) {
-                    is DesktopLaunchTarget.OpenFile -> files += target.path
+                    is DesktopLaunchTarget.OpenFile -> files.add(target.path)
                     is DesktopLaunchTarget.OpenLibraryItem -> {
                         require(libraryItemId == null || libraryItemId == target.itemId) {
                             "A Futon launch can open only one library item at a time."

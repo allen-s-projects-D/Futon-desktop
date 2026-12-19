@@ -4,9 +4,9 @@ Futon Desktop is a standalone PC application. The repository root is the applica
 
 ## Product and architecture boundaries
 
-- Application: Kotlin/JVM + Compose Desktop.
+- Application: Kotlin/JVM with a GTK4/Libadwaita-native Linux shell and a Compose Desktop compatibility workspace.
 - Current packaging target: Linux x86-64 and ARM64.
-- Build/runtime JDK: 21. Kotlin bytecode is configured for the project's selected JVM toolchain.
+- Build/runtime JDK: 25. Kotlin bytecode is configured for the project's selected JVM toolchain.
 - There is no Android app module, Android SDK, Android framework dependency, Android manifest, Android lifecycle, or Android Gradle plugin in this repository. `androidx.compose.*` imports are permitted because Compose Multiplatform uses that namespace; Android-only AndroidX libraries are not.
 - Do not copy Android Activities, Fragments, Services, ViewModels, Hilt modules, Room DAOs, WorkManager workers, Android resources, Android-only AndroidX components, or Android build configuration into this project. Compose Multiplatform UI/runtime artifacts under `androidx.compose.*` are allowed.
 - Keep desktop implementations under `src/main/kotlin/io/github/landwarderer/futon/desktop/`.
@@ -17,13 +17,14 @@ Futon Desktop is a standalone PC application. The repository root is the applica
 
 ## Build and test
 
-Use JDK 21 and the Gradle wrapper:
+Use JDK 25 and the Gradle wrapper:
 
 ```bash
 ./gradlew --no-daemon test check
 ./gradlew --no-daemon run
 ./gradlew --no-daemon createDistributable
-./gradlew --no-daemon packageDeb packageRpm
+./gradlew --no-daemon createDistributable
+bash scripts/package-linux-native.sh 10.0.0
 ```
 
 The Linux CI workflow additionally assembles AppImage, Flatpak, and portable tar.gz artifacts and runs CLI/package smoke checks.
@@ -44,6 +45,6 @@ The Linux CI workflow additionally assembles AppImage, Flatpak, and portable tar
 
 - Add or update JVM unit tests for changed behavior.
 - Run `./gradlew test check`.
-- For packaging, run `./gradlew createDistributable packageDeb packageRpm`.
+- For packaging, run `./gradlew createDistributable` followed by `bash scripts/package-linux-native.sh 10.0.0`.
 - Shell scripts must pass `bash -n` and their corresponding script tests.
 - Hardware-dependent E-Ink refresh quality must be called unverified unless tested on the actual reader.

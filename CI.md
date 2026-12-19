@@ -4,7 +4,7 @@ The `Linux desktop` workflow is the only application build workflow in this repo
 
 ## Local verification
 
-Requirements: JDK 21, Gradle wrapper, Linux x86-64 or ARM64, and network access to Maven/Gradle repositories.
+Requirements: JDK 25, Gradle wrapper, Linux x86-64 or ARM64, and network access to Maven/Gradle repositories.
 
 ```bash
 bash -n scripts/verify-linux-install.sh
@@ -12,14 +12,19 @@ bash -n scripts/linux-device-smoke.sh
 bash -n scripts/tests/linux-device-smoke-test.sh
 bash -n scripts/tests/verify-suwayomi-runtime-test.sh
 bash -n scripts/tests/linux-desktop-integration-test.sh
+bash -n scripts/tests/linux-native-ui-smoke-test.sh
+bash -n scripts/verify-linux-desktop-session.sh
+bash -n scripts/package-linux-native.sh
 bash scripts/tests/linux-device-smoke-test.sh
 bash scripts/tests/verify-suwayomi-runtime-test.sh
 bash scripts/tests/linux-desktop-integration-test.sh
+bash scripts/tests/linux-native-ui-smoke-test.sh
 ./gradlew --no-daemon test check
-./gradlew --no-daemon createDistributable packageDeb packageRpm
+./gradlew --no-daemon createDistributable
+bash scripts/package-linux-native.sh 10.0.0
 ```
 
-The GitHub Actions matrix targets Ubuntu 24.04 x86-64 and ARM64. It additionally builds AppImage, Flatpak, and a portable tar.gz and smoke-tests supported package formats. Desktop entries and AppStream metadata are validated when the corresponding validators are installed; the integration script always checks required assets, MIME declarations, portal use and Flatpak permissions.
+The GitHub Actions matrix targets Ubuntu 26.04 x86-64 and ARM64 with JDK 25, GTK 4.22, and Libadwaita 1.9. It builds DEB/RPM packages with native GTK/Adw dependencies, a GNOME 50 Flatpak, AppImage and portable archives. X11 and Weston headless-Wayland smoke tests exercise the GTK shell. Debian testing, Fedora and openSUSE container tests perform package upgrades, removal, and user-data retention checks.
 
 ## What CI cannot prove
 

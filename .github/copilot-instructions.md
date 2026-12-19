@@ -4,8 +4,8 @@ This repository contains only the independent Futon PC client.
 
 ## Build identity
 
-- Language/UI: Kotlin/JVM + Compose Desktop.
-- Runtime: JDK 21.
+- Language/UI: Kotlin/JVM; GTK4/Libadwaita is the native Linux UI shell and Compose Desktop is the compatibility workspace.
+- Runtime: JDK 25.
 - Root project is the app. Use `./gradlew` from the repository root.
 - Current Linux packages: Debian, RPM, AppImage, Flatpak, and portable tar.gz for x86-64 and ARM64.
 - Do not add an Android application module or Android Gradle plugin. Android SDK/AndroidX are not build prerequisites.
@@ -33,7 +33,8 @@ This repository contains only the independent Futon PC client.
 ```bash
 ./gradlew --no-daemon test check
 ./gradlew --no-daemon run
-./gradlew --no-daemon createDistributable packageDeb packageRpm
+./gradlew --no-daemon createDistributable
+bash scripts/package-linux-native.sh 10.0.0
 bash -n scripts/*.sh
 bash scripts/tests/linux-device-smoke-test.sh
 bash scripts/tests/verify-suwayomi-runtime-test.sh

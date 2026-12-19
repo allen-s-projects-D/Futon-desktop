@@ -1,8 +1,8 @@
 # Futon Desktop for Linux
 
-Futon Desktop is an independent PC application built with Kotlin/JVM and Compose Desktop. It owns its application code, dependency graph, storage, build, tests, runtime, and packaging. It does not compile, import, or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. Compose Multiplatform APIs under `androidx.compose.*` are used by the desktop UI and are not Android runtime dependencies. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
+Futon Desktop is an independent Linux PC application built with Kotlin/JVM. Its Linux entry shell uses native GTK4 and Libadwaita widgets through Garden Compose; the original Compose Desktop workspace remains available as a compatibility interface while the reader, discovery, downloads, sync, and settings screens are migrated. It does not compile or embed Futon Android code, Android framework components, Android-only AndroidX libraries, or an Android application module. It includes manga and light-novel discovery, a persistent offline download queue, desktop readers, source authentication, a signed JVM extension API, tracking integrations, and optional encrypted phone sync.
 
-> **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 24.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
+> **Development build — not complete mobile-client feature parity.** The desktop port now implements the core behavior in the parity areas listed below, but some advanced Android behavior and platform-specific features remain unported. The packaging workflow targets Linux x86-64 and ARM64 on Ubuntu 26.04. No package can be guaranteed to run on every distribution, libc, CPU architecture, or desktop environment.
 
 ## Current desktop features
 
@@ -27,7 +27,7 @@ Desktop extensions are JVM code and execute with the same user permissions as Fu
 
 ## Linux compatibility and packages
 
-The current workflow matrix is configured to build on **Ubuntu 24.04 x86-64 and Ubuntu 24.04 ARM64** and generate:
+The current workflow matrix builds on **Ubuntu 26.04 x86-64 and Ubuntu 26.04 ARM64** and generates:
 
 - Debian package (.deb).
 - RPM package (.rpm).
@@ -41,7 +41,7 @@ GitHub Actions artifacts are temporary (currently 14-day retention), not a stabl
 
 ## Build and test from source
 
-Requirements: Linux x86-64 or ARM64, JDK 21, network access to Gradle repositories, and a graphical X11 or Wayland session with compatible host graphics libraries.
+Requirements: Linux x86-64 or ARM64, JDK 25, GTK 4.22+, Libadwaita 1.9+, GTK/Adw GObject Introspection typelibs, and network access to Gradle repositories.
 
 The Gradle wrapper is included. Android Studio and the Android SDK are not required for the standalone desktop build.
 
@@ -55,11 +55,14 @@ cd Futon-desktop
 # Run from source
 ./gradlew run
 
-# Build application image and Debian/RPM packages
-./gradlew createDistributable packageDeb packageRpm
+# Build the self-contained JVM application image
+./gradlew createDistributable
+
+# Assemble DEB and RPM packages with GTK/Libadwaita runtime requirements
+bash scripts/package-linux-native.sh 10.0.0
 ~~~
 
-The application image is under build/compose/binaries/main/app/. Debian and RPM packages are generated under build/compose/binaries/main/deb/ and build/compose/binaries/main/rpm/.
+The application image is under build/compose/binaries/main/app/. Debian and RPM packages are generated under build/compose/binaries/main/deb/ and build/compose/binaries/main/rpm/. DEB/RPM packages declare GTK 4.22+, Libadwaita 1.9+, and the matching GTK/Adw typelibs. AppImage and portable archives use the system GTK/Libadwaita runtime; they are not self-contained GTK distributions.
 
 ### Install a Debian package
 
@@ -100,7 +103,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 ./futon-linux-x86_64.AppImage
 
 ### Install the Flatpak bundle
 
-Download `futon-linux-x86_64.flatpak` for x86-64 or `futon-linux-aarch64.flatpak` for ARM64 from the workflow artifact. The Flathub remote supplies the Freedesktop runtime:
+Download `futon-linux-x86_64.flatpak` for x86-64 or `futon-linux-aarch64.flatpak` for ARM64 from the workflow artifact. The Flathub remote supplies the GNOME 50 runtime (GTK 4.22 and Libadwaita 1.9):
 
 ~~~bash
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
@@ -114,7 +117,7 @@ On ARM64, install `futon-linux-aarch64.flatpak` instead. Remove it with:
 flatpak uninstall --user io.github.landwarderer.futon
 ~~~
 
-The Flatpak does not request blanket home-directory access. Local files are selected through the XDG document portal, and their portal grants are used for the selected documents. Futon stores application data in its Flatpak-specific XDG data directory and uses the Secret Service D-Bus interface for optional credential persistence.
+The Flatpak uses the GNOME 50 platform runtime, does not request blanket home-directory access, and selects files through XDG document-portal grants. Futon stores application data in its Flatpak-specific XDG data directory and uses the XDG Secret portal for optional keyring persistence.
 
 ### Run the portable tar archive
 
@@ -190,25 +193,25 @@ The Flatpak bundle does not request unrestricted home-directory access. File imp
 
 ## Automated verification
 
-The Linux workflow runs desktop unit tests and checks, builds the jpackage app image, creates Debian and RPM packages, assembles the portable tar archive, builds a Flatpak bundle and an AppImage, then uploads all artifacts. The workflow matrix targets Ubuntu 24.04 x86-64 and ARM64 with JDK 21. A successful CI run verifies a build pipeline on the corresponding runner, not installation on every Linux distribution.
+The Linux workflow targets Ubuntu 26.04 x86-64 and ARM64 with JDK 25. It runs unit tests, X11 and Weston headless-Wayland GTK smoke tests, builds the jpackage app image and GNOME 50 Flatpak, creates AppImage and portable archive builds, and packages DEB/RPM with native GTK/Libadwaita and typelib dependencies. It upgrades 9.9.9 packages to 10.0.0 and checks desktop registration, removal, and user-data retention in Debian testing, Fedora, and openSUSE containers. A successful CI run still does not replace a real workstation test.
 
 ## Linux desktop integration status
 
-The desktop app now integrates with Linux desktop services while retaining a shared Compose UI:
+The Linux application now starts in a GTK4/Libadwaita-native shell while retaining the existing Compose workspace as a compatibility path for screens not yet migrated:
 
 - **File selection:** Linux open/save dialogs use `xdg-desktop-portal` FileChooser. The portal backend supplies the desktop-native chooser (for example, GTK on GNOME or Qt on KDE Plasma), and file access is limited to selected document grants inside Flatpak. Non-sandboxed minimal sessions retain a fallback chooser.
 - **Notifications:** host sessions use the Freedesktop notification D-Bus service; Flatpak uses the notification portal. `notify-send` is a compatibility fallback.
-- **Credentials:** host sessions use Secret Service through `secret-tool`; Flatpak uses the XDG Secret portal through the Freedesktop 26.08 runtime. Availability checks inspect the relevant D-Bus service/interface rather than looking for an existing Futon item, so a new empty keyring can still be used. When the portal/keyring is unavailable or locked, persistence fails safely and Futon keeps credentials only for the running process; no plaintext credential file is written.
+- **Credentials:** host sessions use Secret Service through `secret-tool`; Flatpak uses the XDG Secret portal through the GNOME 50 runtime. Availability checks inspect the relevant D-Bus service/interface rather than looking for an existing Futon item, so a new empty keyring can still be used. When the portal/keyring is unavailable or locked, persistence fails safely and Futon keeps credentials only for the running process; no plaintext credential file is written.
 - **Background downloads:** optional systemd user timer/service installation supports persistent timers, service status, next-run information, last result, and logout lingering where permitted. Flatpak cannot install a host systemd user service.
 - **Desktop launch:** supported PDF, EPUB, and CBZ MIME types, file-open arguments, an import action, launcher actions, application icon, and AppStream metadata are included in the Linux assets. Futon registers the `futon://` URL scheme. Version 1 supports `futon://open?path=%2Fabsolute%2Fpath%2Fbook.cbz` for a local CBZ/PDF/EPUB and `futon://library?item=ITEM_ID` for an existing imported local-library item. Links cannot fetch remote URLs or execute commands.
 
 The following are still not complete and must not be mistaken for native integration:
 
-- **Toolkit:** most screens and controls are still Compose Desktop components, not GTK4/libadwaita widgets. A complete native GTK UI requires a separate UI-layer migration.
-- **Wayland and scaling:** the app reports its active session, display topology, and scale hints for diagnostics, but full native Wayland behavior, per-monitor HiDPI transitions, and fractional scaling have not been proven on real compositors.
-- **Accessibility:** the current Compose Desktop Linux stack does not provide the required Linux accessibility bridge. Reliable AT-SPI exposure and screen-reader operation remain blocked on moving to a UI toolkit with a supported accessibility implementation.
-- **Desktop coverage:** XDG portals allow GNOME and Plasma backends to provide their own dialogs and notifications, but the app has not yet been physically validated across GNOME, KDE Plasma, Xfce, Cinnamon, and other desktop environments.
-- **Package lifecycle:** CI verifies the generated packages and selected install/uninstall flows. Cross-distribution in-place upgrade, user-data retention, desktop database refresh, and removal behavior still need broader testing.
+- **Toolkit:** the Linux entry shell, Home, and local-library workflows are native GTK4/Libadwaita widgets. Discover, Downloads, Extensions, Tracking, Phone Sync, Settings, and the complete reader still use the Compose compatibility workspace and must be migrated individually.
+- **Wayland and scaling:** the native shell uses GDK's Wayland backend when the session is Wayland; GDK handles compositor scale information and fractional scaling. CI runs X11 at 2x and a headless Weston Wayland smoke test. Mixed-DPI monitor moves and fractional-scale presentation still require real GNOME/Plasma/wlroots sessions. The compatibility window remains on Compose/Skiko.
+- **Accessibility:** native GTK controls use GTK accessibility roles/actions and AT-SPI. CI starts GTK's test accessibility backend, but Orca announcements, high contrast, focus order, and the remaining Compose compatibility screens still need actual desktop screen-reader testing.
+- **Desktop coverage:** automated tests run generic X11 and Weston Wayland sessions. Real GNOME, KDE Plasma, Xfce, Cinnamon, and wlroots portal/theme/accessibility behavior remains a manual test; use docs/LINUX_DESKTOP_VALIDATION.md.
+- **Package lifecycle:** CI creates distinct 9.9.9 and 10.0.0 DEB/RPM packages and exercises upgrades, launcher registration, removal, and persistence of ~/.local/share/futon in Debian testing, Fedora, and openSUSE. Other distro releases still need testing.
 
 ## Platform and integration boundaries
 

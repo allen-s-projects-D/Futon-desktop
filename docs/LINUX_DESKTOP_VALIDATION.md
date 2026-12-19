@@ -1,0 +1,40 @@
+# Linux desktop session validation
+
+The automated workflow checks native GTK startup under X11/Xvfb and under a headless Weston Wayland compositor. These tests do not simulate a complete desktop environment, a physical mixed-DPI monitor setup, or an interactive screen-reader session.
+
+## GNOME 50 (Wayland)
+
+- Launch Futon from the application grid. Verify the native Libadwaita window, decorations, app icon, and application ID.
+- Import CBZ, PDF, and EPUB files through the document portal and open each in the compatibility reader.
+- Open futon://open links and futon://library links from another application.
+- Move the window between a 100% and fractional-scale monitor. Verify text, icons, pointer, and touch targets before and after moving.
+- Test keyboard-only navigation through the sidebar, Home, Library, import, and compatibility hand-off.
+- Enable Orca and verify window title, sidebar labels, button names, focus order, status messages, and import completion announcements.
+- Test high contrast, dark/light preference changes, notifications, and portal file access.
+
+## KDE Plasma 6 (Wayland)
+
+- Install the GTK runtime and KDE portal backend. Confirm the chooser uses the Plasma portal backend.
+- Verify the GTK shell launches under Wayland without forcing XWayland.
+- Test fractional scaling and moving between monitors with different scale factors.
+- Check GTK/Libadwaita theme, icons, pointer size, drag/drop, file URI and Futon URL handling.
+- Verify AT-SPI exposure and Orca navigation through the GTK shell and compatibility workspace.
+
+## Xfce (X11) and Cinnamon
+
+- Verify native GTK rendering, application launcher, icon, MIME associations, and URL scheme.
+- Test the GTK file chooser portal backend where available, notification delivery, keyboard navigation, and scaling.
+- Test Orca focus traversal and the accessibility tree.
+
+## wlroots compositors (Sway / Hyprland)
+
+- Install xdg-desktop-portal and the compositor-appropriate portal backend.
+- Confirm the native window uses the GDK Wayland backend, not XWayland, unless the user deliberately requests the X11 fallback.
+- Test launcher, file portal, notification portal, scaling, touch targets, and mixed-DPI behavior.
+- Verify that a portal backend is available before file chooser tests.
+
+## Package lifecycle
+
+CI builds 9.9.9 and 10.0.0 DEB/RPM packages and tests upgrade, launcher registration, removal, and retention of ~/.local/share/futon in Debian testing, Fedora, and openSUSE Tumbleweed containers. On a real workstation, also verify futon.desktop, x-scheme-handler/futon, MIME associations, AppStream metadata, icon-cache refresh, and that package removal leaves user data intact.
+
+Record the distribution/version, desktop environment, session type, GTK/Libadwaita versions, graphics backend, scale factors, portal backend, AT-SPI registry state, Orca version, and any failure before marking a manual test complete.

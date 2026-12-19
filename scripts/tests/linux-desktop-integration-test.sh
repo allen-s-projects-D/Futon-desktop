@@ -3,6 +3,10 @@ set -Eeuo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD="$ROOT/build.gradle.kts"
+PACKAGE="$ROOT/scripts/package-linux-native.sh"
+GTK_APP="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/GtkNativeApplication.kt"
+GTK_SMOKE="$ROOT/scripts/tests/linux-native-ui-smoke-test.sh"
+SESSION_DOC="$ROOT/docs/LINUX_DESKTOP_VALIDATION.md"
 MAIN="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/Main.kt"
 DEEPLINKS="$ROOT/src/main/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopDeepLinks.kt"
 DEEPLINK_TEST="$ROOT/src/test/kotlin/io/github/landwarderer/futon/desktop/platform/DesktopDeepLinksTest.kt"
@@ -32,14 +36,32 @@ reject_text() {
     if grep -Fq -- "$text" "$file"; then fail "$label"; else pass "$label"; fi
 }
 
-for file in "$BUILD" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
+for file in "$BUILD" "$PACKAGE" "$GTK_APP" "$GTK_SMOKE" "$SESSION_DOC" "$MAIN" "$DEEPLINKS" "$DEEPLINK_TEST" "$PORTAL" "$FILES" "$NOTIFICATIONS" "$SECRET" "$FLATPAK" "$DESKTOP" \
     "$FLATPAK_DESKTOP" "$NATIVE_TEMPLATE" "$METAINFO" "$ICON"; do
     require_file "$file"
 done
 
 require_text "$BUILD" "com.github.hypfvieh:dbus-java-core:5.2.2" "Linux D-Bus client API is included at compile time."
 require_text "$BUILD" "com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.2" "Linux D-Bus native Unix transport is included at runtime."
-require_text "$BUILD" "fileAssociation(" "Native DEB/RPM packages define JPackage file associations."
+require_text "$BUILD" "io.github.gardencompose:gtk:1.0.1" "The Linux build includes native GTK4 widget bindings."
+require_text "$BUILD" "io.github.gardencompose:adw:1.0.1" "The Linux build includes Libadwaita widget bindings."
+require_text "$BUILD" "jvmToolchain(25)" "The native GTK runtime uses the required JDK 25 toolchain."
+require_text "$BUILD" "--enable-native-access=ALL-UNNAMED" "Java-GI native access is enabled for the desktop runtime."
+require_text "$MAIN" "runGtkNativeApplication(args, launchRequest)" "Linux launches into the native GTK application by default."
+require_text "$MAIN" "--legacy-ui" "The previous reader remains available through an explicit compatibility launch flag."
+require_text "$GTK_APP" 'adwApplication("io.github.landwarderer.futon", emptyArray())' "The native GTK app initializes without forwarding custom arguments to GApplication."
+require_text "$GTK_APP" "fun runGtkNativeApplication" "Linux launches into the native GTK application shell."
+require_text "$GTK_SMOKE" "GDK_BACKEND=wayland" "The GTK smoke test exercises the native Wayland backend."
+require_text "$GTK_SMOKE" "GTK_A11Y=test" "GTK accessibility test backend is enabled in automated sessions."
+require_text "$SESSION_DOC" "GNOME 50 (Wayland)" "The manual desktop matrix includes GNOME."
+require_text "$SESSION_DOC" "KDE Plasma 6 (Wayland)" "The manual desktop matrix includes KDE Plasma."
+require_text "$SESSION_DOC" "wlroots compositors" "The manual desktop matrix includes wlroots compositors."
+require_text "$GTK_APP" "DesktopMediaService.inspect" "The native local-library screen validates imported reader documents."
+require_text "$PACKAGE" "gir1.2-gtk-4.0" "DEB packages depend on the GTK GObject Introspection typelib."
+require_text "$PACKAGE" "gir1.2-adw-1" "DEB packages depend on the Libadwaita typelib."
+require_text "$PACKAGE" "libgtk-4.so.1()(64bit)" "RPM packages declare GTK native shared-library requirements."
+require_text "$PACKAGE" "libadwaita-1.so.0()(64bit)" "RPM packages declare Libadwaita native shared-library requirements."
+require_text "$BUILD" "fileAssociation(" "Native DEB/RPM file handlers are defined."
 require_text "$BUILD" 'mimeType = "application/pdf"' "Native packages register PDF files."
 require_text "$BUILD" 'mimeType = "application/epub+zip"' "Native packages register EPUB files."
 require_text "$BUILD" 'mimeType = "application/vnd.comicbook+zip"' "Native packages register CBZ files."
@@ -60,6 +82,8 @@ require_text "$NOTIFICATIONS" "org.freedesktop.portal.Notification" "The Flatpak
 require_text "$FILES" "LinuxXdgDesktopPortal.openFile" "Linux file imports use the XDG document portal."
 require_text "$FILES" "FLATPAK_ID" "Flatpak does not silently fall back to unrestricted host file dialogs."
 
+require_text "$FLATPAK" "runtime: org.gnome.Platform" "Flatpak uses the GNOME platform runtime."
+require_text "$FLATPAK" 'runtime-version: "50"' "Flatpak uses GNOME platform version 50."
 reject_text "$FLATPAK" "--filesystem=home" "Flatpak does not request blanket home-directory access."
 require_text "$SECRET" "org.freedesktop.portal.Secret" "Flatpak keyring probing requires the XDG Secret portal interface."
 reject_text "$FLATPAK" "--talk-name=org.freedesktop.secrets" "Flatpak does not request direct access to the host Secret Service."

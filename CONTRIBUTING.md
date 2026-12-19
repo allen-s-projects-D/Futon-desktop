@@ -1,6 +1,6 @@
 # Contributing to Futon Desktop
 
-Futon Desktop is an independent PC application. Contributions should target the Kotlin/JVM + Compose Desktop application in this repository, not the Android app.
+Futon Desktop is an independent PC application. Contributions should target the Kotlin/JVM application. The Linux default UI is GTK4/Libadwaita; remaining feature screens are migrated from the Compose Desktop compatibility workspace over time in this repository, not the Android app.
 
 ## Before opening a pull request
 
@@ -23,7 +23,7 @@ Futon Desktop is an independent PC application. Contributions should target the 
 
 ## Development
 
-Use JDK 21 and the repository wrapper:
+Use JDK 25 and the repository wrapper:
 
 ```bash
 ./gradlew test check

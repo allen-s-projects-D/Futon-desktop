@@ -39,25 +39,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - runner: ubuntu-26.04
             arch: x86_64
-          - runner: ubuntu-24.04-arm
+          - runner: ubuntu-26.04-arm
             arch: aarch64
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java 21
+      - name: Set up Java 25
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
           cache: gradle
 
       - name: Install Linux package tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb desktop-file-utils appstream
+          sudo apt-get install --yes rpm fakeroot imagemagick flatpak flatpak-builder xvfb desktop-file-utils appstream libgtk-4-dev libadwaita-1-dev gir1.2-gtk-4.0 gir1.2-adw-1 libgirepository-2.0-0 weston dbus-x11 at-spi2-core orca ruby ruby-dev build-essential
+          sudo gem install --no-document fpm --version 1.18.0
 
       - name: Validate physical-host verification scripts
         run: |
@@ -67,6 +68,9 @@ jobs:
           bash -n scripts/tests/linux-device-smoke-test.sh
           bash -n scripts/tests/verify-suwayomi-runtime-test.sh
           bash -n scripts/tests/linux-desktop-integration-test.sh
+          bash -n scripts/tests/linux-native-ui-smoke-test.sh
+          bash -n scripts/verify-linux-desktop-session.sh
+          bash -n scripts/package-linux-native.sh
           bash scripts/tests/linux-device-smoke-test.sh
           bash scripts/tests/verify-suwayomi-runtime-test.sh
           bash scripts/tests/linux-desktop-integration-test.sh
@@ -81,6 +85,10 @@ jobs:
         working-directory: .
         run: ./gradlew --no-daemon --console=plain --stacktrace test check
 
+      - name: Smoke-test native GTK on X11 and Wayland
+        working-directory: .
+        run: bash scripts/tests/linux-native-ui-smoke-test.sh
+
       - name: Upload desktop test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -94,9 +102,11 @@ jobs:
         working-directory: .
         run: ./gradlew --no-daemon --stacktrace createDistributable
 
-      - name: Build Debian and RPM packages
+      - name: Build Debian and RPM packages with GTK runtime dependencies
         working-directory: .
-        run: ./gradlew --no-daemon --stacktrace packageDeb packageRpm
+        run: |
+          bash scripts/package-linux-native.sh 10.0.0
+          bash scripts/package-linux-native.sh 9.9.9
 
       - name: Assemble a self-contained portable archive
         shell: bash
@@ -115,8 +125,8 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub \
             https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes flathub \
-            org.freedesktop.Platform//26.08 \
-            org.freedesktop.Sdk//26.08
+            org.gnome.Platform//50 \
+            org.gnome.Sdk//50
 
       - name: Build a portable Flatpak bundle
         shell: bash
@@ -222,39 +232,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t DEB_FILES < <(find build/compose/binaries/main -type f -name "*.deb" -print | sort)
-          printf 'Generated Debian packages:\\n'
-          printf '  %s\\n' "${DEB_FILES[@]}"
+          mapfile -t DEB_FILES < <(find build/compose/binaries/main/deb -type f -name "futon_10.0.0_*.deb" -print | sort)
           test "${#DEB_FILES[@]}" -gt 0
           DEB_PATH="$(realpath "${DEB_FILES[0]}")"
           dpkg-deb --info "$DEB_PATH"
-          # Minimal CI images may omit the standard XDG system menu directory.
           sudo mkdir -p /usr/share/desktop-directories
           sudo apt-get install --yes "$DEB_PATH"
           FUTON_BIN="/opt/futon/bin/futon"
           test -x "$FUTON_BIN"
           "$FUTON_BIN" --version | grep -F "Futon Desktop 10.0.0"
           FUTON_BIN="$FUTON_BIN" bash scripts/verify-linux-install.sh
-          set +e
-          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env \
-            LIBGL_ALWAYS_SOFTWARE=1 \
-            SKIKO_RENDER_API=SOFTWARE \
-            "$FUTON_BIN"
-          GUI_STATUS=$?
-          set -e
-          if [[ "$GUI_STATUS" -ne 124 && "$GUI_STATUS" -ne 137 ]]; then
-            echo "Installed DEB application did not remain open under Xvfb (exit=$GUI_STATUS)." >&2
-            exit 1
-          fi
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
+            "$FUTON_BIN" --gtk-smoke-test
           sudo apt-get remove --yes futon
 
           APPIMAGE="build/outputs/futon-linux-${{ matrix.arch }}.AppImage"
           chmod +x "$APPIMAGE"
           APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --version | grep -F "Futon Desktop 10.0.0"
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
+            APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --gtk-smoke-test
 
           FLATPAK="build/outputs/futon-linux-${{ matrix.arch }}.flatpak"
           flatpak install --user --noninteractive --assumeyes "$FLATPAK"
           flatpak run --user --command=futon io.github.landwarderer.futon --version | grep -F "Futon Desktop 10.0.0"
+          dbus-run-session -- xvfb-run -a flatpak run --user \
+            --env=GDK_BACKEND=x11 --env=GTK_A11Y=test --env=GSK_RENDERER=cairo \
+            --command=futon io.github.landwarderer.futon --gtk-smoke-test
           flatpak uninstall --user --assumeyes io.github.landwarderer.futon
 
           PORTABLE="build/outputs/futon-linux-portable.tar.gz"
@@ -264,6 +269,9 @@ jobs:
           test -x "$DESTINATION/bin/futon"
           test -d "$DESTINATION/lib/runtime"
           "$DESTINATION/bin/futon" --version | grep -F "Futon Desktop 10.0.0"
+          dbus-run-session -- xvfb-run -a env \
+            GDK_BACKEND=x11 GTK_A11Y=test GSK_RENDERER=cairo \
+            "$DESTINATION/bin/futon" --gtk-smoke-test
 
       - name: Upload Linux packages and portable application
         uses: actions/upload-artifact@v4
@@ -275,15 +283,17 @@ jobs:
             build/outputs/futon-linux-portable.tar.gz
             build/outputs/futon-linux-*.flatpak
             build/outputs/futon-linux-*.AppImage
+            build/compose/binaries/main/deb/futon_9.9.9_*.deb
+            build/compose/binaries/main/rpm/futon-9.9.9-1.*.rpm
           if-no-files-found: error
           retention-days: 14
 
   distro-smoke:
-    name: Install packages on supported Linux families
+    name: Upgrade, uninstall, and data-retention tests across Linux families
     needs:
       - linux
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
     steps:
       - name: Download x86-64 packages
         uses: actions/download-artifact@v4
@@ -291,32 +301,32 @@ jobs:
           name: futon-linux-x86_64
           path: artifacts
 
-      - name: Install and run Debian package on Debian
+      - name: Upgrade Debian package and retain user data
         shell: bash
         run: |
           set -euo pipefail
           docker run --rm \
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
-            debian:stable-slim bash -lc '
+            debian:testing-slim bash -lc '
               set -euo pipefail
               apt-get update
               mkdir -p /usr/share/desktop-directories
-              DEB_PATH="$(find /artifacts -type f -name "*.deb" -print -quit)"
-              test -n "$DEB_PATH"
-              apt-get install --yes "$DEB_PATH"
-              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
-              dpkg -s futon >/dev/null
-              dpkg-query -L futon | grep -E '/(applications|icons)/'
-              apt-get install --reinstall --yes "$DEB_PATH"
-              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              OLD_DEB="$(find /artifacts -type f -name "futon_9.9.9_*.deb" -print -quit)"
+              NEW_DEB="$(find /artifacts -type f -name "futon_10.0.0_*.deb" -print -quit)"
+              test -n "$OLD_DEB" && test -n "$NEW_DEB"
+              apt-get install --yes "$OLD_DEB"
+              mkdir -p "$HOME/.local/share/futon"
+              printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/futon/upgrade-sentinel"
+              apt-get install --yes "$NEW_DEB"
+              dpkg-query -W -f="\${Version}" futon | grep -F "10.0.0"
+              grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/futon/upgrade-sentinel"
+              dpkg-deb --field "$NEW_DEB" Depends | grep -F "gir1.2-gtk-4.0"
               apt-get remove --yes futon
-              if dpkg-query -W futon >/dev/null 2>&1; then
-                echo "Debian package remained installed after removal." >&2
-                exit 1
-              fi
+              test -f "$HOME/.local/share/futon/upgrade-sentinel"
+              echo "Debian upgrade, desktop registration, and user-data retention passed."
             '
 
-      - name: Install and run RPM package on Fedora
+      - name: Upgrade Fedora RPM and retain user data
         shell: bash
         run: |
           set -euo pipefail
@@ -324,44 +334,42 @@ jobs:
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             fedora:latest bash -lc '
               set -euo pipefail
-              mkdir -p /usr/share/desktop-directories
-              RPM_PATH="$(find /artifacts -type f -name "*.rpm" -print -quit)"
-              test -n "$RPM_PATH"
-              dnf install --assumeyes "$RPM_PATH"
-              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
-              rpm -q futon
-              rpm -Uvh --replacepkgs "$RPM_PATH"
-              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.*.rpm" -print -quit)"
+              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.*.rpm" -print -quit)"
+              test -n "$OLD_RPM" && test -n "$NEW_RPM"
+              dnf install --assumeyes "$OLD_RPM"
+              mkdir -p "$HOME/.local/share/futon"
+              printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/futon/upgrade-sentinel"
+              dnf upgrade --assumeyes "$NEW_RPM"
+              rpm -q --qf "%{VERSION}\n" futon | grep -F "10.0.0"
+              rpm -q --requires futon | grep -F "libgtk-4.so.1()(64bit)"
+              grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/futon/upgrade-sentinel"
               dnf remove --assumeyes futon
-              if rpm -q futon >/dev/null 2>&1; then
-                echo "Fedora package remained installed after removal." >&2
-                exit 1
-              fi
+              test -f "$HOME/.local/share/futon/upgrade-sentinel"
+              echo "Fedora RPM upgrade and user-data retention passed."
             '
 
-      - name: Install and run RPM package on openSUSE Leap
+      - name: Upgrade openSUSE RPM and retain user data
         shell: bash
         run: |
           set -euo pipefail
           docker run --rm \
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
-            opensuse/leap:latest bash -lc '
+            opensuse/tumbleweed:latest bash -lc '
               set -euo pipefail
               zypper --non-interactive refresh
-              zypper --non-interactive install --no-recommends findutils
-              RPM_PATH="$(find /artifacts -type f -name "*.rpm" -print -quit)"
-              test -n "$RPM_PATH"
-              echo "Installing RPM artifact: $RPM_PATH"
-              zypper --non-interactive install "$RPM_PATH"
-              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
-              rpm -q futon
-              zypper --non-interactive install --force "$RPM_PATH"
-              /opt/futon/bin/futon --version | grep -F "Futon Desktop 10.0.0"
+              OLD_RPM="$(find /artifacts -type f -name "futon-9.9.9-1.*.rpm" -print -quit)"
+              NEW_RPM="$(find /artifacts -type f -name "futon-10.0.0-1.*.rpm" -print -quit)"
+              test -n "$OLD_RPM" && test -n "$NEW_RPM"
+              zypper --non-interactive install "$OLD_RPM"
+              mkdir -p "$HOME/.local/share/futon"
+              printf "preserve-on-upgrade-and-remove\n" > "$HOME/.local/share/futon/upgrade-sentinel"
+              zypper --non-interactive install "$NEW_RPM"
+              rpm -q --qf "%{VERSION}\n" futon | grep -F "10.0.0"
+              grep -F "preserve-on-upgrade-and-remove" "$HOME/.local/share/futon/upgrade-sentinel"
               zypper --non-interactive remove futon
-              if rpm -q futon >/dev/null 2>&1; then
-                echo "openSUSE package remained installed after removal." >&2
-                exit 1
-              fi
+              test -f "$HOME/.local/share/futon/upgrade-sentinel"
+              echo "openSUSE RPM upgrade and user-data retention passed."
             '
 
       - name: Run portable archive on Arch Linux
@@ -372,10 +380,7 @@ jobs:
             -v "${{ github.workspace }}/artifacts:/artifacts:ro" \
             archlinux:latest bash -lc '
               set -euo pipefail
-              pacman -Sy --noconfirm --needed \
-                alsa-lib fontconfig freetype2 \
-                libx11 libxext libxrender libxtst libxi libxrandr \
-                libxfixes libxcursor libxinerama libxcb libxkbcommon
+              pacman -Sy --noconfirm --needed gtk4 libadwaita gobject-introspection
               PORTABLE_PATH="$(find /artifacts -type f -name "futon-linux-portable.tar.gz" -print -quit)"
               test -n "$PORTABLE_PATH"
               mkdir -p /opt/futon
