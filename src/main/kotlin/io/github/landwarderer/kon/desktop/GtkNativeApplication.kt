@@ -115,7 +115,11 @@ private fun nativeReaderDisplayMode(settings: DesktopReaderSettings): String =
     when (settings.orientationMode) {
         "PORTRAIT_PAGE" -> "PAGED"
         "LANDSCAPE_SPREAD" -> "DOUBLE_PAGE"
-        else -> if (settings.displayMode == "DOUBLE_PAGE") "DOUBLE_PAGE" else "PAGED"
+        else -> when (settings.displayMode) {
+            "DOUBLE_PAGE" -> "DOUBLE_PAGE"
+            "WEBTOON" -> "WEBTOON"
+            else -> "PAGED"
+        }
     }
 
 private fun escapePangoMarkup(value: String): String = value
@@ -289,6 +293,7 @@ private fun GtkNativeWorkspace(
     var nativeReaderImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderSourceImageBytes by remember { mutableStateOf<ByteArray?>(null) }
     var nativeReaderSourcePageImages by remember { mutableStateOf<List<ByteArray>>(emptyList()) }
+    var nativeReaderRenderedPageImages by remember { mutableStateOf<List<ByteArray>>(emptyList()) }
     var nativeReaderVisiblePageCount by remember { mutableStateOf(1) }
     var nativeReaderText by remember { mutableStateOf<String?>(null) }
     var nativeReaderControlsVisible by remember { mutableStateOf(true) }
@@ -823,26 +828,34 @@ private fun GtkNativeWorkspace(
         }
     }
 
-    fun renderNativeReaderPages(
+    fun renderNativeReaderPageImages(
         pages: List<ByteArray>,
         settings: DesktopReaderSettings = nativeReaderSettings,
         zoomed: Boolean = nativeReaderZoomed,
-    ): ByteArray? {
-        return if (nativeReaderDisplayMode(settings) == "DOUBLE_PAGE") {
-            DesktopReaderImageRenderer.renderSpread(
-                firstEncoded = pages.getOrNull(0),
-                secondEncoded = pages.getOrNull(1),
-                settings = settings,
-                rightToLeft = settings.rightToLeft,
-                zoomed = zoomed,
+    ): List<ByteArray> {
+        return when (nativeReaderDisplayMode(settings)) {
+            "DOUBLE_PAGE" -> listOfNotNull(
+                DesktopReaderImageRenderer.renderSpread(
+                    firstEncoded = pages.getOrNull(0),
+                    secondEncoded = pages.getOrNull(1),
+                    settings = settings,
+                    rightToLeft = settings.rightToLeft,
+                    zoomed = zoomed,
+                ),
             )
-        } else {
-            DesktopReaderImageRenderer.render(pages.firstOrNull(), settings, zoomed)
+            "WEBTOON" -> pages.mapNotNull { page ->
+                DesktopReaderImageRenderer.render(page, settings, zoomed)
+            }
+            else -> listOfNotNull(DesktopReaderImageRenderer.render(pages.firstOrNull(), settings, zoomed))
         }
     }
 
     fun nativeReaderPageStep(): Int =
-        if (nativeReaderDisplayMode(nativeReaderSettings) == "DOUBLE_PAGE") 2 else 1
+        when (nativeReaderDisplayMode(nativeReaderSettings)) {
+            "DOUBLE_PAGE" -> 2
+            "WEBTOON" -> 5
+            else -> 1
+        }
 
     suspend fun loadNativeReaderPage(item: DesktopLibraryItem, requestedPage: Int) {
         val settingsForPage = nativeReaderSettings
@@ -851,10 +864,15 @@ private fun GtkNativeWorkspace(
         }
         require(totalPages > 0) { "This document does not contain readable pages." }
         require(requestedPage in 0 until totalPages) { "The requested page is outside this document." }
-        val pagesToLoad = if (nativeReaderDisplayMode(settingsForPage) == "DOUBLE_PAGE") 2 else 1
+        val pagesToLoad = when (nativeReaderDisplayMode(settingsForPage)) {
+            "DOUBLE_PAGE" -> 2
+            "WEBTOON" -> 5
+            else -> 1
+        }
         val pageIndices = (requestedPage until minOf(requestedPage + pagesToLoad, totalPages)).toList()
         nativeReaderImageBytes = null
         nativeReaderSourcePageImages = emptyList()
+        nativeReaderRenderedPageImages = emptyList()
         nativeReaderText = null
         val results = withContext(Dispatchers.IO) {
             pageIndices.map { pageIndex ->
@@ -875,9 +893,10 @@ private fun GtkNativeWorkspace(
         nativeReaderVisiblePageCount = pageIndices.size
         nativeReaderSourcePageImages = sourcePages
         nativeReaderSourceImageBytes = sourcePages.firstOrNull()
-        nativeReaderImageBytes = withContext(Dispatchers.IO) {
-            renderNativeReaderPages(sourcePages, settingsForPage)
+        nativeReaderRenderedPageImages = withContext(Dispatchers.IO) {
+            renderNativeReaderPageImages(sourcePages, settingsForPage)
         }
+        nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
         nativeReaderText = results.firstOrNull()?.second
     }
 
@@ -905,7 +924,11 @@ private fun GtkNativeWorkspace(
         val settingsForPage = nativeReaderSettings
         val pageUrls = nativeReaderPageUrls
         require(pageIndex in pageUrls.indices) { "Remote manga page $pageIndex does not exist." }
-        val pagesToLoad = if (nativeReaderDisplayMode(settingsForPage) == "DOUBLE_PAGE") 2 else 1
+        val pagesToLoad = when (nativeReaderDisplayMode(settingsForPage)) {
+            "DOUBLE_PAGE" -> 2
+            "WEBTOON" -> 5
+            else -> 1
+        }
         val pageIndices = (pageIndex until minOf(pageIndex + pagesToLoad, pageUrls.size)).toList()
         val encodedPages = withContext(Dispatchers.IO) {
             pageIndices.map { index ->
@@ -949,9 +972,10 @@ private fun GtkNativeWorkspace(
         nativeReaderVisiblePageCount = pageIndices.size
         nativeReaderSourcePageImages = encodedPages
         nativeReaderSourceImageBytes = encodedPages.firstOrNull()
-        nativeReaderImageBytes = withContext(Dispatchers.IO) {
-            renderNativeReaderPages(encodedPages, settingsForPage)
+        nativeReaderRenderedPageImages = withContext(Dispatchers.IO) {
+            renderNativeReaderPageImages(encodedPages, settingsForPage)
         }
+        nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
         nativeReaderText = null
         persistNativeRemoteProgress(manga, chapter, pageIndices.last(), pageUrls.size)
         if (pageIndices.last() >= pageUrls.lastIndex) {
@@ -997,6 +1021,7 @@ private fun GtkNativeWorkspace(
                 nativeReaderItem = null
                 nativeReaderImageBytes = null
                 nativeReaderSourcePageImages = emptyList()
+                nativeReaderRenderedPageImages = emptyList()
                 nativeReaderVisiblePageCount = 1
                 nativeReaderText = null
                 nativeReaderTotalPages = loaded.second.size
@@ -1047,7 +1072,7 @@ private fun GtkNativeWorkspace(
 
     fun changeNativeReaderPage(pageIndex: Int) {
         val step = nativeReaderPageStep()
-        val normalizedPage = if (step == 2) (pageIndex / 2) * 2 else pageIndex
+        val normalizedPage = if (step > 1) (pageIndex / step) * step else pageIndex
         if (nativeReaderLoading || normalizedPage !in 0 until nativeReaderTotalPages) return
         nativeReaderZoomed = false
         val localItem = nativeReaderItem
@@ -1862,9 +1887,10 @@ private fun GtkNativeWorkspace(
                         nativeReaderChapter != null -> loadNativeRemoteReaderPage(nativeReaderPageIndex)
                     }
                 } else if (nativeReaderSourcePageImages.isNotEmpty()) {
-                    nativeReaderImageBytes = withContext(Dispatchers.IO) {
-                        renderNativeReaderPages(nativeReaderSourcePageImages, updated)
+                    nativeReaderRenderedPageImages = withContext(Dispatchers.IO) {
+                        renderNativeReaderPageImages(nativeReaderSourcePageImages, updated)
                     }
+                    nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
                 }
                 settingsError = null
                 message = "Reader preferences saved."
@@ -2488,10 +2514,15 @@ private fun GtkNativeWorkspace(
                                     modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
                                 )
                                 Button(
-                                    "Layout: " + if (nativeReaderDisplayMode(nativeReaderSettings) == "DOUBLE_PAGE") "Two-page" else "Single-page",
+                                    "Layout: " + when (nativeReaderDisplayMode(nativeReaderSettings)) {
+                                        "DOUBLE_PAGE" -> "Two-page spread"
+                                        "WEBTOON" -> "Webtoon / continuous"
+                                        else -> "Single-page"
+                                    },
                                     onClick = {
-                                        val next = if (nativeReaderSettings.displayMode == "DOUBLE_PAGE") "PAGED" else "DOUBLE_PAGE"
-                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = next))
+                                        val layouts = listOf("PAGED", "DOUBLE_PAGE", "WEBTOON")
+                                        val next = layouts[(layouts.indexOf(nativeReaderSettings.displayMode).coerceAtLeast(0) + 1) % layouts.size]
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = next, orientationMode = "AUTO"))
                                     },
                                     modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
                                 )
@@ -2500,7 +2531,8 @@ private fun GtkNativeWorkspace(
                                     onClick = {
                                         saveNativeReaderSettings(nativeReaderSettings.copy(rightToLeft = !nativeReaderSettings.rightToLeft))
                                     },
-                                    modifier = Modifier.sensitive(settingsLoaded && !settingsBusy),
+                                    modifier = Modifier.sensitive(settingsLoaded && !settingsBusy &&
+                                        nativeReaderDisplayMode(nativeReaderSettings) == "DOUBLE_PAGE"),
                                 )
                                 Label(
                                     (item?.format ?: "manga").uppercase() + " · " +
@@ -2521,7 +2553,30 @@ private fun GtkNativeWorkspace(
                                             }.getOrNull()
                                         }
                                     }
-                                    if (currentImage != null) {
+                                    if (nativeReaderDisplayMode(nativeReaderSettings) == "WEBTOON" &&
+                                        nativeReaderRenderedPageImages.isNotEmpty()
+                                    ) {
+                                        nativeReaderRenderedPageImages.forEachIndexed { index, pageBytes ->
+                                            val pageImage = remember(pageBytes) {
+                                                runCatching {
+                                                    ImageSource.forTexture(Texture.fromBytes(pageBytes))
+                                                }.getOrNull()
+                                            }
+                                            if (pageImage != null) {
+                                                Picture(
+                                                    image = pageImage,
+                                                    modifier = Modifier.margin(2),
+                                                    alternativeText = "Webtoon page ${nativeReaderPageIndex + index + 1} of " +
+                                                        (item?.title ?: remoteManga?.title.orEmpty()),
+                                                    contentFit = when (nativeReaderSettings.fitMode) {
+                                                        "COVER" -> ContentFit.COVER
+                                                        "FILL_WIDTH", "FILL_HEIGHT" -> ContentFit.FILL
+                                                        else -> ContentFit.CONTAIN
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    } else if (currentImage != null) {
                                         Picture(
                                             image = currentImage,
                                             modifier = Modifier.expand().eventControllers { widget ->
@@ -2531,13 +2586,15 @@ private fun GtkNativeWorkspace(
                                                         .onPressed { presses, x, _ ->
                                                             if (presses >= 2) {
                                                                 nativeReaderZoomed = !nativeReaderZoomed
-                                                                val original = nativeReaderSourceImageBytes
-                                                                if (original != null) {
-                                                                    scope.launch {
-                                                                        nativeReaderImageBytes = withContext(Dispatchers.IO) {
-                                                                            DesktopReaderImageRenderer.render(original, nativeReaderSettings, nativeReaderZoomed)
-                                                                        }
+                                                                scope.launch {
+                                                                    nativeReaderRenderedPageImages = withContext(Dispatchers.IO) {
+                                                                        renderNativeReaderPageImages(
+                                                                            nativeReaderSourcePageImages,
+                                                                            nativeReaderSettings,
+                                                                            nativeReaderZoomed,
+                                                                        )
                                                                     }
+                                                                    nativeReaderImageBytes = nativeReaderRenderedPageImages.firstOrNull()
                                                                 }
                                                             } else {
                                                                 val width = widget.width.coerceAtLeast(1).toDouble()
@@ -2596,6 +2653,7 @@ private fun GtkNativeWorkspace(
                                         nativeReaderImageBytes = null
                                         nativeReaderSourceImageBytes = null
                                         nativeReaderSourcePageImages = emptyList()
+                                        nativeReaderRenderedPageImages = emptyList()
                                         nativeReaderVisiblePageCount = 1
                                         nativeReaderText = null
                                         nativeReaderControlsVisible = true
@@ -3703,10 +3761,15 @@ private fun GtkNativeWorkspace(
                                 )
                                 Label("Manga and document reader settings", wrap = true)
                                 Button(
-                                    "Page layout: " + if (nativeReaderSettings.displayMode == "DOUBLE_PAGE") "Two-page spread" else "Single page",
+                                    "Page layout: " + when (nativeReaderSettings.displayMode) {
+                                        "DOUBLE_PAGE" -> "Two-page spread"
+                                        "WEBTOON" -> "Webtoon / continuous"
+                                        else -> "Single page"
+                                    } + " · Change",
                                     onClick = {
-                                        val next = if (nativeReaderSettings.displayMode == "DOUBLE_PAGE") "PAGED" else "DOUBLE_PAGE"
-                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = next))
+                                        val layouts = listOf("PAGED", "DOUBLE_PAGE", "WEBTOON")
+                                        val next = layouts[(layouts.indexOf(nativeReaderSettings.displayMode).coerceAtLeast(0) + 1) % layouts.size]
+                                        saveNativeReaderSettings(nativeReaderSettings.copy(displayMode = next, orientationMode = "AUTO"))
                                     },
                                     modifier = Modifier.sensitive(!settingsBusy),
                                 )
@@ -3724,7 +3787,8 @@ private fun GtkNativeWorkspace(
                                     onToggle = { enabled ->
                                         saveNativeReaderSettings(nativeReaderSettings.copy(rightToLeft = enabled))
                                     },
-                                    modifier = Modifier.sensitive(!settingsBusy),
+                                    modifier = Modifier.sensitive(!settingsBusy &&
+                                        nativeReaderDisplayMode(nativeReaderSettings) == "DOUBLE_PAGE"),
                                 )
                                 Label("Read pages right to left (Japanese manga)", wrap = true)
                                 Button(
