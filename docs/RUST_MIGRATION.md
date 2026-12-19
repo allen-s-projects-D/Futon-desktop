@@ -106,3 +106,13 @@ encrypted granular records as opaque items for the caller to store in the encryp
 database. The cross-section sync coordinator must commit its local database, local vault
 snapshot, cursors, tombstones, and remote acknowledgements crash-safely before replacement
 of the Kotlin sync implementation.
+
+
+## Crash-safe sync persistence
+
+The encrypted database now persists future/unknown granular records as their original
+encrypted envelopes, alongside per-account server cursors and vault versions. Checkpoint
+updates, opaque item upserts and acknowledged tombstone removal execute in one immediate
+SQLite transaction. This allows a repeated pull after a process crash to remain idempotent.
+The sync coordinator still needs to commit the merged recognized snapshot and its checkpoint
+as a single higher-level operation before full sync parity is complete.

@@ -447,7 +447,7 @@ impl LibraryDatabase {
                         last_local_push_timestamp, last_sync_timestamp
                      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT(server_url, user_id) DO UPDATE SET
-                        vault_version = excluded.vault_version,
+                        vault_version = COALESCE(excluded.vault_version, sync_state.vault_version),
                         items_since_timestamp = MAX(
                             sync_state.items_since_timestamp,
                             excluded.items_since_timestamp
@@ -1247,6 +1247,112 @@ mod tests {
 
         drop(reopened);
 
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+
+    #[tokio::test]
+    async fn opaque_items_checkpoints_and_tombstones_persist_together() {
+        let path = temp_database_path();
+        let database = LibraryDatabase::open_encrypted(&path, Zeroizing::new([0x63; 32]))
+            .await
+            .unwrap();
+
+        database
+            .record_tombstone(
+                "future-record:17".into(),
+                500,
+                serde_json::json!({"type":"future_record_tombstone","deleted_at":500}),
+            )
+            .await
+            .unwrap();
+
+        let opaque = SyncVaultItem {
+            id: "future_record:17".into(),
+            user_id: Some("phone-user".into()),
+            encrypted_payload: "v1.opaque.encrypted-payload".into(),
+            version: 4,
+            deleted_at: None,
+            created_at: 100,
+            updated_at: 400,
+        };
+        let checkpoint = SyncCheckpoint {
+            vault_version: Some(8),
+            items_since_timestamp: 450,
+            last_local_push_timestamp: 425,
+            last_sync_timestamp: 475,
+        };
+        database
+            .persist_sync_result(
+                "https://sync.example.test".into(),
+                "phone-user".into(),
+                checkpoint,
+                vec![opaque],
+                vec!["future-record:17".into()],
+            )
+            .await
+            .unwrap();
+
+        let restored = database
+            .load_opaque_sync_items("phone-user".into())
+            .await
+            .unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].id, "future_record:17");
+        assert_eq!(restored[0].encrypted_payload, "v1.opaque.encrypted-payload");
+        assert_eq!(restored[0].version, 4);
+
+        let saved = database
+            .load_sync_checkpoint(
+                "https://sync.example.test".into(),
+                "phone-user".into(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.vault_version, Some(8));
+        assert_eq!(saved.items_since_timestamp, 450);
+        assert_eq!(saved.last_local_push_timestamp, 425);
+
+        // The caller's acknowledged deletion must be removed in the same commit.
+        assert!(database.load_tombstones().await.unwrap().is_empty());
+        drop(database);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn failed_sync_checkpoint_validation_does_not_advance_cursors() {
+        let path = temp_database_path();
+        let database = LibraryDatabase::open_encrypted(&path, Zeroizing::new([0x64; 32]))
+            .await
+            .unwrap();
+
+        let result = database
+            .persist_sync_result(
+                "https://sync.example.test".into(),
+                "phone-user".into(),
+                SyncCheckpoint {
+                    vault_version: Some(1),
+                    items_since_timestamp: -1,
+                    last_local_push_timestamp: 0,
+                    last_sync_timestamp: 0,
+                },
+                Vec::new(),
+                Vec::new(),
+            )
+            .await;
+        assert!(result.is_err());
+        assert!(
+            database
+                .load_sync_checkpoint(
+                    "https://sync.example.test".into(),
+                    "phone-user".into()
+                )
+                .await
+                .unwrap()
+                .is_none()
+        );
+        drop(database);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
